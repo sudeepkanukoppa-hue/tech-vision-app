@@ -193,6 +193,8 @@ class Live {
         turnNotified = false;
         if (jpeg != null && jpeg.length > 0) {
             sendFrame(jpeg);
+            // Guarantee server processes the visual frame BEFORE interpreting the text prompt!
+            outbox.offer("__TV_DELAY_450__");
         }
         if (prompt != null && prompt.length() > 0) {
             sendText(prompt);
@@ -395,7 +397,11 @@ class Live {
                 try {
                     while (open) {
                         String s = outbox.poll(120, TimeUnit.MILLISECONDS);
-                        if (s != null) frame(s.getBytes("UTF-8"), 1);
+                        if ("__TV_DELAY_450__".equals(s)) {
+                            Thread.sleep(450);
+                        } else if (s != null) {
+                            frame(s.getBytes("UTF-8"), 1);
+                        }
                     }
                 } catch (Exception e) { fail(String.valueOf(e.getMessage())); }
             }

@@ -284,6 +284,7 @@ class OcrView {
     private void pauseAudio() {
         paused = true;
         playToken++;
+        if (offlineVoice != null) offlineVoice.stop();
         if (mediaPlayer != null) {
             try {
                 if (mediaPlayer.isPlaying()) mediaPlayer.pause();
@@ -336,16 +337,16 @@ class OcrView {
     private void playParagraph(final int idx, boolean forceRestart) {
         if (closed || idx < 0 || idx >= paragraphs.size()) return;
         final String key = a.prefs.getString("key", "").trim();
-        if (key.length() == 0) {
-            statusView.setText(Ui.t(a, "Please complete setup in Settings first.",
-                    "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ."));
-            Ui.toast(a, statusView.getText().toString());
-            return;
-        }
+        final String voice = Ui.selectedVoice(a);
         stopPlayerOnly();
         paused = false;
         final int myToken = ++playToken;
-        final String voice = activeVoice();
+
+        // Offline Kannada/Hindi/English voice when selected OR no API key!
+        if ("Device TTS".equalsIgnoreCase(voice) || key.length() == 0) {
+            playParagraphOffline(idx, myToken);
+            return;
+        }
 
         File cached = audioCache.get(idx);
         if (cached != null && cached.exists() && cached.length() > 44) {
@@ -375,13 +376,42 @@ class OcrView {
                     ui.post(new Runnable() {
                         public void run() {
                             loadingAudio = false;
-                            if (closed || myToken != playToken) return;
-                            statusView.setText(Ui.t(a, "Audio error: ", "ಆಡಿಯೋ ದೋಷ: ") + e.getMessage());
+                            if (closed || paused || myToken != playToken) return;
+                            // Seamless offline Kannada/multilingual voice fallback when offline or quota hit!
+                            playParagraphOffline(idx, myToken);
                         }
                     });
                 }
             }
         }.start();
+    }
+
+    private OfflineVoiceEngine offlineVoice;
+
+    private void playParagraphOffline(final int idx, final int myToken) {
+        if (offlineVoice == null) offlineVoice = new OfflineVoiceEngine(a);
+        final String part = paragraphs.get(idx);
+        statusView.setText(Ui.t(a,
+                "Offline voice · ¶ " + (idx + 1) + "/" + paragraphs.size(),
+                "ಆಫ್‌ಲೈನ್ ಧ್ವನಿ (ಕನ್ನಡ/ಬಹುಭಾಷೆ) · ¶ " + (idx + 1) + "/" + paragraphs.size()));
+        offlineVoice.speak(part, Ui.lang(a), new OfflineVoiceEngine.Callback() {
+            public void onStart() { }
+            public void onDone() {
+                if (closed || paused || myToken != playToken || idx != paraIndex) return;
+                if (paraIndex + 1 < paragraphs.size()) {
+                    paraIndex++;
+                    renderParagraph();
+                    playParagraph(paraIndex, true);
+                } else {
+                    paused = true;
+                    statusView.setText(Ui.t(a, "Finished reading.", "ಓದುವುದು ಮುಗಿಯಿತು."));
+                }
+            }
+            public void onError(String msg) {
+                if (closed || myToken != playToken) return;
+                statusView.setText(msg);
+            }
+        });
     }
 
     private void startWav(File wav, final int idx, final int myToken) {
@@ -409,13 +439,14 @@ class OcrView {
             statusView.setText(Ui.t(a, "Voice (" + activeVoice() + ") · ¶ " + (idx + 1) + "/" + paragraphs.size(),
                     "ಧ್ವನಿ (" + activeVoice() + ") · ¶ " + (idx + 1) + "/" + paragraphs.size()));
         } catch (Throwable e) {
-            statusView.setText(Ui.t(a, "Playback error: ", "ಪ್ಲೇ ದೋಷ: ") + e.getMessage());
+            playParagraphOffline(idx, myToken);
         }
     }
 
     private void stopPlayerOnly() {
         loadingAudio = false;
         loadedParaIndex = -1;
+        if (offlineVoice != null) offlineVoice.stop();
         if (mediaPlayer != null) {
             try { mediaPlayer.stop(); } catch (Throwable ignored) { }
             try { mediaPlayer.release(); } catch (Throwable ignored) { }
@@ -428,6 +459,10 @@ class OcrView {
         paused = true;
         playToken++;
         stopPlayerOnly();
+        if (offlineVoice != null) {
+            offlineVoice.shutdown();
+            offlineVoice = null;
+        }
         for (File f : audioCache.values()) {
             try { f.delete(); } catch (Throwable ignored) { }
         }

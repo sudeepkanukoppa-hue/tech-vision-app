@@ -468,7 +468,7 @@ class Ui {
     // =========================================================================
 
     private static void playPcmNotes(final double[] freqs, final int[] dursMs, final double volume, final Runnable after) {
-        new Thread() {
+        new Thread("TV_Chime") {
             public void run() {
                 final int sr = 24000;
                 int totalSamples = 0;
@@ -478,12 +478,19 @@ class Ui {
                 for (int n = 0; n < freqs.length; n++) {
                     int count = sr * dursMs[n] / 1000;
                     double freq = freqs[n];
+                    double durSec = Math.max(0.02, dursMs[n] / 1000.0);
+                    int fadeIn = Math.max(1, Math.min(count / 4, sr * 6 / 1000));
                     for (int i = 0; i < count; i++) {
-                        double env = 1.0;
-                        int fade = Math.min(count / 5, sr * 8 / 1000);
-                        if (i < fade) env = (double) i / Math.max(1, fade);
-                        else if (i > count - fade) env = (double) (count - i) / Math.max(1, fade);
-                        double sample = freq > 0 ? Math.sin(2.0 * Math.PI * freq * i / sr) * env * volume : 0;
+                        double t = (double) i / sr;
+                        double env = (i < fadeIn) ? (0.5 - 0.5 * Math.cos(Math.PI * i / fadeIn)) : 1.0;
+                        double sample = 0;
+                        if (freq > 0) {
+                            double w = 2.0 * Math.PI * freq * t;
+                            double h1 = Math.sin(w) * Math.exp(-t * 4.2 / durSec);
+                            double h2 = 0.22 * Math.sin(w * 2.76) * Math.exp(-t * 8.5 / durSec);
+                            double h3 = 0.06 * Math.sin(w * 5.4) * Math.exp(-t * 14.0 / durSec);
+                            sample = (h1 + h2 + h3) * env * volume;
+                        }
                         short s = (short) Math.max(-32767, Math.min(32767, Math.round(sample * 32767)));
                         int p = (offset + i) * 2;
                         pcm[p] = (byte) (s & 0xFF);
@@ -498,7 +505,7 @@ class Ui {
                     track = makeAudioTrack(sr, AudioFormat.CHANNEL_OUT_MONO, buf, AudioTrack.MODE_STATIC);
                     track.write(pcm, 0, pcm.length);
                     track.play();
-                    Thread.sleep(totalSamples * 1000L / sr + 35);
+                    Thread.sleep(totalSamples * 1000L / sr + 55);
                 } catch (Throwable ignored) {
                 } finally {
                     if (track != null) {
@@ -510,34 +517,39 @@ class Ui {
         }.start();
     }
 
-    /** Distinct WhatsApp-style rising voice-recording START chime. */
+    /** Crisp rising harmonic START bell chime for Voice Typer. */
     static void playVoiceStartChime(Runnable after) {
-        playPcmNotes(new double[]{587.3, 0, 880.0}, new int[]{65, 25, 90}, 0.48, after);
+        playPcmNotes(new double[]{587.3, 0, 880.0}, new int[]{75, 22, 115}, 0.56, after);
     }
 
-    /** Distinct WhatsApp-style falling/closing voice-recording END/SEND chime. */
+    /** Distinct warm falling harmonic STOP bell chime for Voice Typer. */
     static void playVoiceEndChime(Runnable after) {
-        playPcmNotes(new double[]{880.0, 0, 523.3}, new int[]{65, 22, 110}, 0.48, after);
+        playPcmNotes(new double[]{987.8, 0, 523.3}, new int[]{75, 22, 130}, 0.56, after);
     }
 
-    /** Distinct bright ascending pop/chime when Live Assistant opens an app or website. */
+    /** Bright 3-note bell chime when text is saved to Clipboard (no Edit Box focused). */
+    static void playClipboardSavedChime() {
+        playPcmNotes(new double[]{659.3, 784.0, 1046.5}, new int[]{60, 60, 120}, 0.52, null);
+    }
+
+    /** Distinct bright ascending pop/chime when Live Assistant or reader completes. */
     static void playOpenChime() {
-        playPcmNotes(new double[]{523.3, 659.3, 1046.5}, new int[]{48, 48, 95}, 0.42, null);
+        playPcmNotes(new double[]{523.3, 659.3, 1046.5}, new int[]{50, 50, 105}, 0.48, null);
     }
 
     /** Clear celebratory chime for correct Quiz Master answer. */
     static void playCorrectChime() {
-        playPcmNotes(new double[]{523.3, 659.3, 784.0, 1046.5}, new int[]{55, 55, 65, 130}, 0.46, null);
+        playPcmNotes(new double[]{523.3, 659.3, 784.0, 1046.5}, new int[]{55, 55, 65, 130}, 0.48, null);
     }
 
     /** Distinct low gentle buzz chime for wrong Quiz Master answer. */
     static void playWrongChime() {
-        playPcmNotes(new double[]{329.6, 0, 246.9}, new int[]{95, 30, 160}, 0.44, null);
+        playPcmNotes(new double[]{329.6, 0, 246.9}, new int[]{95, 30, 160}, 0.46, null);
     }
 
     /** Gentle soft typing/processing tick played subtly while Live Assistant is working. */
     static void playSoftTypingTick() {
-        playPcmNotes(new double[]{1180.0}, new int[]{18}, 0.10, null);
+        playPcmNotes(new double[]{1180.0}, new int[]{18}, 0.12, null);
     }
 
     static void beep(final int toneType, final int durationMs, final Runnable after) {
@@ -868,7 +880,9 @@ class Ui {
                 String b64 = new JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
                         .getJSONObject("content").getJSONArray("parts").getJSONObject(0)
                         .getJSONObject("inlineData").getString("data");
-                return Base64.decode(b64, Base64.DEFAULT);
+                byte[] pcm = Base64.decode(b64, Base64.DEFAULT);
+                OfflineVoiceEngine.applyGainAndLimit(pcm, 1.15f);
+                return pcm;
             } catch (Exception e) {
                 last = e;
             } finally {

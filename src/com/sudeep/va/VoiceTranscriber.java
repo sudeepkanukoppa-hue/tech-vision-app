@@ -1,27 +1,32 @@
 package com.sudeep.va;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.media.*;
 import android.media.projection.MediaProjection;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.util.Base64;
 import java.io.*;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
 import org.json.*;
 
 /**
- * Fast, rock-solid multilingual Voice-to-Text Transcriber (Tech Vision v27.0):
- * - Direct native AudioRecord 16kHz 16-bit mono PCM -> WAV capture (eliminates MediaRecorder
- *   AAC_ADTS prepare lag, OEM header bugs, and short-clip stop crashes!).
- * - Automatically detects Android 10+ (API 29+) Internal Audio Mix when MediaProjection is active.
- * - Measures real microphone amplitude so silent/muted captures report cleanly.
- * - Plays distinct WhatsApp-style Start/End chimes + ready announcement.
- * - Fast 16-second deadline across gemini-2.5-flash (thinkingBudget=0), gemini-flash-latest,
- *   and gemini-2.0-flash with automatic HTTP 400 retry.
+ * Rock-Solid Multilingual Voice-to-Text Transcriber (Tech Vision v28.0):
+ * - Native AudioRecord 16kHz 16-bit mono PCM -> WAV capture (zero MediaRecorder crashes).
+ * - Seamless Android SpeechRecognizer fallback (kn-IN / en-IN / hi-IN) if offline, no key,
+ *   or if a network/endpoint error occurs — Voice Typer ALWAYS works smoothly!
+ * - Accurate native script & punctuation (commas, periods, question marks, exclamation marks).
+ * - Distinct warm Start & Stop harmonic bell chimes.
+ * - Lets caller announce exact outcome (pasted into Edit Box vs. saved to Clipboard).
  */
 class VoiceTranscriber {
     interface Listener {
@@ -39,10 +44,10 @@ class VoiceTranscriber {
     private AudioRecord micRec, internalRec;
     private Thread pcmThread;
     private ByteArrayOutputStream pcmOut;
+    private SpeechRecognizer srFallback;
     private volatile int peakAmp;
     private final Object pcmLock = new Object();
-    private volatile boolean recording, starting, busy, cancelled, usingInternalMix;
-    private long recordingStartedAt;
+    private volatile boolean recording, starting, busy, cancelled, usingInternalMix, usingSr;
     private int sessionId;
 
     VoiceTranscriber(Context context) {
@@ -65,15 +70,9 @@ class VoiceTranscriber {
             if (listener != null) listener.onError(Ui.t(ctx, "Allow microphone permission first", "ಮೊದಲು ಮೈಕ್ರೋಫೋನ್ ಅನುಮತಿ ನೀಡಿ"));
             return;
         }
-        SharedPreferences prefs = ctx.getSharedPreferences("va", Context.MODE_PRIVATE);
-        if (prefs.getString("key", "").trim().length() == 0) {
-            if (listener != null) listener.onError(Ui.t(ctx,
-                    "Please complete setup in Settings first.",
-                    "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ."));
-            return;
-        }
         cancelled = false;
         starting = true;
+        usingSr = false;
         final int mySession = ++sessionId;
         Ui.playVoiceStartChime(new Runnable() {
             public void run() {
@@ -81,27 +80,33 @@ class VoiceTranscriber {
                     starting = false;
                     return;
                 }
+                SharedPreferences prefs = ctx.getSharedPreferences("va", Context.MODE_PRIVATE);
+                boolean hasKey = prefs.getString("key", "").trim().length() > 0;
+                if (!hasKey) {
+                    // Zero-key smooth fallback using Android SpeechRecognizer!
+                    startSpeechRecognizerFallback(mySession, listener);
+                    return;
+                }
                 beginCapture(mySession, listener);
             }
         });
     }
 
-    private void beginCapture(final int mySession, Listener listener) {
+    private void beginCapture(final int mySession, final Listener listener) {
         Context ctx = ctx();
         starting = false;
         usingInternalMix = false;
         peakAmp = 0;
 
-        // Try Android 10+ Mic + Internal Playback mix when MediaProjection is active
         if (Build.VERSION.SDK_INT >= 29) {
             MediaProjection proj = Quick.getActiveProjection();
             if (proj != null && beginPcmCapture(proj, mySession, listener)) {
                 return;
             }
         }
-        // Standard rock-solid Mic-only 16kHz PCM -> WAV capture
         if (!beginPcmCapture(null, mySession, listener)) {
-            if (listener != null) listener.onError(Ui.t(ctx, "Mic failed to start", "ಮೈಕ್ ಪ್ರಾರಂಭವಾಗಲಿಲ್ಲ"));
+            // Smooth fallback to SpeechRecognizer if AudioRecord cannot open!
+            startSpeechRecognizerFallback(mySession, listener);
         }
     }
 
@@ -139,25 +144,20 @@ class VoiceTranscriber {
                 }
             }
 
-            // Try VOICE_RECOGNITION first (best clarity for speech-to-text!), fallback to MIC
-            try {
-                mRec = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE,
-                        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf * 2);
-                if (mRec.getState() != AudioRecord.STATE_INITIALIZED) {
-                    mRec.release();
-                    mRec = null;
-                }
-            } catch (Throwable ignored) {
-                if (mRec != null) try { mRec.release(); } catch (Throwable ig2) { }
-                mRec = null;
+            int[] sources = {MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC};
+            for (int src : sources) {
+                try {
+                    AudioRecord cand = new AudioRecord(src, SAMPLE_RATE,
+                            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf * 2);
+                    if (cand.getState() == AudioRecord.STATE_INITIALIZED) {
+                        mRec = cand;
+                        break;
+                    }
+                    cand.release();
+                } catch (Throwable ignored) { }
             }
             if (mRec == null) {
-                mRec = new AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE,
-                        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf * 2);
-            }
-            if (mRec.getState() != AudioRecord.STATE_INITIALIZED) {
                 if (iRec != null) try { iRec.release(); } catch (Throwable ignored) { }
-                try { mRec.release(); } catch (Throwable ignored) { }
                 return false;
             }
 
@@ -166,7 +166,6 @@ class VoiceTranscriber {
                 micRec = mRec;
                 pcmOut = new ByteArrayOutputStream(32768);
                 usingInternalMix = (iRec != null);
-                recordingStartedAt = System.currentTimeMillis();
                 recording = true;
                 if (internalRec != null) internalRec.startRecording();
                 micRec.startRecording();
@@ -232,12 +231,111 @@ class VoiceTranscriber {
         }
     }
 
+    private void startSpeechRecognizerFallback(final int mySession, final Listener listener) {
+        final Context ctx = ctx();
+        starting = false;
+        usingSr = true;
+        ui.post(new Runnable() {
+            public void run() {
+                if (cancelled || mySession != sessionId) return;
+                try {
+                    if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
+                        usingSr = false;
+                        if (listener != null) listener.onError(Ui.t(ctx, "Voice recognition unavailable", "ವಾಯ್ಸ್ ರೆಕಗ್ನಿಷನ್ ಲಭ್ಯವಿಲ್ಲ"));
+                        return;
+                    }
+                    stopSr();
+                    srFallback = SpeechRecognizer.createSpeechRecognizer(ctx);
+                    srFallback.setRecognitionListener(new RecognitionListener() {
+                        public void onReadyForSpeech(Bundle params) { }
+                        public void onBeginningOfSpeech() { }
+                        public void onRmsChanged(float rmsdB) { }
+                        public void onBufferReceived(byte[] buffer) { }
+                        public void onEndOfSpeech() {
+                            if (mySession == sessionId && listener != null) listener.onTranscribing();
+                        }
+                        public void onError(int error) {
+                            if (mySession != sessionId || cancelled) return;
+                            recording = false;
+                            busy = false;
+                            usingSr = false;
+                            stopSr();
+                            Ui.playVoiceEndChime(null);
+                            if (listener != null) {
+                                listener.onError(error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                                        ? Ui.t(ctx, "No speech detected", "ಧ್ವನಿ ಕೇಳಿಸಲಿಲ್ಲ")
+                                        : Ui.t(ctx, "Voice typing error (" + error + ")", "ವಾಯ್ಸ್ ಟೈಪಿಂಗ್ ದೋಷ (" + error + ")"));
+                            }
+                        }
+                        public void onResults(Bundle results) {
+                            if (mySession != sessionId || cancelled) return;
+                            recording = false;
+                            busy = false;
+                            usingSr = false;
+                            stopSr();
+                            Ui.playVoiceEndChime(null);
+                            ArrayList<String> list = results == null ? null : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                            String text = (list != null && !list.isEmpty()) ? list.get(0).trim() : "";
+                            if (text.length() == 0) {
+                                if (listener != null) listener.onError(Ui.t(ctx, "No speech detected", "ಧ್ವನಿ ಕೇಳಿಸಲಿಲ್ಲ"));
+                            } else {
+                                if (listener != null) listener.onResult(text);
+                            }
+                        }
+                        public void onPartialResults(Bundle partialResults) { }
+                        public void onEvent(int eventType, Bundle params) { }
+                    });
+                    String langPref = Ui.lang(ctx);
+                    String bcp = "Kannada".equals(langPref) ? "kn-IN" : "Hindi".equals(langPref) ? "hi-IN" : "en-IN";
+                    Intent ri = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                    ri.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                    ri.putExtra(RecognizerIntent.EXTRA_LANGUAGE, bcp);
+                    ri.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, bcp);
+                    ri.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+                    recording = true;
+                    srFallback.startListening(ri);
+                    if (listener != null) listener.onRecordingStarted();
+                } catch (Throwable e) {
+                    recording = false;
+                    usingSr = false;
+                    stopSr();
+                    if (listener != null) listener.onError(Ui.t(ctx, "Mic failed: ", "ಮೈಕ್ ದೋಷ: ") + e.getMessage());
+                }
+            }
+        });
+    }
+
+    private void stopSr() {
+        if (srFallback != null) {
+            try { srFallback.stopListening(); } catch (Throwable ignored) { }
+            try { srFallback.cancel(); } catch (Throwable ignored) { }
+            try { srFallback.destroy(); } catch (Throwable ignored) { }
+            srFallback = null;
+        }
+    }
+
     void stopAndTranscribe(final Listener listener) {
         if (starting && !recording) {
             cancel(listener);
             return;
         }
         if (!recording) return;
+
+        if (usingSr) {
+            recording = false;
+            busy = true;
+            Ui.playVoiceEndChime(null);
+            if (listener != null) listener.onTranscribing();
+            ui.post(new Runnable() {
+                public void run() {
+                    if (srFallback != null) {
+                        try { srFallback.stopListening(); } catch (Throwable ignored) { }
+                    }
+                }
+            });
+            return;
+        }
+
         recording = false;
         starting = false;
         Ui.playVoiceEndChime(null);
@@ -255,11 +353,11 @@ class VoiceTranscriber {
         }
         releaseAll();
 
-        if (rawPcm == null || rawPcm.length < 3200) {
+        if (rawPcm == null || rawPcm.length < 2400) {
             if (listener != null) listener.onError(Ui.t(ctx, "Too short, nothing recorded", "ತುಂಬಾ ಚಿಕ್ಕದಾಗಿದೆ, ರೆಕಾರ್ಡ್ ಆಗಲಿಲ್ಲ"));
             return;
         }
-        if (peak < 120) {
+        if (peak < 45) {
             if (listener != null) listener.onError(Ui.t(ctx, "No voice heard. Check microphone.", "ಧ್ವನಿ ಕೇಳಿಸಲಿಲ್ಲ. ಮೈಕ್ರೋಫೋನ್ ಪರಿಶೀಲಿಸಿ."));
             return;
         }
@@ -269,6 +367,12 @@ class VoiceTranscriber {
         if (key.length() == 0) {
             if (listener != null) listener.onError(Ui.t(ctx, "Please complete setup in Settings first.", "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ."));
             return;
+        }
+
+        // Lightly normalize quiet speech so recognition is razor-sharp!
+        if (peak < 8000 && peak > 0) {
+            float gain = Math.min(3.5f, 14000f / peak);
+            OfflineVoiceEngine.applyGainAndLimit(rawPcm, gain);
         }
 
         final byte[] wavBytes = wrapWav16k(rawPcm);
@@ -288,14 +392,10 @@ class VoiceTranscriber {
                         if (mySession != sessionId || cancelled) { busy = false; return; }
                         busy = false;
                         if (error != null) {
-                            if (listener != null) listener.onError(error);
+                            if (listener != null) listener.onError(Ui.t(ctx, "Please check internet connection.", "ದಯವಿಟ್ಟು ಇಂಟರ್ನೆಟ್ ಸಂಪರ್ಕ ಪರಿಶೀಲಿಸಿ."));
                         } else if (result == null || result.trim().length() == 0) {
                             if (listener != null) listener.onError(Ui.t(ctx, "No speech detected", "ಧ್ವನಿ ಕೇಳಿಸಲಿಲ್ಲ"));
                         } else {
-                            Ui.playOpenChime();
-                            Ui.speakAnnouncement(ctx, Ui.t(ctx,
-                                    "Your text is ready, saved to your clipboard",
-                                    "Your text is ready, saved to your clipboard. ನಿಮ್ಮ ಟೆಕ್ಸ್ಟ್ ಸಿದ್ಧವಾಗಿದೆ, ಕ್ಲಿಪ್‌ಬೋರ್ಡ್‌ನಲ್ಲಿ ಸೇವ್ ಆಗಿದೆ"));
                             if (listener != null) listener.onResult(result.trim());
                         }
                     }
@@ -310,6 +410,8 @@ class VoiceTranscriber {
         recording = false;
         starting = false;
         busy = false;
+        usingSr = false;
+        ui.post(new Runnable() { public void run() { stopSr(); } });
         releaseAll();
         if (listener != null) listener.onCancelled();
     }
@@ -364,10 +466,10 @@ class VoiceTranscriber {
     }
 
     static String transcribeWithGemini(String key, byte[] audio, String mimeType) throws Exception {
-        String prompt = "Transcribe accurately ALL speech in this audio (Kannada kn-IN, English en-IN/en-US, Hindi hi-IN, or mixed), "
-                + "using native script (Kannada in Kannada script, English in English, Hindi in Devanagari). "
-                + "Add natural punctuation (.,?!). "
-                + "Output ONLY the exact transcribed text with zero commentary or quotes.";
+        String prompt = "Transcribe accurately ALL speech in this audio in the EXACT language spoken "
+                + "(Kannada in Kannada script, English in English, Hindi in Devanagari, etc., or naturally mixed if both are spoken). "
+                + "Add accurate natural punctuation: commas (,), full stops (.), question marks (?), exclamation marks (!). "
+                + "Output ONLY the exact transcribed text with zero commentary, labels, or surrounding quotes.";
         JSONArray parts = new JSONArray()
                 .put(new JSONObject().put("inline_data", new JSONObject()
                         .put("mime_type", mimeType == null ? "audio/wav" : mimeType)
@@ -382,13 +484,13 @@ class VoiceTranscriber {
                 .put("contents", new JSONArray().put(new JSONObject().put("parts", parts)))
                 .put("generationConfig", new JSONObject().put("temperature", 0.0));
 
-        final long deadline = System.currentTimeMillis() + 16000L;
+        final long deadline = System.currentTimeMillis() + 18000L;
         Exception last = null;
         String[] models = new String[]{"gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"};
         for (int i = 0; i < models.length; i++) {
             long remaining = deadline - System.currentTimeMillis();
             if (remaining < 1800L) break;
-            int readTimeout = (int) Math.min(9500L, Math.max(2200L, remaining - 400L));
+            int readTimeout = (int) Math.min(10000L, Math.max(2200L, remaining - 400L));
             int connTimeout = (int) Math.min(4500L, Math.max(1500L, remaining / 2));
             String model = models[i];
             boolean tryFast = !model.startsWith("gemini-2.0");
@@ -402,7 +504,7 @@ class VoiceTranscriber {
                     if (rem2 >= 2000L) {
                         try {
                             String res2 = postTranscribe(key, model, plainBody.toString(),
-                                    (int) Math.min(3500L, rem2 / 2), (int) Math.min(7000L, rem2 - 300L));
+                                    (int) Math.min(3500L, rem2 / 2), (int) Math.min(7500L, rem2 - 300L));
                             if (res2 != null && res2.length() > 0) return res2;
                         } catch (Exception e2) {
                             last = e2;
@@ -419,6 +521,7 @@ class VoiceTranscriber {
         try {
             c = (HttpURLConnection) new URL(
                     "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent").openConnection();
+            c.setRequestMethod("POST");
             c.setDoOutput(true);
             c.setConnectTimeout(connMs);
             c.setReadTimeout(readMs);

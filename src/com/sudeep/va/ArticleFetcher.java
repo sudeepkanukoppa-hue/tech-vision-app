@@ -78,12 +78,13 @@ class ArticleFetcher {
 
         String fullText = null;
         Exception lastErr = null;
-        int readMs = haveLocalBody ? 9000 : 18000;
+        int readMs = haveLocalBody ? 5500 : 12000;
         for (String model : new String[]{"gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"}) {
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL(
                         "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent").openConnection();
-                c.setConnectTimeout(6000);
+                c.setRequestMethod("POST");
+                c.setConnectTimeout(4500);
                 c.setReadTimeout(readMs);
                 c.setDoOutput(true);
                 c.setRequestProperty("Content-Type", "application/json");
@@ -101,7 +102,7 @@ class ArticleFetcher {
             } catch (Exception e) {
                 lastErr = e;
                 // If we already have a clean extracted article and the backend is slow/unavailable, return instantly!
-                if (haveLocalBody && extracted.length() > 250) break;
+                if (haveLocalBody && extracted.length() > 200) break;
             }
         }
         if (fullText == null) {
@@ -117,8 +118,8 @@ class ArticleFetcher {
         for (int i = 0; i <= maxRedirects; i++) {
             HttpURLConnection c = (HttpURLConnection) new URL(current).openConnection();
             c.setInstanceFollowRedirects(false);
-            c.setConnectTimeout(6000);
-            c.setReadTimeout(9000);
+            c.setConnectTimeout(4500);
+            c.setReadTimeout(6500);
             c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36");
             c.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
             c.setRequestProperty("Accept-Encoding", "gzip");

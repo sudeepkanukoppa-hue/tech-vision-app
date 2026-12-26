@@ -268,19 +268,19 @@ class ArticleOverlay {
     private void loadItem(final String item) {
         final int myGen = ++generation;
         fetching = true;
-        paused = true; // IMPORTANT: No Auto-TTS! Text is displayed first!
+        paused = false; // Auto-play immediately once ready!
         stopSpeech();
         chunks.clear();
         chunkIndex = 0;
         currentFullText = "";
-        titleView.setText(Ui.t(ctx, "Analyzing article...", "ಆರ್ಟಿಕಲ್ ವಿಶ್ಲೇಷಿಸುತ್ತಿದೆ..."));
-        statusView.setText(Ui.t(ctx, "Fetching content (no auto-audio)...", "ಮಾಹಿತಿ ತರುತ್ತಿದೆ..."));
+        titleView.setText(Ui.t(ctx, "Loading article...", "ಆರ್ಟಿಕಲ್ ಲೋಡ್ ಆಗುತ್ತಿದೆ..."));
+        statusView.setText(Ui.t(ctx, "Fetching fast...", "ವೇಗವಾಗಿ ತರುತ್ತಿದೆ..."));
         bodyView.setText(item.length() > 300 ? item.substring(0, 300) + "..." : item);
-        playPauseBtn.setText("▶ " + Ui.t(ctx, "Play", "ಪ್ಲೇ"));
+        playPauseBtn.setText("⏳\n" + Ui.t(ctx, "Load", "ಲೋಡ್"));
 
         final String key = ctx.getSharedPreferences("va", Context.MODE_PRIVATE).getString("key", "");
         final String lang = Ui.lang(ctx);
-        new Thread() {
+        new Thread("TV_ArtLoad") {
             public void run() {
                 try {
                     final ArticleFetcher.ArticleResult res = ArticleFetcher.fetchAndResearch(item, key, lang);
@@ -296,13 +296,9 @@ class ArticleOverlay {
                             chunks.clear();
                             chunks.addAll(splitSentences(currentFullText));
                             chunkIndex = 0;
-                            paused = true; // STAY PAUSED — wait for user to tap Play!
-                            playPauseBtn.setText("▶ " + Ui.t(ctx, "Play", "ಪ್ಲೇ"));
-                            statusView.setText(Ui.t(ctx,
-                                    "Your article is ready, you can read or swipe. Press Play to listen.",
-                                    "Your article is ready, ನೀವು ಓದಬಹುದು, ಸ್ವೈಪ್ ಮಾಡಬಹುದು. ಕೇಳಲು Play ಒತ್ತಿ."));
+                            paused = false; // Play IMMEDIATELY in selected voice!
                             Ui.playOpenChime();
-                            announceArticleReady(myGen);
+                            speakCurrentChunk();
                         }
                     });
                 } catch (final Throwable e) {
@@ -310,6 +306,8 @@ class ArticleOverlay {
                         public void run() {
                             if (closed || myGen != generation) return;
                             fetching = false;
+                            paused = true;
+                            playPauseBtn.setText("▶\n" + Ui.t(ctx, "Play", "ಪ್ಲೇ"));
                             statusView.setText(Ui.t(ctx, "Failed: ", "ವಿಫಲವಾಗಿದೆ: ") + e.getMessage());
                         }
                     });
@@ -318,41 +316,11 @@ class ArticleOverlay {
         }.start();
     }
 
-    private void announceArticleReady(final int myGen) {
-        final String key = ctx.getSharedPreferences("va", Context.MODE_PRIVATE).getString("key", "").trim();
-        if (key.length() == 0) return;
-        final String voice = Ui.selectedVoice(ctx);
-        final String msg = Ui.t(ctx,
-                "Your article is ready, you can read and swipe.",
-                "Your article is ready, ನೀವು ಓದಬಹುದು, ಸ್ವೈಪ್ ಮಾಡಬಹುದು.");
-        new Thread("TV_ArtReadyVoice") {
-            public void run() {
-                try {
-                    byte[] pcm = Ui.fetchGeminiTtsPcm(key, msg, voice);
-                    final File wav = new File(ctx.getCacheDir(), "art_ready_" + System.currentTimeMillis() + ".wav");
-                    Ui.writeWavFile(wav, pcm);
-                    ui.post(new Runnable() {
-                        public void run() {
-                            if (closed || myGen != generation || !paused) { wav.delete(); return; }
-                            try {
-                                final MediaPlayer mp = new MediaPlayer();
-                                mp.setDataSource(wav.getPath());
-                                mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
-                                    public void onCompletion(MediaPlayer m) {
-                                        try { m.release(); } catch (Throwable ignored) { }
-                                        wav.delete();
-                                    }
-                                });
-                                mp.prepare();
-                                mp.start();
-                            } catch (Throwable ignored) {
-                                wav.delete();
-                            }
-                        }
-                    });
-                } catch (Throwable ignored) { }
-            }
-        }.start();
+    private OfflineVoiceEngine offlineVoice;
+
+    private OfflineVoiceEngine ensureOfflineVoice() {
+        if (offlineVoice == null) offlineVoice = new OfflineVoiceEngine(ctx);
+        return offlineVoice;
     }
 
     private void speakCurrentChunk() {
@@ -362,14 +330,13 @@ class ArticleOverlay {
         final int myChunk = chunkIndex;
         final String voice = Ui.selectedVoice(ctx);
         final String key = ctx.getSharedPreferences("va", Context.MODE_PRIVATE).getString("key", "");
-        playPauseBtn.setText("⏸ " + Ui.t(ctx, "Pause", "ವಿರಾಮ"));
+        playPauseBtn.setText("⏸\n" + Ui.t(ctx, "Pause", "ವಿರಾಮ"));
         statusView.setText(Ui.t(ctx,
-                "Playing " + (myChunk + 1) + "/" + chunks.size() + " (" + voice + ")",
+                "Playing ¶ " + (myChunk + 1) + "/" + chunks.size() + " (" + voice + ")",
                 "ಭಾಗ " + (myChunk + 1) + "/" + chunks.size() + " (" + voice + ")"));
 
-        stopSpeech();
         if (key.length() > 0 && !"Device TTS".equals(voice)) {
-            new Thread() {
+            new Thread("TV_ArtVoice") {
                 public void run() {
                     try {
                         byte[] pcm = Ui.fetchGeminiTtsPcm(key, chunks.get(myChunk), voice);
@@ -385,14 +352,14 @@ class ArticleOverlay {
                         ui.post(new Runnable() {
                             public void run() {
                                 if (closed || paused || mySession != playSession) return;
-                                speakWithDeviceTts(chunks.get(myChunk), mySession);
+                                speakOffline(chunks.get(myChunk), mySession);
                             }
                         });
                     }
                 }
             }.start();
         } else {
-            speakWithDeviceTts(chunks.get(myChunk), mySession);
+            speakOffline(chunks.get(myChunk), mySession);
         }
     }
 
@@ -411,18 +378,27 @@ class ArticleOverlay {
             mediaPlayer.start();
         } catch (Throwable e) {
             wav.delete();
-            speakWithDeviceTts(chunks.get(chunkIndex), mySession);
+            speakOffline(chunks.get(chunkIndex), mySession);
         }
     }
 
-    private void speakWithDeviceTts(final String text, final int mySession) {
-        // System TextToSpeech banned in readers per v22.0 — strictly Gemini Voice / MediaPlayer!
-        paused = true;
-        if (statusView != null) {
-            statusView.setText(Ui.t(ctx,
-                    "Please complete setup in Settings first.",
-                    "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ."));
-        }
+    private void speakOffline(final String text, final int mySession) {
+        statusView.setText(Ui.t(ctx,
+                "Offline voice ¶ " + (chunkIndex + 1) + "/" + chunks.size(),
+                "ಆಫ್‌ಲೈನ್ ಧ್ವನಿ · ಭಾಗ " + (chunkIndex + 1) + "/" + chunks.size()));
+        ensureOfflineVoice().speak(text, Ui.lang(ctx), new OfflineVoiceEngine.Callback() {
+            public void onStart() { }
+            public void onDone() {
+                if (closed || paused || mySession != playSession) return;
+                advanceAfterChunk();
+            }
+            public void onError(String msg) {
+                if (closed || mySession != playSession) return;
+                paused = true;
+                playPauseBtn.setText("▶\n" + Ui.t(ctx, "Play", "ಪ್ಲೇ"));
+                statusView.setText(msg);
+            }
+        });
     }
 
     private void advanceAfterChunk() {
@@ -431,6 +407,7 @@ class ArticleOverlay {
             speakCurrentChunk();
         } else {
             paused = true;
+            playPauseBtn.setText("▶\n" + Ui.t(ctx, "Play", "ಪ್ಲೇ"));
             statusView.setText(Ui.t(ctx, "Finished. Press Next or Close.", "ಮುಗಿಯಿತು. ಮುಂದಿನದು ಅಥವಾ ಕ್ಲೋಸ್ ಒತ್ತಿ."));
         }
     }
@@ -441,6 +418,8 @@ class ArticleOverlay {
         if (mediaPlayer != null) {
             try { if (mediaPlayer.isPlaying()) mediaPlayer.pause(); } catch (Throwable ignored) { }
         }
+        if (offlineVoice != null) offlineVoice.stop();
+        playPauseBtn.setText("▶\n" + Ui.t(ctx, "Play", "ಪ್ಲೇ"));
         statusView.setText(Ui.t(ctx, "Paused", "ವಿರಾಮ") + " (" + (chunkIndex + 1) + "/" + Math.max(1, chunks.size()) + ")");
     }
 
@@ -449,7 +428,12 @@ class ArticleOverlay {
             if (!fetching && currentFullText.length() > 0) chunks.addAll(splitSentences(currentFullText));
             else return;
         }
+        if (!paused) {
+            pauseOnly();
+            return;
+        }
         paused = false;
+        playPauseBtn.setText("⏸\n" + Ui.t(ctx, "Pause", "ವಿರಾಮ"));
         if (mediaPlayer != null) {
             try {
                 mediaPlayer.start();
@@ -470,6 +454,19 @@ class ArticleOverlay {
 
     private void rewind() {
         if (chunks.isEmpty()) return;
+        if (mediaPlayer != null) {
+            try {
+                int cur = Math.max(0, mediaPlayer.getCurrentPosition());
+                if (cur > 2000) {
+                    mediaPlayer.seekTo(Math.max(0, cur - 10000));
+                    paused = false;
+                    mediaPlayer.start();
+                    playPauseBtn.setText("⏸\n" + Ui.t(ctx, "Pause", "ವಿರಾಮ"));
+                    statusView.setText(Ui.t(ctx, "⏪ -10s", "⏪ -10s"));
+                    return;
+                }
+            } catch (Throwable ignored) { }
+        }
         chunkIndex = Math.max(0, chunkIndex - 1);
         paused = false;
         stopSpeech();
@@ -527,6 +524,7 @@ class ArticleOverlay {
             try { mediaPlayer.stop(); mediaPlayer.release(); } catch (Throwable ignored) { }
             mediaPlayer = null;
         }
+        if (offlineVoice != null) offlineVoice.stop();
         if (tts != null) {
             try { tts.stop(); } catch (Throwable ignored) { }
         }
@@ -539,6 +537,10 @@ class ArticleOverlay {
         fetching = false;
         paused = true;
         stopSpeech();
+        if (offlineVoice != null) {
+            offlineVoice.shutdown();
+            offlineVoice = null;
+        }
         if (tts != null) {
             try { tts.shutdown(); } catch (Throwable ignored) { }
             tts = null;

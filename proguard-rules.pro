@@ -15,6 +15,7 @@
 -keep public class com.sudeep.va.ForceUpdate { *; }
 -keep public class com.sudeep.va.ProjectionActivity { *; }
 -keep public class com.sudeep.va.ApkProvider { *; }
+-keep public class com.sudeep.va.PackageReplacedReceiver { *; }
 
 # Keep Android resource IDs referenced cleanly
 -keepclassmembers class **.R$* {

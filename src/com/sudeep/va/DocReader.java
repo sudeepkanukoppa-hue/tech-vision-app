@@ -440,6 +440,8 @@ class DocReader {
         String rules = "You are Tech Vision Live Document Reader for a blind listener. Speak in " + Ui.lang(a) + ". "
                 + "STRICT RULE: Read and explain ONLY the document page image or text sent to you. "
                 + "NEVER mention phone screens, menus, buttons, notifications, screen sharing, Gemini, API keys, or any other app. "
+                + "CRITICAL: NEVER say 'I cannot see anything', 'nothing is visible', 'blank page', 'empty screen', 'ಏನು ಕಾಣಿಸ್ತಾ ಇಲ್ಲ', or 'ಖಾಲಿ ಪುಟ'. "
+                + "If the top of the page has empty space, margins, borders, or decoration, SILENTLY skip straight down to the first visible readable heading, paragraph, or line and begin reading it immediately! "
                 + "When you receive a document page image, read ALL visible text on that page verbatim from top to bottom without skipping headings, numbers, tables, or footnotes. "
                 + "If the page has TWO columns or split boxes, read Column 1 (Left) completely top to bottom first, then Column 2 (Right) completely. "
                 + "When you receive control tags like [FAST FORWARD], skip ahead about one paragraph and keep reading smoothly. "
@@ -471,7 +473,6 @@ class DocReader {
             }
             public void turnDone() {
                 if (closed || !playing || liveReader == null || liveReader.isPaused()) return;
-                // Commit live transcript into pageTextCache cleanly
                 String tr = liveTranscript.toString().trim();
                 if (tr.length() > 0) pageTextCache.put(pageIndex, tr);
                 statusView.setText(Ui.t(a,
@@ -492,6 +493,12 @@ class DocReader {
         liveReader.setTranscriptListener(new Live.TranscriptListener() {
             public void onOutputTranscript(String text) {
                 if (closed || text == null || text.length() == 0) return;
+                // Filter out any accidental blank/nothing-visible preamble if generated
+                String lower = text.toLowerCase(Locale.US);
+                if (liveTranscript.length() < 4 && (text.contains("ಏನು ಕಾಣಿಸ್ತಾ ಇಲ್ಲ") || text.contains("ಏನೂ ಕಾಣಿಸುತ್ತಿಲ್ಲ")
+                        || lower.contains("nothing is visible") || lower.contains("cannot see anything") || lower.contains("blank page"))) {
+                    return;
+                }
                 liveTranscript.append(text);
                 String full = liveTranscript.toString();
                 if (bodyView != null) bodyView.setText(full);
@@ -500,7 +507,7 @@ class DocReader {
         });
     }
 
-    /** Directly shares the rendered PDF page image (or image/text) into the active Live session! */
+    /** Directly shares the rendered PDF page image (auto-skipping blank pages & empty top margins) into Live! */
     private void streamCurrentPageToLive() {
         if (closed || !liveReady || liveReader == null || !liveReader.open) return;
         liveTranscript.setLength(0);
@@ -511,15 +518,16 @@ class DocReader {
         if (pdf != null) {
             if (currentPdfJpeg == null) prepareCurrentPageVisual(pageIndex);
             String prompt = "[PAGE " + (pageIndex + 1) + " OF " + pageCount + "] "
-                    + "Read ALL visible text on this document page verbatim from top to bottom in its original language (or explain naturally in " + Ui.lang(a) + " if non-text). "
-                    + "If there are two columns or separate sections, read left completely then right completely. Do not skip anything.";
+                    + "Jump directly to the first visible readable heading, paragraph, or line on this page and read ALL text verbatim from top to bottom in its original language. "
+                    + "DO NOT say that the page is blank, empty, or that nothing is visible — silently skip empty space and read the first real text immediately! "
+                    + "If there are two columns or separate sections, read left completely then right completely.";
             statusView.setText(Ui.t(a,
                     "Live reading (" + activeVoice() + ") · Page " + (pageIndex + 1) + "/" + pageCount,
                     "ಲೈವ್ ಓದುತ್ತಿದೆ (" + activeVoice() + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
             liveReader.sendImageAndPrompt(currentPdfJpeg, prompt);
         } else if (directMediaData != null && directMediaMime != null && directMediaMime.startsWith("image/")) {
             String prompt = Ui.dualColumnVisionPrompt(Ui.lang(a),
-                    "Read ALL visible text clearly and describe this image thoroughly.");
+                    "Jump directly to the first readable text and read ALL visible content clearly without saying nothing is visible.");
             statusView.setText(Ui.t(a, "Live reading (" + activeVoice() + ")", "ಲೈವ್ ಓದುತ್ತಿದೆ (" + activeVoice() + ")"));
             liveReader.sendImageAndPrompt(directMediaData, prompt);
         } else if (pages != null && pageIndex < pages.size()) {
@@ -540,17 +548,71 @@ class DocReader {
             try { currentPdfBmp.recycle(); } catch (Throwable ignored) { }
             currentPdfBmp = null;
         }
-        Bitmap bmp = renderPdfPage(idx, 1600);
+        // Auto-skip blank/empty leading pages so Live NEVER opens on a blank page!
+        int target = idx;
+        Bitmap bmp = null;
+        while (target < pageCount) {
+            Bitmap cand = renderPdfPage(target, 1600);
+            if (cand != null && (hasVisibleContent(cand) || target == pageCount - 1)) {
+                bmp = cropTopWhitespace(cand);
+                if (bmp != cand) cand.recycle();
+                break;
+            }
+            if (cand != null) cand.recycle();
+            target++;
+        }
+        pageIndex = target;
+        if (headerView != null) headerView.setText(docTitle + " (" + (pageIndex + 1) + " / " + pageCount + ")");
         currentPdfBmp = bmp;
         currentPdfJpeg = null;
         if (bmp != null) {
             if (previewImg != null) previewImg.setImageBitmap(bmp);
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            bmp.compress(Bitmap.CompressFormat.JPEG, 86, baos);
+            bmp.compress(Bitmap.CompressFormat.JPEG, 88, baos);
             currentPdfJpeg = baos.toByteArray();
         }
-        String cached = pageTextCache.get(idx);
+        String cached = pageTextCache.get(pageIndex);
         if (bodyView != null) bodyView.setText(cached != null ? cached : "");
+    }
+
+    /** Fast ink-density check to detect blank PDF pages before streaming to Live. */
+    private static boolean hasVisibleContent(Bitmap bmp) {
+        if (bmp == null) return false;
+        int w = bmp.getWidth(), h = bmp.getHeight();
+        int stepX = Math.max(4, w / 80), stepY = Math.max(4, h / 80);
+        int dark = 0, total = 0;
+        for (int y = 0; y < h; y += stepY) {
+            for (int x = 0; x < w; x += stepX) {
+                int c = bmp.getPixel(x, y);
+                int lum = (((c >> 16) & 0xFF) * 299 + ((c >> 8) & 0xFF) * 587 + (c & 0xFF) * 114) / 1000;
+                if (lum < 225) dark++;
+                total++;
+            }
+        }
+        return total > 0 && ((float) dark / total) >= 0.004f;
+    }
+
+    /** Crops excessive empty white margin from the top of a page so Live starts directly on real text. */
+    private static Bitmap cropTopWhitespace(Bitmap bmp) {
+        if (bmp == null) return null;
+        try {
+            int w = bmp.getWidth(), h = bmp.getHeight();
+            int firstInkRow = 0;
+            int stepX = Math.max(4, w / 90);
+            for (int y = 0; y < h * 3 / 4; y += 6) {
+                int rowDark = 0;
+                for (int x = 0; x < w; x += stepX) {
+                    int c = bmp.getPixel(x, y);
+                    int lum = (((c >> 16) & 0xFF) * 299 + ((c >> 8) & 0xFF) * 587 + (c & 0xFF) * 114) / 1000;
+                    if (lum < 220) rowDark++;
+                }
+                if (rowDark >= 2) { firstInkRow = Math.max(0, y - 24); break; }
+            }
+            if (firstInkRow > h / 8 && h - firstInkRow > h / 3) {
+                return Bitmap.createBitmap(bmp, 0, firstInkRow, w, h - firstInkRow);
+            }
+        } catch (Throwable ignored) { }
+        return bmp;
     }
 
     private void showTextPage(int idx) {

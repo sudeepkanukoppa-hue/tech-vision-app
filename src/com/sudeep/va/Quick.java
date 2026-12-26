@@ -512,13 +512,25 @@ public class Quick extends Service {
             if (Assist.running != null) {
                 ui.postDelayed(new Runnable() {
                     public void run() {
-                        if (Assist.running != null) Assist.running.pasteIntoFocused(text);
+                        boolean pasted = Assist.running != null && Assist.running.pasteIntoFocused(text);
+                        if (pasted) {
+                            Ui.playOpenChime();
+                        } else {
+                            Ui.playClipboardSavedChime();
+                            Ui.speakAnnouncement(Quick.this, Ui.t(Quick.this,
+                                    "Saved to clipboard",
+                                    "ಕ್ಲಿಪ್‌ಬೋರ್ಡ್‌ನಲ್ಲಿ ಸೇವ್ ಆಗಿದೆ"));
+                        }
                     }
                 }, 120);
             } else {
+                Ui.playClipboardSavedChime();
+                Ui.speakAnnouncement(Quick.this, Ui.t(Quick.this,
+                        "Saved to clipboard",
+                        "ಕ್ಲಿಪ್‌ಬೋರ್ಡ್‌ನಲ್ಲಿ ಸೇವ್ ಆಗಿದೆ"));
                 Ui.toast(Quick.this, Ui.t(Quick.this,
-                        "Your text is ready, saved to your clipboard: ",
-                        "ನಿಮ್ಮ ಟೆಕ್ಸ್ಟ್ ಸಿದ್ಧವಾಗಿದೆ, ಕ್ಲಿಪ್‌ಬೋರ್ಡ್‌ನಲ್ಲಿ ಸೇವ್ ಆಗಿದೆ: ") + text);
+                        "Saved to clipboard: ",
+                        "ಕ್ಲಿಪ್‌ಬೋರ್ಡ್‌ನಲ್ಲಿ ಸೇವ್ ಆಗಿದೆ: ") + text);
             }
         }
         public void onError(String message) {
