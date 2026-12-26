@@ -56,6 +56,8 @@ class DocReader {
     private byte[] currentPdfJpeg;
     private final Map<Integer, String> pageTextCache = new HashMap<Integer, String>();
     private final StringBuilder liveTranscript = new StringBuilder();
+    private final StringBuilder rawPrefixBuf = new StringBuilder();
+    private boolean prefixChecked;
 
     // Text/Media pages mode
     private List<PageItem> pages;
@@ -64,11 +66,13 @@ class DocReader {
 
     private int pageIndex, speedIdx, activeToken;
     private Live liveReader;
+    private OfflineVoiceEngine offlineVoice;
     private boolean liveReady, liveMicOn, playing, closed, fallbackMode;
     private VoiceTranscriber transcriber;
     private MediaPlayer qaPlayer, fallbackPlayer;
     private List<String> fallbackChunks = new ArrayList<String>();
     private int fallbackChunkIdx;
+    private Runnable pageWatchdog;
 
     private TextView headerView, statusView, bodyView;
     private ImageView previewImg;
@@ -493,10 +497,40 @@ class DocReader {
         liveReader.setTranscriptListener(new Live.TranscriptListener() {
             public void onOutputTranscript(String text) {
                 if (closed || text == null || text.length() == 0) return;
-                // Filter out any accidental blank/nothing-visible preamble if generated
-                String lower = text.toLowerCase(Locale.US);
-                if (liveTranscript.length() < 4 && (text.contains("ಏನು ಕಾಣಿಸ್ತಾ ಇಲ್ಲ") || text.contains("ಏನೂ ಕಾಣಿಸುತ್ತಿಲ್ಲ")
-                        || lower.contains("nothing is visible") || lower.contains("cannot see anything") || lower.contains("blank page"))) {
+                if (!prefixChecked) {
+                    rawPrefixBuf.append(text);
+                    String soFar = rawPrefixBuf.toString();
+                    String lower = soFar.toLowerCase(Locale.US);
+                    if (soFar.contains("ಏನು ಕಾಣಿಸ್ತಾ ಇಲ್ಲ") || soFar.contains("ಏನೂ ಕಾಣಿಸುತ್ತಿಲ್ಲ")
+                            || soFar.contains("ಖಾಲಿ ಪುಟ")
+                            || lower.contains("nothing is visible") || lower.contains("cannot see anything")
+                            || lower.contains("blank page") || lower.contains("empty page")) {
+                        // Drop accidental preamble sentence until punctuation or newline
+                        int cut = -1;
+                        for (int k = 0; k < soFar.length(); k++) {
+                            char ch = soFar.charAt(k);
+                            if (ch == '.' || ch == '!' || ch == '\n') { cut = k + 1; break; }
+                        }
+                        if (cut > 0) {
+                            String rest = soFar.substring(cut).trim();
+                            rawPrefixBuf.setLength(0);
+                            prefixChecked = true;
+                            if (rest.length() > 0) {
+                                liveTranscript.append(rest);
+                                if (bodyView != null) bodyView.setText(liveTranscript.toString());
+                                pageTextCache.put(pageIndex, liveTranscript.toString().trim());
+                            }
+                        }
+                        return;
+                    }
+                    if (soFar.length() >= 70 || soFar.indexOf('.') >= 0 || soFar.indexOf('\n') >= 0) {
+                        prefixChecked = true;
+                        liveTranscript.append(soFar);
+                        rawPrefixBuf.setLength(0);
+                        String full = liveTranscript.toString();
+                        if (bodyView != null) bodyView.setText(full);
+                        if (full.trim().length() > 0) pageTextCache.put(pageIndex, full.trim());
+                    }
                     return;
                 }
                 liveTranscript.append(text);
@@ -507,13 +541,40 @@ class DocReader {
         });
     }
 
+    private void cancelWatchdog() {
+        if (pageWatchdog != null) {
+            ui.removeCallbacks(pageWatchdog);
+            pageWatchdog = null;
+        }
+    }
+
+    private void armWatchdog(final int tok, final int idx) {
+        cancelWatchdog();
+        pageWatchdog = new Runnable() {
+            public void run() {
+                if (closed || !playing || tok != activeToken || idx != pageIndex) return;
+                if (liveReader != null && liveReader.open && liveReader.hasReceivedAudio()) return;
+                if (liveTranscript.length() > 0 || rawPrefixBuf.length() > 0) return;
+                // Live took >12s with zero audio -> switch automatically to reliable backup voice!
+                fallbackMode = true;
+                closeLiveReader();
+                statusView.setText(Ui.t(a, "Switching to backup voice stream...", "ಬ್ಯಾಕಪ್ ಧ್ವನಿ ಸ್ಟ್ರೀಮ್‌ಗೆ ಬದಲಿಸುತ್ತಿದೆ..."));
+                startFallbackForCurrentPage();
+            }
+        };
+        ui.postDelayed(pageWatchdog, 12000L);
+    }
+
     /** Directly shares the rendered PDF page image (auto-skipping blank pages & empty top margins) into Live! */
     private void streamCurrentPageToLive() {
         if (closed || !liveReady || liveReader == null || !liveReader.open) return;
         liveTranscript.setLength(0);
+        rawPrefixBuf.setLength(0);
+        prefixChecked = false;
         liveReader.cut(false);
         liveReader.resumePlayback();
         playing = true;
+        final int tok = ++activeToken;
 
         if (pdf != null) {
             if (currentPdfJpeg == null) prepareCurrentPageVisual(pageIndex);
@@ -525,20 +586,24 @@ class DocReader {
                     "Live reading (" + activeVoice() + ") · Page " + (pageIndex + 1) + "/" + pageCount,
                     "ಲೈವ್ ಓದುತ್ತಿದೆ (" + activeVoice() + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
             liveReader.sendImageAndPrompt(currentPdfJpeg, prompt);
+            armWatchdog(tok, pageIndex);
         } else if (directMediaData != null && directMediaMime != null && directMediaMime.startsWith("image/")) {
             String prompt = Ui.dualColumnVisionPrompt(Ui.lang(a),
                     "Jump directly to the first readable text and read ALL visible content clearly without saying nothing is visible.");
             statusView.setText(Ui.t(a, "Live reading (" + activeVoice() + ")", "ಲೈವ್ ಓದುತ್ತಿದೆ (" + activeVoice() + ")"));
             liveReader.sendImageAndPrompt(directMediaData, prompt);
+            armWatchdog(tok, pageIndex);
         } else if (pages != null && pageIndex < pages.size()) {
             PageItem item = pages.get(pageIndex);
             String full = item.heading.length() > 0 ? item.heading + "\n\n" + item.text : item.text;
             pageTextCache.put(pageIndex, full);
             liveTranscript.append(full);
+            prefixChecked = true;
             statusView.setText(Ui.t(a,
                     "Live reading (" + activeVoice() + ") · Page " + (pageIndex + 1) + "/" + pageCount,
                     "ಲೈವ್ ಓದುತ್ತಿದೆ (" + activeVoice() + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
             liveReader.sendText("[PAGE " + (pageIndex + 1) + " OF " + pageCount + "] Read this text aloud clearly and verbatim:\n\n" + full);
+            armWatchdog(tok, pageIndex);
         }
     }
 
@@ -552,7 +617,7 @@ class DocReader {
         int target = idx;
         Bitmap bmp = null;
         while (target < pageCount) {
-            Bitmap cand = renderPdfPage(target, 1600);
+            Bitmap cand = renderPdfPage(target, 1150);
             if (cand != null && (hasVisibleContent(cand) || target == pageCount - 1)) {
                 bmp = cropTopWhitespace(cand);
                 if (bmp != cand) cand.recycle();
@@ -568,8 +633,26 @@ class DocReader {
         if (bmp != null) {
             if (previewImg != null) previewImg.setImageBitmap(bmp);
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            bmp.compress(Bitmap.CompressFormat.JPEG, 88, baos);
+            bmp.compress(Bitmap.CompressFormat.JPEG, 78, baos);
             currentPdfJpeg = baos.toByteArray();
+            // Warm pageTextCache silently with local offline OCR if native engine is linked
+            final Bitmap copyForOcr = bmp.copy(bmp.getConfig() != null ? bmp.getConfig() : Bitmap.Config.ARGB_8888, false);
+            final int pIdx = pageIndex;
+            if (copyForOcr != null && !pageTextCache.containsKey(pIdx)) {
+                new Thread("TV_DocLocalWarm") {
+                    public void run() {
+                        try {
+                            String txt = LocalTessOcr.recognizeBitmap(a, copyForOcr, Ui.lang(a));
+                            if (txt != null && txt.trim().length() >= 8 && !pageTextCache.containsKey(pIdx)) {
+                                pageTextCache.put(pIdx, txt.trim());
+                            }
+                        } catch (Throwable ignored) {
+                        } finally {
+                            try { copyForOcr.recycle(); } catch (Throwable ignored) { }
+                        }
+                    }
+                }.start();
+            }
         }
         String cached = pageTextCache.get(pageIndex);
         if (bodyView != null) bodyView.setText(cached != null ? cached : "");
@@ -743,12 +826,13 @@ class DocReader {
         float s = SPEEDS[speedIdx];
         speedBtn.setText(s + "x");
         if (liveReader != null) liveReader.setPlaybackSpeed(s);
+        if (offlineVoice != null) offlineVoice.setRate(s);
         if (fallbackPlayer != null && playing) {
             try { fallbackPlayer.setPlaybackParams(fallbackPlayer.getPlaybackParams().setSpeed(s)); } catch (Throwable ignored) { }
         }
     }
 
-    // ---- Backup voice stream (only used if WebSocket disconnects) ----
+    // ---- Backup voice stream (used if Live disconnects or times out) ----
     private void startFallbackForCurrentPage() {
         final int tok = ++activeToken;
         final int idx = pageIndex;
@@ -759,38 +843,54 @@ class DocReader {
             playFallbackChunk();
             return;
         }
-        if (pdf == null || currentPdfJpeg == null) return;
-        final byte[] jpg = currentPdfJpeg;
+        final byte[] jpg = (pdf != null && currentPdfJpeg != null) ? currentPdfJpeg : directMediaData;
+        if (jpg == null || jpg.length == 0) return;
+        final String mime = (pdf != null && currentPdfJpeg != null) ? "image/jpeg"
+                : (directMediaMime != null ? directMediaMime : "image/jpeg");
         new Thread("TV_DocFallbackOcr") {
             public void run() {
+                String extracted = null;
+                String cloudErr = null;
                 try {
                     String prompt = Ui.dualColumnVisionPrompt(Ui.lang(a),
                             "Extract ALL visible text from PDF page " + (idx + 1) + " of " + pageCount + " accurately.");
                     JSONArray parts = new JSONArray()
                             .put(new JSONObject().put("inline_data", new JSONObject()
-                                    .put("mime_type", "image/jpeg")
+                                    .put("mime_type", mime)
                                     .put("data", Base64.encodeToString(jpg, Base64.NO_WRAP))))
                             .put(new JSONObject().put("text", prompt));
-                    final String txt = tools.generatePublic(parts, false);
-                    ui.post(new Runnable() {
-                        public void run() {
-                            if (closed || tok != activeToken || txt == null || txt.trim().length() == 0) return;
-                            pageTextCache.put(idx, txt.trim());
-                            if (bodyView != null) bodyView.setText(txt.trim());
-                            fallbackChunks = splitChunks(txt.trim());
-                            fallbackChunkIdx = 0;
-                            playFallbackChunk();
-                        }
-                    });
-                } catch (final Throwable e) {
-                    ui.post(new Runnable() {
-                        public void run() {
-                            if (!closed && tok == activeToken) {
-                                statusView.setText(Ui.t(a, "Connection error: ", "ಸಂಪರ್ಕ ದೋಷ: ") + e.getMessage());
-                            }
-                        }
-                    });
+                    extracted = tools.generatePublic(parts, false);
+                } catch (Throwable e) {
+                    cloudErr = String.valueOf(e.getMessage());
                 }
+                if (extracted == null || extracted.trim().length() < 4) {
+                    // Seamless local OCR backup when cloud fails or returns empty!
+                    try {
+                        String local = LocalTessOcr.recognizeImage(a, jpg, Ui.lang(a));
+                        if (local != null && local.trim().length() >= 4) {
+                            extracted = local.trim();
+                            cloudErr = null;
+                        }
+                    } catch (Throwable ignored) { }
+                }
+                final String finalTxt = extracted == null ? "" : extracted.trim();
+                final String finalErr = cloudErr;
+                ui.post(new Runnable() {
+                    public void run() {
+                        if (closed || tok != activeToken) return;
+                        if (finalTxt.length() == 0) {
+                            statusView.setText(finalErr != null
+                                    ? Ui.t(a, "Connection error: ", "ಸಂಪರ್ಕ ದೋಷ: ") + finalErr
+                                    : Ui.t(a, "No readable text found on this page.", "ಈ ಪುಟದಲ್ಲಿ ಓದಬಹುದಾದ ಟೆಕ್ಸ್ಟ್ ಕಂಡುಬಂದಿಲ್ಲ."));
+                            return;
+                        }
+                        pageTextCache.put(idx, finalTxt);
+                        if (bodyView != null) bodyView.setText(finalTxt);
+                        fallbackChunks = splitChunks(finalTxt);
+                        fallbackChunkIdx = 0;
+                        playFallbackChunk();
+                    }
+                });
             }
         }.start();
     }
@@ -838,9 +938,30 @@ class DocReader {
                 } catch (final Throwable e) {
                     ui.post(new Runnable() {
                         public void run() {
-                            if (!closed && tok == activeToken) {
-                                statusView.setText(Ui.t(a, "Voice error: ", "ಧ್ವನಿ ದೋಷ: ") + e.getMessage());
-                            }
+                            if (closed || tok != activeToken || !playing) return;
+                            // Cloud TTS unavailable -> speak immediately with local OfflineVoiceEngine!
+                            if (offlineVoice == null) offlineVoice = new OfflineVoiceEngine(a);
+                            offlineVoice.setRate(SPEEDS[speedIdx]);
+                            statusView.setText(Ui.t(a,
+                                    "Offline voice · Page " + (pageIndex + 1) + "/" + pageCount,
+                                    "ಆಫ್‌ಲೈನ್ ಧ್ವನಿ · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
+                            offlineVoice.speak(text, Ui.lang(a), new OfflineVoiceEngine.Callback() {
+                                public void onStart() { }
+                                public void onDone() {
+                                    if (closed || tok != activeToken || !playing) return;
+                                    if (fallbackChunkIdx + 1 < fallbackChunks.size()) {
+                                        fallbackChunkIdx++;
+                                        playFallbackChunk();
+                                    } else if (pageIndex + 1 < pageCount) {
+                                        goToPage(pageIndex + 1, true);
+                                    }
+                                }
+                                public void onError(String msg) {
+                                    if (!closed && tok == activeToken) {
+                                        statusView.setText(msg);
+                                    }
+                                }
+                            });
                         }
                     });
                 }
@@ -849,6 +970,8 @@ class DocReader {
     }
 
     private void stopFallbackPlayer() {
+        cancelWatchdog();
+        if (offlineVoice != null) offlineVoice.stop();
         if (fallbackPlayer != null) {
             try { fallbackPlayer.stop(); fallbackPlayer.release(); } catch (Throwable ignored) { }
             fallbackPlayer = null;
@@ -1110,7 +1233,12 @@ class DocReader {
         closed = true;
         activeToken++;
         playing = false;
+        cancelWatchdog();
         stopFallbackPlayer();
+        if (offlineVoice != null) {
+            offlineVoice.shutdown();
+            offlineVoice = null;
+        }
         stopQaAudio();
         closeLiveReader();
         if (transcriber != null) transcriber.cancel(null);

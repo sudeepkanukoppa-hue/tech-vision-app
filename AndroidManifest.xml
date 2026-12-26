@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.sudeep.va" android:versionCode="28" android:versionName="28.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.sudeep.va" android:versionCode="29" android:versionName="29.0">
   <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34"/>
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
@@ -38,6 +38,10 @@
     <activity android:name=".ProjectionActivity" android:exported="false"
         android:theme="@android:style/Theme.Translucent.NoTitleBar"
         android:excludeFromRecents="true" android:taskAffinity="" android:noHistory="false"/>
+    <activity android:name=".VoiceMicActivity" android:exported="false"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar"
+        android:excludeFromRecents="true" android:taskAffinity="" android:noHistory="true"
+        android:launchMode="singleTop"/>
     <provider android:name=".ApkProvider" android:authorities="com.sudeep.va.fileprovider"
         android:exported="false" android:grantUriPermissions="true"/>
     <activity android:name=".Main" android:exported="true" android:launchMode="singleTask"

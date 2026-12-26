@@ -14,6 +14,7 @@
 -keep public class com.sudeep.va.Upi { *; }
 -keep public class com.sudeep.va.ForceUpdate { *; }
 -keep public class com.sudeep.va.ProjectionActivity { *; }
+-keep public class com.sudeep.va.VoiceMicActivity { *; }
 -keep public class com.sudeep.va.ApkProvider { *; }
 -keep public class com.sudeep.va.PackageReplacedReceiver { *; }
 

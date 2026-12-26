@@ -64,13 +64,19 @@ public class Assist extends AccessibilityService implements Live.Listener {
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
         running = this;
+        Quick.refreshAllStates();
+    }
+    @Override public void onRebind(Intent intent) {
+        super.onRebind(intent);
+        running = this;
+        Quick.refreshAllStates();
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent e) { }
     @Override public void onInterrupt() { }
     @Override public boolean onUnbind(Intent intent) {
         stop();
         running = null;
-        return false;
+        return true;
     }
     @Override public void onDestroy() { stop(); running = null; super.onDestroy(); }
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }

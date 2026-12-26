@@ -1273,6 +1273,11 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     }
     private void readScreenSmartly() {
         if (Assist.running == null) {
+            if (Ui.isAccessibilityEnabled(this)) {
+                say(t("Reconnecting service, please tap again in 2 seconds.",
+                        "ಸರ್ವೀಸ್ ರೀ-ಕನೆಕ್ಟ್ ಆಗುತ್ತಿದೆ, 2 ಸೆಕೆಂಡ್‌ನಲ್ಲಿ ಮತ್ತೆ ಒತ್ತಿ."));
+                return;
+            }
             say(t("Enable Tech Vision Accessibility Service first to use Screen Reader.",
                     "ಸ್ಕ್ರೀನ್ ರೀಡರ್ ಬಳಸಲು ಮೊದಲು ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ Tech Vision ಆನ್ ಮಾಡಿ."));
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
@@ -1458,7 +1463,16 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     }
     private void startLive() {
         if (!allowed()) return;
-        if (Assist.running == null) { say(t("Turn on accessibility first", "ಮೊದಲು ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಆನ್ ಮಾಡಿ")); startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); return; }
+        if (Assist.running == null) {
+            if (Ui.isAccessibilityEnabled(this)) {
+                say(t("Reconnecting service, please tap again in 2 seconds.",
+                        "ಸರ್ವೀಸ್ ರೀ-ಕನೆಕ್ಟ್ ಆಗುತ್ತಿದೆ, 2 ಸೆಕೆಂಡ್‌ನಲ್ಲಿ ಮತ್ತೆ ಒತ್ತಿ."));
+                return;
+            }
+            say(t("Turn on accessibility first", "ಮೊದಲು ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಆನ್ ಮಾಡಿ"));
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            return;
+        }
         Assist.running.start(key(), lang(), voice());
         moveTaskToBack(true);
     }

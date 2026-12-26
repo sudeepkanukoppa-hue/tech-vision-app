@@ -288,6 +288,12 @@ public class Quick extends Service {
     // ---- (2) Live Assistant ----
     private void toggleLive() {
         if (Assist.running == null) {
+            if (Ui.isAccessibilityEnabled(this)) {
+                Ui.toast(this, Ui.t(this,
+                        "Reconnecting service, please tap again in 2 seconds.",
+                        "ಸರ್ವೀಸ್ ರೀ-ಕನೆಕ್ಟ್ ಆಗುತ್ತಿದೆ, 2 ಸೆಕೆಂಡ್‌ನಲ್ಲಿ ಮತ್ತೆ ಒತ್ತಿ."));
+                return;
+            }
             Ui.toast(this, Ui.t(this,
                     "Turn on Accessibility for Tech Vision first",
                     "ಮೊದಲು ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ Tech Vision ಆನ್ ಮಾಡಿ"));
@@ -546,6 +552,65 @@ public class Quick extends Service {
         }
     };
 
+    static void refreshVoiceButton(final boolean listening, final boolean converting) {
+        final Quick q = instance;
+        if (q == null) return;
+        q.ui.post(new Runnable() {
+            public void run() {
+                if (q.typeBtn == null) return;
+                if (listening) {
+                    q.typeBtn.setBackground(Ui.roundStroke(0xEEC62828, 0x88FFFFFF, 1, 14, q));
+                    q.typeBtn.setText("■\n" + Ui.t(q, "Stop", "ನಿಲ್ಲಿಸಿ"));
+                } else if (converting) {
+                    q.typeBtn.setBackground(Ui.roundStroke(0xEEEF6C00, 0x88FFFFFF, 1, 14, q));
+                    q.typeBtn.setText("...\n" + Ui.t(q, "Wait", "ಕಾಯಿರಿ"));
+                } else {
+                    q.resetTypeBtn();
+                }
+            }
+        });
+    }
+
+    static void deliverVoiceResult(final String text) {
+        final Quick q = instance;
+        if (q == null || text == null || text.trim().length() == 0) return;
+        final String clean = text.trim();
+        q.ui.post(new Runnable() {
+            public void run() {
+                try {
+                    ClipboardManager cm = (ClipboardManager) q.getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(ClipData.newPlainText("va", clean));
+                    q.prefs.edit().putString("own_text", clean).apply();
+                    ClipboardVault.save(q, "Voice", clean);
+                } catch (Exception ignored) { }
+                // Wait 280ms so VoiceMicActivity finishes and focus returns cleanly to underlying EditText!
+                if (Assist.running != null) {
+                    q.ui.postDelayed(new Runnable() {
+                        public void run() {
+                            boolean pasted = Assist.running != null && Assist.running.pasteIntoFocused(clean);
+                            if (pasted) {
+                                Ui.playOpenChime();
+                            } else {
+                                Ui.playClipboardSavedChime();
+                                Ui.speakAnnouncement(q, Ui.t(q,
+                                        "Saved to clipboard",
+                                        "ಕ್ಲಿಪ್‌ಬೋರ್ಡ್‌ನಲ್ಲಿ ಸೇವ್ ಆಗಿದೆ"));
+                            }
+                        }
+                    }, 280);
+                } else {
+                    Ui.playClipboardSavedChime();
+                    Ui.speakAnnouncement(q, Ui.t(q,
+                            "Saved to clipboard",
+                            "ಕ್ಲಿಪ್‌ಬೋರ್ಡ್‌ನಲ್ಲಿ ಸೇವ್ ಆಗಿದೆ"));
+                    Ui.toast(q, Ui.t(q,
+                            "Saved to clipboard: ",
+                            "ಕ್ಲಿಪ್‌ಬೋರ್ಡ್‌ನಲ್ಲಿ ಸೇವ್ ಆಗಿದೆ: ") + clean);
+                }
+            }
+        });
+    }
+
     private void resetTypeBtn() {
         if (typeBtn == null) return;
         typeBtn.setBackground(Ui.roundStroke(0xDD4A148C, 0x66FFFFFF, 1, 14, this));
@@ -553,12 +618,27 @@ public class Quick extends Service {
     }
 
     private void toggleType() {
-        if (transcriber.isRecording()) {
+        if (VoiceMicActivity.isActive()) {
+            VoiceMicActivity.stopActive();
+            return;
+        }
+        if (transcriber != null && transcriber.isRecording()) {
             transcriber.stopAndTranscribe(voiceListener);
-        } else if (transcriber.isBusy()) {
+            return;
+        }
+        if (transcriber != null && transcriber.isBusy()) {
             transcriber.cancel(voiceListener);
-        } else {
-            // Android 14/15/16 REQUIRE FOREGROUND_SERVICE_TYPE_MICROPHONE before mic capture!
+            return;
+        }
+        // Android 12-17+ REQUIRE top foreground state for reliable AudioRecord & SpeechRecognizer!
+        try {
+            Intent micIntent = new Intent(this, VoiceMicActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_NO_ANIMATION
+                            | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(micIntent);
+        } catch (Throwable e) {
+            // Emergency fallback if Activity launch is blocked
             startFg(projection != null, Assist.running != null && Assist.running.isLive(), true);
             transcriber.start(voiceListener);
         }

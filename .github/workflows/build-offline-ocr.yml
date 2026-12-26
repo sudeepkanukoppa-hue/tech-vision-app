@@ -90,39 +90,36 @@ jobs:
           unzip -l "$APK" | grep "traineddata"
           echo "=== Bundled native OCR libs ==="
           unzip -l "$APK" | grep -E "libtesseract|libleptonica|libmlkit" || true
-          cp "$APK" TechVision-v28-OfflineOCR.apk
-          ls -lh TechVision-v28-OfflineOCR.apk
-          SHA="$(sha256sum TechVision-v28-OfflineOCR.apk | awk '{print $1}')"
-          SIZE="$(du -h TechVision-v28-OfflineOCR.apk | awk '{print $1}')"
+          cp "$APK" TechVision-v29-OfflineOCR.apk
+          ls -lh TechVision-v29-OfflineOCR.apk
+          SHA="$(sha256sum TechVision-v29-OfflineOCR.apk | awk '{print $1}')"
+          SIZE="$(du -h TechVision-v29-OfflineOCR.apk | awk '{print $1}')"
           echo "APK_SHA256=$SHA" >> "$GITHUB_ENV"
           echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
 
-      - name: Upload TechVision-v28-OfflineOCR.apk artifact
+      - name: Upload TechVision-v29-OfflineOCR.apk artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TechVision-v28-OfflineOCR-APK
-          path: TechVision-v28-OfflineOCR.apk
+          name: TechVision-v29-OfflineOCR-APK
+          path: TechVision-v29-OfflineOCR.apk
           retention-days: 30
 
       - name: Publish direct APK download as GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v28.0-offline-ocr"
+          TAG="v29.0-offline-ocr"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" TechVision-v28-OfflineOCR.apk --clobber
+            gh release upload "$TAG" TechVision-v29-OfflineOCR.apk --clobber
           else
-            gh release create "$TAG" TechVision-v28-OfflineOCR.apk \
-              --title "Tech Vision v28.0 — All 6 Fixes (Voice Typer, Live DocReader, Article Auto-Play, Smart OCR, Persistent Permissions, Offline Kannada Voice)" \
-              --notes "Full v28.0 release signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
+            gh release create "$TAG" TechVision-v29-OfflineOCR.apk \
+              --title "Tech Vision v29.0 — Fix Accessibility Re-bind, Foreground Voice Typer & Live DocReader" \
+              --notes "Full v29.0 release signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
 
           - Size: ${APK_SIZE}
           - SHA-256: \`${APK_SHA256}\`
-          - 1. Voice Typer fixed: Native 16kHz PCM->WAV + SpeechRecognizer fallback + harmonic Start/Stop chimes + exact auto-paste vs Clipboard-saved sound alert
-          - 2. Live Document Reader: Eliminated blank-page preamble, added frame-before-prompt delay, auto-skip blank pages & crop top whitespace
-          - 3. Article Reader: Instant fast fetch + auto-play in selected voice + Play/Pause, Rewind, Next/Prev Paragraph, Save TXT, Save Audio, Close
-          - 4. Smart OCR (no key needed, no Online/Offline toggle): EXIF + 300-DPI + 3x3 denoise + auto-deskew (-10°..+10°) + Bradley adaptive threshold + tessdata_best (kan/eng/hin) + ML Kit
-          - 5. Persistent permissions: directBootAware=true on AccessibilityService + MY_PACKAGE_REPLACED / BOOT_COMPLETED PackageReplacedReceiver + identical package/class/signing key
-          - 6. Clean DSP & Offline Kannada Voice (OfflineVoiceEngine) integrated into OCR Reader & Article Reader (zero third-party branding)" \
+          - 1. Accessibility Persistence Fixed: Assist.onUnbind returns true + onRebind() + Quick/Main check Ui.isAccessibilityEnabled() before opening Settings (no more false Accessibility prompts after updates!)
+          - 2. Voice Typer Fixed (Android 12-17+): New translucent foreground VoiceMicActivity grants real top-foreground mic access from any app (WhatsApp/Chrome/etc.), keeps Activity context for SpeechRecognizer, adds backup recognizer retry & concise HTTP status reporting, and auto-pastes after returning focus to EditText
+          - 3. Live Document Reader Fixed: Prioritizes stable native-audio live model with atomic clientContent image+prompt turn (eliminates race condition & 'nothing is visible'), double-frame sync on streaming-only models, chunk-boundary preamble filter, 1150px crisp JPEG, lazy mic open, 12s watchdog + LocalTessOcr + OfflineVoiceEngine fallback" \
               --latest
           fi

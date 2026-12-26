@@ -59,9 +59,27 @@ class VoiceTranscriber {
         return app != null ? app : rawCtx;
     }
 
+    private Context srCtx() {
+        if (rawCtx instanceof android.app.Activity && !((android.app.Activity) rawCtx).isFinishing()) {
+            return rawCtx;
+        }
+        return ctx();
+    }
+
     boolean isRecording() { return recording || starting; }
     boolean isBusy() { return busy; }
     boolean isCapturingInternalAudio() { return usingInternalMix; }
+
+    /** Explicit foreground SpeechRecognizer fallback trigger (used by VoiceMicActivity). */
+    void startBackupRecognizer(final Listener listener) {
+        cancelled = false;
+        recording = false;
+        starting = false;
+        busy = false;
+        releaseAll();
+        final int mySession = ++sessionId;
+        startSpeechRecognizerFallback(mySession, listener);
+    }
 
     void start(final Listener listener) {
         if (recording || starting || busy) return;
@@ -93,7 +111,6 @@ class VoiceTranscriber {
     }
 
     private void beginCapture(final int mySession, final Listener listener) {
-        Context ctx = ctx();
         starting = false;
         usingInternalMix = false;
         peakAmp = 0;
@@ -232,16 +249,17 @@ class VoiceTranscriber {
     }
 
     private void startSpeechRecognizerFallback(final int mySession, final Listener listener) {
-        final Context ctx = ctx();
+        final Context ctx = srCtx();
+        final Context app = ctx();
         starting = false;
         usingSr = true;
         ui.post(new Runnable() {
             public void run() {
                 if (cancelled || mySession != sessionId) return;
                 try {
-                    if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
+                    if (!SpeechRecognizer.isRecognitionAvailable(app)) {
                         usingSr = false;
-                        if (listener != null) listener.onError(Ui.t(ctx, "Voice recognition unavailable", "ವಾಯ್ಸ್ ರೆಕಗ್ನಿಷನ್ ಲಭ್ಯವಿಲ್ಲ"));
+                        if (listener != null) listener.onError(Ui.t(app, "Voice recognition unavailable", "ವಾಯ್ಸ್ ರೆಕಗ್ನಿಷನ್ ಲಭ್ಯವಿಲ್ಲ"));
                         return;
                     }
                     stopSr();
@@ -262,9 +280,19 @@ class VoiceTranscriber {
                             stopSr();
                             Ui.playVoiceEndChime(null);
                             if (listener != null) {
-                                listener.onError(error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-                                        ? Ui.t(ctx, "No speech detected", "ಧ್ವನಿ ಕೇಳಿಸಲಿಲ್ಲ")
-                                        : Ui.t(ctx, "Voice typing error (" + error + ")", "ವಾಯ್ಸ್ ಟೈಪಿಂಗ್ ದೋಷ (" + error + ")"));
+                                String msg;
+                                if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                                    msg = Ui.t(app, "No speech detected", "ಧ್ವನಿ ಕೇಳಿಸಲಿಲ್ಲ");
+                                } else if (error == SpeechRecognizer.ERROR_AUDIO) {
+                                    msg = Ui.t(app, "Microphone busy, try again", "ಮೈಕ್ರೋಫೋನ್ ಬ್ಯುಸಿ ಇದೆ, ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ");
+                                } else if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
+                                    msg = Ui.t(app, "Please check internet connection.", "ದಯವಿಟ್ಟು ಇಂಟರ್ನೆಟ್ ಸಂಪರ್ಕ ಪರಿಶೀಲಿಸಿ.");
+                                } else if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                                    msg = Ui.t(app, "Allow microphone permission first", "ಮೊದಲು ಮೈಕ್ರೋಫೋನ್ ಅನುಮತಿ ನೀಡಿ");
+                                } else {
+                                    msg = Ui.t(app, "Voice input error (" + error + ")", "ವಾಯ್ಸ್ ಇನ್ಪುಟ್ ದೋಷ (" + error + ")");
+                                }
+                                listener.onError(msg);
                             }
                         }
                         public void onResults(Bundle results) {
@@ -277,7 +305,7 @@ class VoiceTranscriber {
                             ArrayList<String> list = results == null ? null : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                             String text = (list != null && !list.isEmpty()) ? list.get(0).trim() : "";
                             if (text.length() == 0) {
-                                if (listener != null) listener.onError(Ui.t(ctx, "No speech detected", "ಧ್ವನಿ ಕೇಳಿಸಲಿಲ್ಲ"));
+                                if (listener != null) listener.onError(Ui.t(app, "No speech detected", "ಧ್ವನಿ ಕೇಳಿಸಲಿಲ್ಲ"));
                             } else {
                                 if (listener != null) listener.onResult(text);
                             }
@@ -285,12 +313,14 @@ class VoiceTranscriber {
                         public void onPartialResults(Bundle partialResults) { }
                         public void onEvent(int eventType, Bundle params) { }
                     });
-                    String langPref = Ui.lang(ctx);
+                    String langPref = Ui.lang(app);
                     String bcp = "Kannada".equals(langPref) ? "kn-IN" : "Hindi".equals(langPref) ? "hi-IN" : "en-IN";
                     Intent ri = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
                     ri.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
                     ri.putExtra(RecognizerIntent.EXTRA_LANGUAGE, bcp);
                     ri.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, bcp);
+                    ri.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, app.getPackageName());
+                    ri.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L);
                     ri.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
                     recording = true;
                     srFallback.startListening(ri);
@@ -299,7 +329,7 @@ class VoiceTranscriber {
                     recording = false;
                     usingSr = false;
                     stopSr();
-                    if (listener != null) listener.onError(Ui.t(ctx, "Mic failed: ", "ಮೈಕ್ ದೋಷ: ") + e.getMessage());
+                    if (listener != null) listener.onError(Ui.t(app, "Mic failed: ", "ಮೈಕ್ ದೋಷ: ") + e.getMessage());
                 }
             }
         });
@@ -392,7 +422,15 @@ class VoiceTranscriber {
                         if (mySession != sessionId || cancelled) { busy = false; return; }
                         busy = false;
                         if (error != null) {
-                            if (listener != null) listener.onError(Ui.t(ctx, "Please check internet connection.", "ದಯವಿಟ್ಟು ಇಂಟರ್ನೆಟ್ ಸಂಪರ್ಕ ಪರಿಶೀಲಿಸಿ."));
+                            String code = "";
+                            if (error.contains("HTTP 429")) code = " (HTTP 429)";
+                            else if (error.contains("HTTP 403")) code = " (HTTP 403)";
+                            else if (error.contains("HTTP 404")) code = " (HTTP 404)";
+                            else if (error.contains("HTTP 400")) code = " (HTTP 400)";
+                            else if (error.contains("HTTP 5")) code = " (HTTP 5xx)";
+                            if (listener != null) listener.onError(code.length() > 0
+                                    ? Ui.t(ctx, "Service unavailable" + code, "ಸೇವೆ ತಾತ್ಕಾಲಿಕವಾಗಿ ಲಭ್ಯವಿಲ್ಲ" + code)
+                                    : Ui.t(ctx, "Please check internet connection.", "ದಯವಿಟ್ಟು ಇಂಟರ್ನೆಟ್ ಸಂಪರ್ಕ ಪರಿಶೀಲಿಸಿ."));
                         } else if (result == null || result.trim().length() == 0) {
                             if (listener != null) listener.onError(Ui.t(ctx, "No speech detected", "ಧ್ವನಿ ಕೇಳಿಸಲಿಲ್ಲ"));
                         } else {

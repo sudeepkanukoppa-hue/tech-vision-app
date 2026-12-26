@@ -32,9 +32,10 @@ class Live {
     }
 
     private static final String[] LIVE_MODELS = {
-        "models/gemini-4-live",
-        "models/gemini-live-1",
+        "models/gemini-2.5-flash-native-audio-preview-12-2025",
         "models/gemini-2.5-flash-native-audio-preview-09-2025",
+        "models/gemini-live-1",
+        "models/gemini-4-live",
         "models/gemini-3.1-flash-live-preview"
     };
 
@@ -54,10 +55,13 @@ class Live {
     private final Random rng = new Random();
 
     private final String voice;
-    private volatile boolean muted, flush, paused, audioStarted, serverTurnComplete, turnNotified;
+    private volatile String activeModel = "";
+    private volatile boolean muted, flush, paused, audioThreadsStarted, gotAudio, serverTurnComplete, turnNotified;
     private volatile long mutedAt, serverTurnDoneAt;
     private volatile float playbackSpeed = 1.0f;
     volatile boolean micEnabled = true;
+
+    boolean hasReceivedAudio() { return gotAudio; }
 
     // Rolling PCM buffer for real-time Pause / Play / Rewind (-10s) / Fast-Forward (+10s)
     private final Object pcmLock = new Object();
@@ -191,10 +195,29 @@ class Live {
         muted = false;
         serverTurnComplete = false;
         turnNotified = false;
+        if (jpeg != null && jpeg.length > 0 && activeModel != null && activeModel.contains("2.5")) {
+            // Atomic same-turn binding: image bytes + text instruction arrive together -> ZERO race condition!
+            try {
+                JSONArray parts = new JSONArray()
+                        .put(new JSONObject().put("inlineData", new JSONObject()
+                                .put("mimeType", "image/jpeg")
+                                .put("data", Base64.encodeToString(jpeg, Base64.NO_WRAP))))
+                        .put(new JSONObject().put("text", prompt == null ? "" : prompt));
+                JSONObject msg = new JSONObject().put("clientContent", new JSONObject()
+                        .put("turns", new JSONArray().put(new JSONObject()
+                                .put("role", "user")
+                                .put("parts", parts)))
+                        .put("turnComplete", true));
+                outbox.offer(msg.toString());
+                return;
+            } catch (JSONException ignored) { }
+        }
+        // Fallback for streaming-only Live models (gemini-live-1 / gemini-4-live / 3.1): send two confirming frames
         if (jpeg != null && jpeg.length > 0) {
             sendFrame(jpeg);
-            // Guarantee server processes the visual frame BEFORE interpreting the text prompt!
-            outbox.offer("__TV_DELAY_450__");
+            outbox.offer("__TV_DELAY_350__");
+            sendFrame(jpeg);
+            outbox.offer("__TV_DELAY_350__");
         }
         if (prompt != null && prompt.length() > 0) {
             sendText(prompt);
@@ -239,16 +262,18 @@ class Live {
         String lastErr = "Connection failed";
         for (String model : LIVE_MODELS) {
             if (!open) return;
+            activeModel = model;
             try {
                 boolean gotSetup = receiveOnce(key, model, instruction, tools);
-                if (gotSetup || !open) return;
+                if (!open) return;
+                if (gotSetup && gotAudio) return;
             } catch (Exception e) {
                 lastErr = String.valueOf(e.getMessage());
-                if (audioStarted) {
+                if (gotAudio) {
                     fail(lastErr);
                     return;
                 }
-                // Model rejected setup before audio started -> silently try next live model
+                // Model rejected setup or dropped before producing any audio -> try next live model
                 try { if (socket != null) socket.close(); } catch (Throwable ignored) { }
             }
         }
@@ -339,8 +364,10 @@ class Live {
 
     private void handle(JSONObject m) throws JSONException {
         if (m.has("setupComplete")) {
-            audioStarted = true;
-            startAudio();
+            if (!audioThreadsStarted) {
+                audioThreadsStarted = true;
+                startAudio();
+            }
             ui.post(new Runnable() { public void run() { if (open) listener.ready(); } });
         }
         JSONObject call = m.optJSONObject("toolCall");
@@ -379,8 +406,11 @@ class Live {
             JSONObject audio = parts.getJSONObject(i).optJSONObject("inlineData");
             if (audio != null && (!muted || System.currentTimeMillis() - mutedAt > 4000)) {
                 byte[] pcm = Base64.decode(audio.getString("data"), Base64.DEFAULT);
-                playUntil = Math.max(System.currentTimeMillis(), playUntil) + pcm.length / 48;
-                appendPcm(pcm);
+                if (pcm != null && pcm.length > 0) {
+                    gotAudio = true;
+                    playUntil = Math.max(System.currentTimeMillis(), playUntil) + pcm.length / 48;
+                    appendPcm(pcm);
+                }
             }
         }
 
@@ -397,7 +427,9 @@ class Live {
                 try {
                     while (open) {
                         String s = outbox.poll(120, TimeUnit.MILLISECONDS);
-                        if ("__TV_DELAY_450__".equals(s)) {
+                        if ("__TV_DELAY_350__".equals(s)) {
+                            Thread.sleep(350);
+                        } else if ("__TV_DELAY_450__".equals(s)) {
                             Thread.sleep(450);
                         } else if (s != null) {
                             frame(s.getBytes("UTF-8"), 1);
@@ -411,14 +443,26 @@ class Live {
             public void run() {
                 AudioRecord rec = null;
                 try {
-                    int size = Math.max(6400, AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT));
-                    rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size);
-                    rec.startRecording();
                     byte[] buf = new byte[3200];
                     while (open) {
+                        if (!micEnabled) {
+                            if (rec != null) {
+                                try { rec.stop(); rec.release(); } catch (Throwable ignored) { }
+                                rec = null;
+                            }
+                            Thread.sleep(150);
+                            continue;
+                        }
+                        if (rec == null) {
+                            int size = Math.max(6400, AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT));
+                            rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size);
+                            rec.startRecording();
+                        }
                         int n = rec.read(buf, 0, buf.length);
                         if (n < 0) {
-                            if (!micEnabled) { Thread.sleep(100); continue; }
+                            try { rec.release(); } catch (Throwable ignored) { }
+                            rec = null;
+                            if (!micEnabled) continue;
                             throw new IOException("error " + n);
                         }
                         if (micEnabled) {
