@@ -8,6 +8,7 @@ on:
 jobs:
   build-offline-ocr-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -18,11 +19,20 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK Platform 34 & Build-Tools 34.0.0
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - name: Configure pre-installed Android SDK (Platform 34 & Build-Tools 34.0.0)
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "Using Android SDK at: $SDK"
+          ls -la "$SDK" || true
+          SDKMGR="$(command -v sdkmanager || ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | tail -n 1 || true)"
+          echo "Using sdkmanager at: $SDKMGR"
+          if [ -n "$SDKMGR" ]; then
+            yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+            "$SDKMGR" "platforms;android-34" "build-tools;34.0.0"
+          fi
+          ls -la "$SDK/platforms/" "$SDK/build-tools/"
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
@@ -42,7 +52,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
-            echo "::error::Missing KEYSTORE_BASE64 or KEYSTORE_PASSWORD secret! Add all 3 secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS=va) so the update keeps Accessibility permissions intact."
+            echo "::error::Missing KEYSTORE_BASE64 or KEYSTORE_PASSWORD secret! Add all 3 secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS=va)."
             exit 1
           fi
           echo "$KEYSTORE_BASE64" | base64 --decode > sudeep.keystore
@@ -53,13 +63,14 @@ jobs:
           KSPASS: ${{ secrets.KEYSTORE_PASSWORD }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'va' }}
-        run: gradle :app:assembleRelease --no-daemon
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
 
       - name: Verify APK signature and Offline OCR libraries
         run: |
           APK="app/build/outputs/apk/release/app-release.apk"
           test -f "$APK"
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs "$APK"
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
           echo "=== Bundled traineddata ==="
           unzip -l "$APK" | grep "traineddata"
           echo "=== Bundled native OCR libs ==="
