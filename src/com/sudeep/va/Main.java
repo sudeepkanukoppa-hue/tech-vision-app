@@ -1,0 +1,1726 @@
+package com.sudeep.va;
+import android.Manifest;
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.hardware.*;
+import android.hardware.Camera;
+import android.media.*;
+import android.net.Uri;
+import android.os.*;
+import android.provider.Settings;
+import android.util.Base64;
+import android.view.*;
+import android.widget.SeekBar;
+import android.widget.*;
+import java.io.*;
+import java.net.*;
+import org.json.*;
+
+public class Main extends Activity implements Live.Listener, SensorEventListener {
+    private static final String FORM = "https://docs.google.com/forms/d/e/1FAIpQLSfQiVIM6e_yxUx8EOlWCCq7bYG95aKEhGuMQx7ciW95c7680A/";
+    static final String WHATSAPP_GROUP_URL = "https://chat.whatsapp.com/H8Bbjwg9YSB6QjNix3F3A5?s=cl&p=a&iam=2";
+    static final String YOUTUBE_CHANNEL_URL = "https://youtube.com/@kannadatecvision?si=CAMbE6WgwJDwQJkT";
+    private static final String[] VOICES = Ui.ALL_VOICES;
+    private static final int REQ_PERM_STEP = 101;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    SharedPreferences prefs;
+    final Db db = new Db(this);
+    final Tools tools = new Tools(this);
+    private final Trial trial = new Trial(this);
+    final History history = new History(this);
+    private final Notes notes = new Notes(this, tools);
+    private final Scanner scanner = new Scanner(this, tools);
+    private final ArticleQueue queue = new ArticleQueue(this, tools);
+    private final Knowledge knowledge = new Knowledge(this, tools);
+    private final NearbyFinder nearbyFinder = new NearbyFinder(this);
+    private final BatteryAnnouncer batteryAnnouncer = new BatteryAnnouncer(this);
+    private final SpeedMeter speedMeter = new SpeedMeter(this);
+    private final AgeCalculator ageCalculator = new AgeCalculator(this);
+    private final AudioFilePlayer audioFilePlayer = new AudioFilePlayer(this);
+    private final MediaEditor mediaEditor = new MediaEditor(this);
+    private final QuizMaster quizMaster = new QuizMaster(this);
+    private final MoneyReader moneyReader = new MoneyReader(this, tools);
+    private final Magnifier magnifier = new Magnifier(this);
+    private final SpeakableCompass compass = new SpeakableCompass(this);
+    private final SavedDocs savedDocs = new SavedDocs(this, tools, queue, history);
+    void openQuizMaster() { quizMaster.open(); }
+    void openPhotoGuider() { scanner.start(); }
+    private String shared;
+    private Live walk;
+    private Camera camera;
+    private SurfaceTexture texture;
+    private boolean seeing, waiting, turnPending, deepDone, deepPlaying, hasGyro;
+    private long asked, moved, turnedAt, gyroAt, lastWalkFrameAt, lastTapTriggerAt, lastBumpAt;
+    private double heading, toldHeading;
+    private int[] before, told;
+    private int permStep = -1;
+    private boolean waitingSettingsReturn;
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        try {
+            prefs = getSharedPreferences("va", MODE_PRIVATE);
+            String lastCrash = VaApp.readCrash(this);
+            if (!trial.allowed()) { trial.block(); return; }
+            home();
+            if (lastCrash != null && lastCrash.length() > 0) showCrashLog(lastCrash);
+            if (b == null) handle(getIntent());
+            tools.checkForUpdate(false);
+            if (prefs.getBoolean("registered", false) && !prefs.getBoolean("perms_asked_v14", false)) {
+                ui.postDelayed(new Runnable() {
+                    public void run() { startPermissionWizard(); }
+                }, 400);
+            }
+        } catch (Throwable e) {
+            VaApp.saveCrash(this, "Main.onCreate", e);
+            showCrashLog(String.valueOf(e) + "\n" + android.util.Log.getStackTraceString(e));
+        }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (waitingSettingsReturn) {
+            waitingSettingsReturn = false;
+            ui.postDelayed(new Runnable() { public void run() { nextPermissionStep(); } }, 300);
+        }
+    }
+
+    @Override protected void onDestroy() {
+        nearbyFinder.close();
+        batteryAnnouncer.close();
+        speedMeter.close();
+        ageCalculator.close();
+        audioFilePlayer.close();
+        mediaEditor.stopPreview();
+        quizMaster.close();
+        moneyReader.close();
+        magnifier.close();
+        compass.close();
+        super.onDestroy();
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        if (code == REQ_PERM_STEP && permStep >= 0) {
+            ui.postDelayed(new Runnable() { public void run() { nextPermissionStep(); } }, 200);
+        } else if (code == NearbyFinder.REQ_LOC) {
+            nearbyFinder.onPermissionResult(code);
+        } else if (code == SpeedMeter.REQ_LOC) {
+            speedMeter.onPermissionResult(code);
+        } else if (code == AudioFilePlayer.REQ_AUDIO_PERM) {
+            audioFilePlayer.onPermissionResult(code);
+        }
+    }
+
+    private void startPermissionWizard() {
+        if (permStep >= 0 || isFinishing()) return;
+        permStep = 0;
+        nextPermissionStep();
+    }
+
+    private void nextPermissionStep() {
+        if (isFinishing() || permStep < 0) return;
+        // Step 0: Camera
+        if (permStep == 0) {
+            permStep = 1;
+            if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.CAMERA) != 0) {
+                askPermDialog(t("Camera Permission (1/6)", "ಕ್ಯಾಮೆರಾ ಅನುಮತಿ (1/6)"),
+                        t("Needed for Walking Assistant, Document Scanner, and Smart Auto-Capture.",
+                                "ವಾಕಿಂಗ್ ಅಸಿಸ್ಟೆಂಟ್, ಸ್ಕ್ಯಾನರ್ ಮತ್ತು ಆಟೋ-ಕ್ಯಾಪ್ಚರ್‌ಗಾಗಿ ಕ್ಯಾಮೆರಾ ಅನುಮತಿ ಅಗತ್ಯವಿದೆ."),
+                        new Runnable() {
+                            public void run() { requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_PERM_STEP); }
+                        });
+                return;
+            }
+        }
+        // Step 1: Microphone
+        if (permStep == 1) {
+            permStep = 2;
+            if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != 0) {
+                askPermDialog(t("Microphone Permission (2/6)", "ಮೈಕ್ರೊಫೋನ್ ಅನುಮತಿ (2/6)"),
+                        t("Needed for Voice Typer, Live Assistant, Notepad voice input, and Q&A.",
+                                "ವಾಯ್ಸ್ ಟೈಪರ್, ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್ ಮತ್ತು ನೋಟ್‌ಪ್ಯಾಡ್ ಧ್ವನಿ ಇನ್‌ಪುಟ್‌ಗಾಗಿ ಮೈಕ್ ಅನುಮತಿ ಅಗತ್ಯವಿದೆ."),
+                        new Runnable() {
+                            public void run() { requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_PERM_STEP); }
+                        });
+                return;
+            }
+        }
+        // Step 2: Storage / Media (Android 12–17+ Scoped Storage compliant)
+        if (permStep == 2) {
+            permStep = 3;
+            final String[] storagePerms;
+            if (Build.VERSION.SDK_INT >= 33) {
+                storagePerms = new String[]{"android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO", "android.permission.READ_MEDIA_AUDIO"};
+            } else if (Build.VERSION.SDK_INT >= 29) {
+                storagePerms = new String[]{"android.permission.READ_EXTERNAL_STORAGE"};
+            } else {
+                storagePerms = new String[]{"android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE"};
+            }
+            boolean missing = false;
+            if (Build.VERSION.SDK_INT >= 23) {
+                for (String p : storagePerms) if (checkSelfPermission(p) != 0) missing = true;
+            }
+            if (missing) {
+                askPermDialog(t("Storage / Media Permission (3/6)", "ಸ್ಟೋರೇಜ್ ಅನುಮತಿ (3/6)"),
+                        t("Needed to read PDF/TXT/audio/video files and save TXT/audio outputs.",
+                                "PDF, TXT, ಫೋಟೋ, ಆಡಿಯೋ ಫೈಲ್‌ಗಳನ್ನು ಓದಲು ಮತ್ತು ಸೇವ್ ಮಾಡಲು ಅನುಮತಿ ಅಗತ್ಯವಿದೆ."),
+                        new Runnable() {
+                            public void run() { requestPermissions(storagePerms, REQ_PERM_STEP); }
+                        });
+                return;
+            }
+        }
+        // Step 3: Notifications (Android 13+ / API 33+)
+        if (permStep == 3) {
+            permStep = 4;
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0) {
+                askPermDialog(t("Notifications Permission (4/6)", "ನೋಟಿಫಿಕೇಶನ್ ಅನುಮತಿ (4/6)"),
+                        t("Needed for floating quick buttons and background voice service status.",
+                                "ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳು ಮತ್ತು ಬ್ಯಾಕ್‌ಗ್ರೌಂಡ್ ಸೇವೆಗಾಗಿ ನೋಟಿಫಿಕೇಶನ್ ಅನುಮತಿ ಅಗತ್ಯವಿದೆ."),
+                        new Runnable() {
+                            public void run() { requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_PERM_STEP); }
+                        });
+                return;
+            }
+        }
+        // Step 4: Display Over Other Apps (Overlay)
+        if (permStep == 4) {
+            permStep = 5;
+            if (!Ui.hasOverlayPermission(this)) {
+                askPermDialog(t("Overlay Permission (5/6)", "ಓವರ್‌ಲೇ ಅನುಮತಿ (5/6)"),
+                        t("Allows the left-edge Read, Live, and Voice Type buttons to stay visible over any app.",
+                                "ಬೇರೆ ಆ್ಯಪ್‌ಗಳ ಮೇಲೆ ಎಡಭಾಗದ ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳು ಕಾಣಿಸಲು ಈ ಅನುಮತಿ ಅಗತ್ಯವಿದೆ."),
+                        new Runnable() {
+                            public void run() {
+                                waitingSettingsReturn = true;
+                                try {
+                                    startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            Uri.parse("package:" + getPackageName())));
+                                } catch (Throwable e) {
+                                    waitingSettingsReturn = false;
+                                    nextPermissionStep();
+                                }
+                            }
+                        });
+                return;
+            }
+        }
+        // Step 5: Accessibility Permission
+        if (permStep == 5) {
+            permStep = 6;
+            if (!Ui.isAccessibilityEnabled(this)) {
+                askPermDialog(t("Accessibility Permission (6/6)", "ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಅನುಮತಿ (6/6)"),
+                        t("Needed for Live Assistant control and direct Voice Typing paste into edit boxes.",
+                                "ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್ ಮತ್ತು ಎಡಿಟ್ ಬಾಕ್ಸ್‌ನಲ್ಲಿ ನೇರ ವಾಯ್ಸ್ ಟೈಪಿಂಗ್‌ಗಾಗಿ ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಅನುಮತಿ ಅಗತ್ಯವಿದೆ."),
+                        new Runnable() {
+                            public void run() {
+                                waitingSettingsReturn = true;
+                                try {
+                                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                                } catch (Throwable e) {
+                                    waitingSettingsReturn = false;
+                                    nextPermissionStep();
+                                }
+                            }
+                        });
+                return;
+            }
+        }
+        // Done!
+        permStep = -1;
+        prefs.edit().putBoolean("perms_asked_v14", true).apply();
+        Ui.shortToast(this, t("Permissions setup completed!", "ಅನುಮತಿಗಳ ಸೆಟಪ್ ಪೂರ್ಣಗೊಂಡಿದೆ!"));
+    }
+
+    private void askPermDialog(String title, String message, final Runnable allow) {
+        try {
+            new AlertDialog.Builder(this)
+                    .setTitle(title)
+                    .setMessage(message)
+                    .setCancelable(false)
+                    .setPositiveButton(t("Allow", "ಅನುಮತಿಸಿ"), new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int i) { allow.run(); }
+                    })
+                    .setNegativeButton(t("Skip", "ಬಿಡಿ"), new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int i) { nextPermissionStep(); }
+                    })
+                    .show();
+        } catch (Throwable e) {
+            nextPermissionStep();
+        }
+    }
+
+    private void showCrashLog(final String trace) {
+        try {
+            ScrollView sv = new ScrollView(this);
+            TextView tv = new TextView(this);
+            tv.setText(trace);
+            tv.setTextSize(12);
+            tv.setTextIsSelectable(true);
+            tv.setPadding(24, 16, 24, 16);
+            sv.addView(tv);
+            new AlertDialog.Builder(this)
+                    .setTitle("Previous Error Log")
+                    .setView(sv)
+                    .setPositiveButton("Copy Error", new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int i) {
+                            try {
+                                ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
+                                        .setPrimaryClip(ClipData.newPlainText("va_err", trace));
+                                Toast.makeText(Main.this, "Copied error log", Toast.LENGTH_LONG).show();
+                            } catch (Throwable ignored) { }
+                            VaApp.clearCrash(Main.this);
+                        }
+                    })
+                    .setNegativeButton("Close", new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int i) { VaApp.clearCrash(Main.this); }
+                    })
+                    .show();
+        } catch (Throwable ignored) { }
+    }
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); handle(i); }
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (code == 7 && result == RESULT_OK && data != null && data.getData() != null) tools.picked(data.getData());
+        if (code == Ui.REQ_SAVE_TXT && result == RESULT_OK && data != null && data.getData() != null) Ui.onSafResult(this, data.getData());
+        if (code == MediaEditor.REQ_PICK_MEDIA) mediaEditor.onActivityResult(result, data);
+    }
+    private void handle(Intent i) {
+        if (i == null) return;
+        String quickRead = i.getStringExtra("quick_read");
+        if (quickRead != null) {
+            i.removeExtra("quick_read");
+            if (trial.allowed()) { db.addArticle(quickRead); tools.readQueueItem(quickRead); }
+            return;
+        }
+        if (Intent.ACTION_SEND.equals(i.getAction())) shared = i.getStringExtra(Intent.EXTRA_TEXT);
+        i.setAction(Intent.ACTION_MAIN);
+        if (!prefs.getBoolean("registered", false)) return;
+        readShared();
+    }
+    /** Whatever is newly copied anywhere (a link or a passage of text) is queued, without duplicates,
+     *  the moment the app is reopened. Android only lets an app read the clipboard while it has focus,
+     *  so background apps cannot be watched silently; reopening Vision Assistant is what triggers this. */
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (!focused || walk != null || prefs == null || !prefs.getBoolean("registered", false)) return;
+        try {
+            String text = tools.copied();
+            if (text.length() < 8 || text.equals(prefs.getString("own_text", ""))) return;
+            queue.addIfNew(text, text);
+        } catch (Throwable e) {
+            VaApp.saveCrash(this, "Main.onFocus", e);
+        }
+    }
+    private void readShared() {
+        if (shared == null) return;
+        String s = shared;
+        shared = null;
+        tools.article(s);
+    }
+
+    private boolean kn() { return prefs.getString("lang", "English").equals("Kannada"); }
+    private String t(String en, String k) { return kn() ? k : en; }
+    private String lang() { return Ui.lang(this); }
+    private String voice() { return prefs.getString("voice", "Aoede"); }
+    private String key() { return prefs.getString("key", ""); }
+    private void say(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+
+    private Button button(ViewGroup box, String text, final Runnable action) {
+        return styledBtn(box, text, Ui.cardColor(this), Ui.textColor(this), Ui.strokeColor(this), 0, action);
+    }
+    private Button styledBtn(ViewGroup box, String text, int fillColor, int textColor, int strokeColor, final Runnable action) {
+        return styledBtn(box, text, fillColor, textColor, strokeColor, 0, action);
+    }
+    private Button styledBtn(ViewGroup box, String text, int fillColor, int textColor, int strokeColor, int iconRes, final Runnable action) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setContentDescription(text);
+        b.setAllCaps(false);
+        b.setTextSize(Ui.textScale(this, 15.5f));
+        b.setTextColor(Ui.highContrast(this) ? 0xFFFFFF00 : textColor);
+        b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        b.setBackground(Ui.roundStroke(Ui.highContrast(this) ? Color.BLACK : fillColor,
+                Ui.highContrast(this) ? 0xFFFFFF00 : strokeColor,
+                Ui.highContrast(this) ? 2 : 1, 14, this));
+        b.setPadding(Ui.dp(this, 14), Ui.dp(this, 11), Ui.dp(this, 14), Ui.dp(this, 11));
+        b.setMinHeight(Ui.dp(this, Ui.largeText(this) ? 62 : 54));
+        if (iconRes != 0) Ui.applyIcon(this, b, iconRes);
+        b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { action.run(); } });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Ui.dp(this, 8);
+        box.addView(b, lp);
+        return b;
+    }
+    private Button iconItem(LinearLayout box, int iconRes, String en, String k, Runnable r) {
+        return styledBtn(box, t(en, k), Ui.cardColor(this), Ui.textColor(this), Ui.strokeColor(this), iconRes, r);
+    }
+    private void sectionLabel(LinearLayout box, String label) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(Ui.highContrast(this) ? 0xFFFFFF00 : (Ui.isDarkUi(this) ? 0xFFFFD54F : 0xFF0277BD));
+        tv.setTextSize(Ui.textScale(this, 12.5f));
+        tv.setTypeface(null, Typeface.BOLD);
+        tv.setPadding(Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 6));
+        box.addView(tv);
+    }
+    private LinearLayout column() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 18));
+        l.setBackgroundColor(Ui.bgColor(this));
+        return l;
+    }
+    private void page(View box) {
+        ScrollView s = new ScrollView(this);
+        s.setBackgroundColor(Ui.bgColor(this));
+        s.setFitsSystemWindows(true);
+        s.addView(box);
+        setContentView(s);
+    }
+    private EditText field(LinearLayout box, String hint, int type) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setHintTextColor(0xFF90A4AE);
+        e.setTextColor(Ui.textColor(this));
+        e.setBackground(Ui.roundStroke(Ui.cardColor(this), Ui.strokeColor(this), 1, 10, this));
+        e.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+        e.setInputType(type);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Ui.dp(this, 10);
+        box.addView(e, lp);
+        return e;
+    }
+
+    private Bitmap circularPhoto(int resId, int sizePx) {
+        Bitmap src = BitmapFactory.decodeResource(getResources(), resId);
+        if (src == null) return null;
+        int min = Math.min(src.getWidth(), src.getHeight());
+        Bitmap sq = Bitmap.createBitmap(src, (src.getWidth() - min) / 2, (src.getHeight() - min) / 2, min, min);
+        Bitmap scaled = Bitmap.createScaledBitmap(sq, sizePx, sizePx, true);
+        Bitmap out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(out);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        float r = sizePx / 2f;
+        cv.drawCircle(r, r, r, p);
+        p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_IN));
+        cv.drawBitmap(scaled, 0, 0, p);
+        if (sq != src) sq.recycle();
+        if (scaled != sq) scaled.recycle();
+        return out;
+    }
+
+    void showHome() { if (!trial.allowed()) { trial.block(); return; } home(); }
+    void showSettings() { if (!trial.allowed()) { trial.block(); return; } settings(); }
+    private void home() {
+        if (!prefs.getBoolean("registered", false)) { register(); return; }
+        LinearLayout box = column();
+
+        // TOP HEADER CARD: Sudeep Developer Photo + Tech Vision Branding
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setBackground(Ui.roundStroke(Ui.cardColor(this), 0xCC29B6F6, 2, 18, this));
+        header.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14));
+
+        FrameLayout photoRing = new FrameLayout(this);
+        photoRing.setBackground(Ui.roundStroke(Ui.bgColor(this), 0xFFFFD54F, 2, 48, this));
+        int ringPad = Ui.dp(this, 3);
+        photoRing.setPadding(ringPad, ringPad, ringPad, ringPad);
+        ImageView devImg = new ImageView(this);
+        Bitmap circ = circularPhoto(R.drawable.about_photo, Ui.dp(this, 78));
+        if (circ != null) devImg.setImageBitmap(circ);
+        else devImg.setImageResource(R.drawable.about_photo);
+        devImg.setContentDescription(t("Developer Sudeep photo", "ಡೆವಲಪರ್ ಸುದೀಪ್ ಫೋಟೋ"));
+        photoRing.addView(devImg, new FrameLayout.LayoutParams(Ui.dp(this, 78), Ui.dp(this, 78)));
+        header.addView(photoRing);
+
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.setPadding(Ui.dp(this, 14), 0, 0, 0);
+
+        TextView appTitle = new TextView(this);
+        appTitle.setText(t("Tech Vision", "Tech Vision · ಟೆಕ್ ವಿಷನ್"));
+        appTitle.setTextColor(Ui.highContrast(this) ? 0xFFFFFF00 : 0xFF29B6F6);
+        appTitle.setTextSize(Ui.textScale(this, 21));
+        appTitle.setTypeface(null, Typeface.BOLD);
+        titleCol.addView(appTitle);
+
+        TextView tagline = new TextView(this);
+        tagline.setText(t("Developer: Sudeep  ·  v" + Tools.CURRENT_VERSION + ".0",
+                "ಡೆವಲಪರ್: ಸುದೀಪ್  ·  v" + Tools.CURRENT_VERSION + ".0"));
+        tagline.setTextColor(Ui.highContrast(this) ? Color.WHITE : 0xFFFFB300);
+        tagline.setTextSize(Ui.textScale(this, 13));
+        tagline.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 4));
+        titleCol.addView(tagline);
+        header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        header.setContentDescription(t("Tech Vision header. Tap to open navigation menu.", "Tech Vision. ಮೆನು ತೆರೆಯಲು ಟ್ಯಾಪ್ ಮಾಡಿ."));
+        header.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { navigation(); } });
+
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hp.bottomMargin = Ui.dp(this, 10);
+        box.addView(header, hp);
+
+        // Quick Top Menu Button
+        styledBtn(box, t("Show navigation", "ಮೆನು ತೋರಿಸಿ (Navigation)"), 0xFF1E3A5F, 0xFF4FC3F7, 0xFF29B6F6, R.drawable.ic_menu,
+                new Runnable() { public void run() { navigation(); } });
+
+        styledBtn(box, t("Walking assistant", "ವಾಕಿಂಗ್ ಅಸಿಸ್ಟೆಂಟ್"), 0xFF0D47A1, Color.WHITE, 0x884FC3F7, R.drawable.ic_walk,
+                new Runnable() { public void run() { startCamera(false); } });
+        styledBtn(box, t("Object identifier", "ವಸ್ತು ಗುರುತಿಸುವಿಕೆ"), 0xFF1565C0, Color.WHITE, 0x664FC3F7, R.drawable.ic_search,
+                new Runnable() { public void run() { startCamera(true); } });
+        styledBtn(box, t("Live Assistant", "ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್"), 0xFF00695C, Color.WHITE, 0x8826A69A, R.drawable.ic_eye,
+                new Runnable() { public void run() { startLive(); } });
+        styledBtn(box, t("Photo Guider", "ಫೋಟೋ ಗೈಡರ್ (Photo Guider)"), 0xFF2E7D32, Color.WHITE, 0x8866BB6A, R.drawable.ic_camera,
+                new Runnable() { public void run() { scanner.start(); } });
+
+        // Primary Hubs (clean reorganized Home!)
+        styledBtn(box, t("Documents Reader", "ಡಾಕ್ಯುಮೆಂಟ್ಸ್ ರೀಡರ್"), 0xFF1565C0, Color.WHITE, 0x8864B5F6, R.drawable.ic_book,
+                new Runnable() { public void run() { tools.openDocumentsReader(); } });
+        styledBtn(box, t("Knowledge Hub", "ನಾಲೆಡ್ಜ್ ಹಬ್"), 0xFF00838F, Color.WHITE, 0x884DD0E1, R.drawable.ic_news,
+                new Runnable() { public void run() { knowledge.open(); } });
+        styledBtn(box, t("Smart Tools", "ಸ್ಮಾರ್ಟ್ ಟೂಲ್ಸ್"), 0xFF4A148C, Color.WHITE, 0x88BA68C8, R.drawable.ic_bolt,
+                new Runnable() { public void run() { openSmartTools(); } });
+        styledBtn(box, t("Document Saver", "ಡಾಕ್ಯುಮೆಂಟ್ ಸೇವರ್"), 0xFFEF6C00, Color.WHITE, 0x88FFB74D, R.drawable.ic_bookmark,
+                new Runnable() { public void run() { savedDocs.open(); } });
+
+        sectionLabel(box, t("HELP, COMMUNITY & SYSTEM", "ಹೆಲ್ಪ್, ಗ್ರೂಪ್ಸ್ & ಸಿಸ್ಟಮ್"));
+        iconItem(box, R.drawable.ic_settings, "Settings", "ಸೆಟ್ಟಿಂಗ್ಸ್", new Runnable() { public void run() { settings(); } });
+        iconItem(box, R.drawable.ic_help, "Help / FAQ", "ಹೆಲ್ಪ್ / ಸಹಾಯ (FAQ)", new Runnable() { public void run() { HelpFaq.open(Main.this); } });
+        iconItem(box, R.drawable.ic_share, "Share App", "ಆ್ಯಪ್ ಶೇರ್ ಮಾಡಿ (Share App)", new Runnable() { public void run() { shareApp(); } });
+        iconItem(box, R.drawable.ic_info, "About & User Guide", "ಆ್ಯಪ್ ಬಗ್ಗೆ & ಯೂಸರ್ ಗೈಡ್", new Runnable() { public void run() { about(); } });
+        iconItem(box, R.drawable.ic_shield, "Privacy Policy", "ಪ್ರೈವಸಿ ಪಾಲಿಸಿ", new Runnable() { public void run() { privacyPolicy(); } });
+        iconItem(box, R.drawable.ic_update, "Check for update", "ಚೆಕ್ ಫಾರ್ ಅಪ್‌ಡೇಟ್", new Runnable() { public void run() { tools.checkForUpdate(true); } });
+        styledBtn(box, t("Close App", "ಕ್ಲೋಸ್"), 0xFF3E2723, 0xFFFFCDD2, 0x88EF5350, R.drawable.ic_close,
+                new Runnable() { public void run() { finish(); } });
+        page(box);
+    }
+
+    /** Dedicated Smart Tools hub containing all smart utilities (v22.0). */
+    private void openSmartTools() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 10));
+
+        TextView head = new TextView(this);
+        head.setText("⚡ " + t("Smart Tools", "ಸ್ಮಾರ್ಟ್ ಟೂಲ್ಸ್"));
+        head.setTextColor(0xFF4FC3F7);
+        head.setTextSize(Ui.textScale(this, 22));
+        head.setTypeface(null, Typeface.BOLD);
+        head.setPadding(0, 0, 0, Ui.dp(this, 10));
+        content.addView(head);
+
+        iconItem(content, R.drawable.ic_money, "Currency Finder", "ಕರೆನ್ಸಿ ಫೈಂಡರ್", new Runnable() { public void run() { moneyReader.open(); } });
+        iconItem(content, R.drawable.ic_compass, "Speakable Compass", "ದಿಕ್ಸೂಚಿ (Speakable Compass)", new Runnable() { public void run() { compass.open(); } });
+        iconItem(content, R.drawable.ic_volume, "Text to Speech", "ಟೆಕ್ಸ್ಟ್ ಟು ಸ್ಪೀಚ್", new Runnable() { public void run() { tools.textToSpeech(); } });
+        iconItem(content, R.drawable.ic_mic, "Voice Translate", "ವಾಯ್ಸ್ ಟ್ರಾನ್ಸ್‌ಲೇಟ್", new Runnable() { public void run() { tools.liveSpeak(); } });
+        iconItem(content, R.drawable.ic_search, "Translate Text", "ಟೆಕ್ಸ್ಟ್ ಟ್ರಾನ್ಸ್‌ಲೇಟ್", new Runnable() { public void run() { tools.translate(); } });
+        iconItem(content, R.drawable.ic_note, "Notepad", "ನೋಟ್‌ಪ್ಯಾಡ್ (Notepad)", new Runnable() { public void run() { notes.open(); } });
+        iconItem(content, R.drawable.ic_mic, "Voice Recording", "ವಾಯ್ಸ್ ರೆಕಾರ್ಡಿಂಗ್", new Runnable() { public void run() { notes.open(); } });
+        iconItem(content, R.drawable.ic_access, "Screen Reader (Read Screen Smartly)", "ಸ್ಕ್ರೀನ್ ರೀಡರ್", new Runnable() { public void run() { readScreenSmartly(); } });
+        iconItem(content, R.drawable.ic_music, "Translate Audio File", "ಆಡಿಯೋ ಫೈಲ್ ಅನುವಾದ", new Runnable() { public void run() { tools.pick(1, "audio/*"); } });
+        iconItem(content, R.drawable.ic_camera, "Describe Video File", "ವಿಡಿಯೋ ಫೈಲ್ ವಿವರಣೆ", new Runnable() { public void run() { tools.pick(2, "video/*"); } });
+        iconItem(content, R.drawable.ic_magnifier, "Magnifier (Camera Zoom)", "ಮ್ಯಾಗ್ನಿಫೈಯರ್ (ಕ್ಯಾಮೆರಾ ಜೂಮ್)", new Runnable() { public void run() { magnifier.open(); } });
+        iconItem(content, R.drawable.ic_cleaner, "File Cleaner (Cache Clean)", "ಫೈಲ್ ಕ್ಲೀನರ್ (ಕ್ಯಾಶ್ ಕ್ಲೀನ್)", new Runnable() { public void run() { runFileCleaner(); } });
+        iconItem(content, R.drawable.ic_location, "Nearby Location Finder", "ನಿಯರ್‌ಬೈ ಲೊಕೇಶನ್ ಫೈಂಡರ್", new Runnable() { public void run() { nearbyFinder.open(); } });
+        iconItem(content, R.drawable.ic_battery, "Battery Announcer", "ಬ್ಯಾಟರಿ ಅನೌನ್ಸರ್", new Runnable() { public void run() { batteryAnnouncer.open(); } });
+        iconItem(content, R.drawable.ic_speed, "Check Internet Speed", "ಇಂಟರ್ನೆಟ್ ಸ್ಪೀಡ್ ಚೆಕ್", new Runnable() { public void run() { speedMeter.open(); } });
+        iconItem(content, R.drawable.ic_info, "Age Calculator", "ಏಜ್ ಕ್ಯಾಲ್ಕುಲೇಟರ್", new Runnable() { public void run() { ageCalculator.open(); } });
+        iconItem(content, R.drawable.ic_music, "Audio Player", "ಆಡಿಯೋ ಪ್ಲೇಯರ್", new Runnable() { public void run() { audioFilePlayer.open(); } });
+        iconItem(content, R.drawable.ic_cut, "Audio Video Editor", "ಆಡಿಯೋ ವಿಡಿಯೋ ಎಡಿಟರ್", new Runnable() { public void run() { mediaEditor.open(); } });
+        iconItem(content, R.drawable.ic_volume, "UPI Payment Announcement Setup", "UPI ಪೇಮೆಂಟ್ ಅನೌನ್ಸ್‌ಮೆಂಟ್", new Runnable() { public void run() { upiSettings(); } });
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(content);
+        FrameLayout root = Ui.wrapWithBottomRightClose(this, sv,
+                "✕ " + t("Close", "ಕ್ಲೋಸ್"),
+                t("Close Smart Tools", "ಸ್ಮಾರ್ಟ್ ಟೂಲ್ಸ್ ಕ್ಲೋಸ್"),
+                new Runnable() { public void run() { showHome(); } });
+        setContentView(root);
+    }
+
+    private void item(LinearLayout box, String en, String k, Runnable r) { button(box, t(en, k), r); }
+    private void list(String title, String[] items, final Runnable[] actions) {
+        new AlertDialog.Builder(this).setTitle(title).setItems(items, new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface d, int i) { actions[i].run(); }
+        }).setNegativeButton(t("Close", "ಕ್ಲೋಸ್"), null).show();
+    }
+    private void text(String title, String body) {
+        new AlertDialog.Builder(this).setTitle(title).setMessage(body).setNegativeButton(t("Close", "ಕ್ಲೋಸ್"), null).show();
+    }
+    private void quickSettings() {
+        boolean on = Quick.running;
+        LinearLayout box = column();
+        TextView info = new TextView(this);
+        info.setText(t(
+                "Three non-focusable floating buttons on the LEFT EDGE, right above Overview / Back:\n"
+                        + "• Top: Article Reader (shows analyzed text first, NO auto-TTS, Voice/TXT/Audio save)\n"
+                        + "• Middle: Live Assistant (screen share, dual camera, working sounds, open chime & status)\n"
+                        + "• Bottom: Voice Typer (WhatsApp-style start/end sounds, punctuated typing)\n\n"
+                        + "Drag vertically to reposition. All Close buttons appear at Bottom Right.",
+                "ಮೊಬೈಲ್‌ನ ಎಡಭಾಗದ ಅಂಚಿನಲ್ಲಿ (Overview / Back ಬಟನ್‌ಗಳ ಮೇಲೆ) 3 ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳು:\n"
+                        + "• ಮೇಲ್ಗಡೆ: ಆರ್ಟಿಕಲ್ ರೀಡಿಂಗ್ (ಮೊದಲು ಟೆಕ್ಸ್ಟ್ ತೋರಿಸುತ್ತದೆ, ಆಟೋ-TTS ಇಲ್ಲ, ವಾಯ್ಸ್/TXT/ಆಡಿಯೋ ಸೇವ್)\n"
+                        + "• ಮಧ್ಯ: ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್ (ಸ್ಕ್ರೀನ್ ಶೇರ್ + ಕ್ಯಾಮೆರಾ + ಸೌಂಡ್ ಎಫೆಕ್ಟ್‌ಗಳು + ಸ್ಟೇಟಸ್)\n"
+                        + "• ಕೆಳಗಡೆ: ವಾಯ್ಸ್ ಟೈಪರ್ (WhatsApp ಶೈಲಿ ಸ್ಟಾರ್ಟ್/ಎಂಡ್ ಸೌಂಡ್ + ಕನ್ನಡ/ಇಂಗ್ಲಿಷ್ ಪಂಕ್ಚುವೇಷನ್)"));
+        info.setTextSize(16);
+        box.addView(info);
+        button(box, on ? t("Turn OFF floating buttons", "ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳನ್ನು ಆಫ್ ಮಾಡಿ") : t("Turn ON floating buttons", "ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳನ್ನು ಆನ್ ಮಾಡಿ"),
+                new Runnable() { public void run() { toggleQuick(); } });
+        button(box, t("Close", "ಕ್ಲೋಸ್"), new Runnable() { public void run() { home(); } });
+        page(box);
+    }
+    private void toggleQuick() {
+        if (Quick.running) { stopService(new Intent(this, Quick.class)); ui.postDelayed(new Runnable() { public void run() { quickSettings(); } }, 200); return; }
+        if (!Ui.hasOverlayPermission(this)) {
+            Toast.makeText(this, t("Allow \"display over other apps\" for Tech Vision, then try again",
+                    "ಮೊದಲು Display over other apps ಅನುಮತಿ ಕೊಡಿ, ನಂತರ ಮತ್ತೆ ಒತ್ತಿ"), Toast.LENGTH_LONG).show();
+            startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+            return;
+        }
+        Intent svc = new Intent(this, Quick.class);
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
+        ui.postDelayed(new Runnable() { public void run() { quickSettings(); } }, 250);
+    }
+    private void upiSettings() {
+        LinearLayout box = column();
+        final boolean on = prefs.getBoolean("upi_on", false);
+        button(box, (on ? "Turn OFF" : "Turn ON") + " payment announcements", new Runnable() { public void run() {
+            prefs.edit().putBoolean("upi_on", !on).apply();
+            if (!on && !isNotificationAccessGranted()) {
+                Toast.makeText(Main.this, "Now allow notification access for Tech Vision", Toast.LENGTH_LONG).show();
+                startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+            }
+            upiSettings();
+        } });
+        button(box, "Notification access: " + (isNotificationAccessGranted() ? "granted" : "not granted, tap to allow"),
+                new Runnable() { public void run() { startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); } });
+        button(box, "Announcement language: " + prefs.getString("upi_lang", lang()), new Runnable() { public void run() {
+            list("Announcement language", new String[]{"ಕನ್ನಡ (Kannada)", "English", "हिन्दी (Hindi)"}, new Runnable[]{
+                    new Runnable() { public void run() { prefs.edit().putString("upi_lang", "Kannada").apply(); upiSettings(); } },
+                    new Runnable() { public void run() { prefs.edit().putString("upi_lang", "English").apply(); upiSettings(); } },
+                    new Runnable() { public void run() { prefs.edit().putString("upi_lang", "Hindi").apply(); upiSettings(); } }});
+        } });
+        TextView volLabel = new TextView(this);
+        volLabel.setText("Announcement volume");
+        volLabel.setTextColor(Color.WHITE);
+        box.addView(volLabel);
+        final SeekBar vol = new SeekBar(this);
+        vol.setMax(100);
+        vol.setProgress(prefs.getInt("upi_vol", 100));
+        vol.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar s, int p, boolean u) { prefs.edit().putInt("upi_vol", p).apply(); }
+            public void onStartTrackingTouch(SeekBar s) { }
+            public void onStopTrackingTouch(SeekBar s) { }
+        });
+        box.addView(vol);
+        button(box, t("Close", "ಕ್ಲೋಸ್"), new Runnable() { public void run() { home(); } });
+        page(box);
+    }
+    private boolean isNotificationAccessGranted() {
+        String flat = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        return flat != null && flat.contains(getPackageName());
+    }
+    private void navigation() {
+        LinearLayout box = column();
+        TextView head = new TextView(this);
+        head.setText("☰ " + t("Tech Vision Menu", "Tech Vision ಮೆನು"));
+        head.setTextColor(0xFF4FC3F7);
+        head.setTextSize(Ui.textScale(this, 22));
+        head.setTypeface(null, Typeface.BOLD);
+        head.setPadding(0, 0, 0, Ui.dp(this, 10));
+        box.addView(head);
+
+        // Automatically HIDE Accessibility Permission once enabled; show ONLY when OFF!
+        if (!Ui.isAccessibilityEnabled(this)) {
+            styledBtn(box, t("Accessibility Permission", "ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಅನುಮತಿ"), 0xFFE65100, Color.WHITE, 0xFFFFB74D, R.drawable.ic_access,
+                    new Runnable() { public void run() { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); } });
+        }
+
+        iconItem(box, R.drawable.ic_bolt, "Floating quick buttons (Enable / Disable)", "ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳು (ಆನ್ / ಆಫ್)",
+                new Runnable() { public void run() { quickSettings(); } });
+        iconItem(box, R.drawable.ic_settings, "Settings", "ಸೆಟ್ಟಿಂಗ್ಸ್", new Runnable() { public void run() { settings(); } });
+        iconItem(box, R.drawable.ic_help, "Help / FAQ", "ಹೆಲ್ಪ್ / ಸಹಾಯ", new Runnable() { public void run() { HelpFaq.open(Main.this); } });
+        iconItem(box, R.drawable.ic_info, "About & User Guide", "ಆ್ಯಪ್ ಬಗ್ಗೆ & ಯೂಸರ್ ಗೈಡ್", new Runnable() { public void run() { about(); } });
+        iconItem(box, R.drawable.ic_shield, "Privacy Policy", "ಪ್ರೈವಸಿ ಪಾಲಿಸಿ", new Runnable() { public void run() { privacyPolicy(); } });
+        iconItem(box, R.drawable.ic_access, "Permissions Check", "ಅನುಮತಿಗಳ ಪರಿಶೀಲನೆ",
+                new Runnable() { public void run() { prefs.edit().putBoolean("perms_asked_v14", false).apply(); startPermissionWizard(); } });
+        iconItem(box, R.drawable.ic_share, "Share App", "ಆ್ಯಪ್ ಶೇರ್ ಮಾಡಿ (Share App)", new Runnable() { public void run() { shareApp(); } });
+
+        sectionLabel(box, t("JOIN OUR GROUPS", "ನಮ್ಮ ಗ್ರೂಪ್‌ಗಳಿಗೆ ಸೇರಿ"));
+        styledBtn(box, "Join Our WhatsApp Group", 0xFF1B5E20, Color.WHITE, 0xFF66BB6A, R.drawable.ic_whatsapp,
+                new Runnable() { public void run() { open(WHATSAPP_GROUP_URL); } });
+        styledBtn(box, "Our YouTube Channel", 0xFFB71C1C, Color.WHITE, 0xFFEF5350, R.drawable.ic_youtube,
+                new Runnable() { public void run() { open(YOUTUBE_CHANNEL_URL); } });
+
+        iconItem(box, R.drawable.ic_phone, "Contact / Feedback", "ಸಂಪರ್ಕಿಸಿ / ಫೀಡ್‌ಬ್ಯಾಕ್",
+                new Runnable() { public void run() { open("https://wa.me/917795805513?text=Tech%20Vision%20feedback%3A%20"); } });
+        styledBtn(box, t("Close", "ಕ್ಲೋಸ್"), 0xFF3E2723, 0xFFFFCDD2, 0x88EF5350, R.drawable.ic_close,
+                new Runnable() { public void run() { home(); } });
+        page(box);
+    }
+
+    private void shareApp() {
+        try {
+            String msg = "Check out Tech Vision — Accessibility & AI assistant by Sudeep!\n"
+                    + "• Offline/Online Document OCR, Swipe Reader & Quiz Master\n"
+                    + "• Ad-Free News Hub, Money Reader, Magnifier & Speakable Compass\n"
+                    + "• Voice Typer (Mic + Internal Audio) & Smart Utilities\n\n"
+                    + "WhatsApp Group: " + WHATSAPP_GROUP_URL + "\n"
+                    + "YouTube Channel: " + YOUTUBE_CHANNEL_URL;
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_SUBJECT, "Tech Vision App");
+            i.putExtra(Intent.EXTRA_TEXT, msg);
+            startActivity(Intent.createChooser(i, t("Share Tech Vision", "Tech Vision ಶೇರ್ ಮಾಡಿ")));
+        } catch (Throwable e) {
+            say("Could not share: " + e.getMessage());
+        }
+    }
+
+    private void runFileCleaner() {
+        long freed = 0;
+        try {
+            freed += dirBytes(getCacheDir());
+            deleteChildren(getCacheDir());
+            File ext = getExternalCacheDir();
+            if (ext != null) {
+                freed += dirBytes(ext);
+                deleteChildren(ext);
+            }
+        } catch (Throwable ignored) { }
+        String mb = String.format(java.util.Locale.US, "%.2f MB", freed / (1024f * 1024f));
+        String msg = t("Cache cleaned! Freed " + mb, "ಕ್ಯಾಶ್ ಕ್ಲೀನ್ ಆಗಿದೆ! " + mb + " ಜಾಗ ಖಾಲಿಯಾಗಿದೆ.");
+        say(msg);
+        Ui.speakAnnouncement(this, msg);
+    }
+    private static long dirBytes(File dir) {
+        long total = 0;
+        if (dir == null || !dir.exists()) return 0;
+        File[] files = dir.listFiles();
+        if (files == null) return 0;
+        for (File f : files) total += f.isDirectory() ? dirBytes(f) : f.length();
+        return total;
+    }
+    private static void deleteChildren(File dir) {
+        if (dir == null || !dir.exists()) return;
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            if (f.isDirectory()) deleteChildren(f);
+            try { f.delete(); } catch (Throwable ignored) { }
+        }
+    }
+
+    private void showDeviceInfo() {
+        StatFs sf = new StatFs(getFilesDir().getAbsolutePath());
+        long freeMb = (sf.getAvailableBlocksLong() * sf.getBlockSizeLong()) / (1024L * 1024L);
+        long totalMb = (sf.getBlockCountLong() * sf.getBlockSizeLong()) / (1024L * 1024L);
+        ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+        if (am != null) am.getMemoryInfo(mi);
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        String info = "App: Tech Vision v" + Tools.CURRENT_VERSION + ".0 (" + getPackageName() + ")\n"
+                + "Manufacturer: " + Build.MANUFACTURER + "\n"
+                + "Model: " + Build.MODEL + "\n"
+                + "Android Version: " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")\n"
+                + "Screen: " + dm.widthPixels + " × " + dm.heightPixels + " px (" + dm.densityDpi + " dpi)\n"
+                + "RAM Available: " + (mi.availMem / (1024L * 1024L)) + " MB / " + (mi.totalMem / (1024L * 1024L)) + " MB\n"
+                + "Storage Free: " + freeMb + " MB / " + totalMb + " MB\n"
+                + "Current Theme: " + Ui.appTheme(this) + "\n"
+                + "Accessibility Service: " + (Ui.isAccessibilityEnabled(this) ? "Enabled" : "Disabled") + "\n"
+                + "Money Reader TTS: " + MoneyReader.moneyTtsLabel(this);
+        new AlertDialog.Builder(this)
+                .setTitle(t("Device Information", "ಡಿವೈಸ್ ಮಾಹಿತಿ"))
+                .setMessage(info)
+                .setPositiveButton(t("Read Aloud", "ಓದಿ ಹೇಳಿ"), new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int i) { Ui.speakAnnouncement(Main.this, info); }
+                })
+                .setNegativeButton(t("Close", "ಕ್ಲೋಸ್"), null)
+                .show();
+    }
+    private void open(String url) {
+        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
+        catch (ActivityNotFoundException e) { say("No app can open this link"); }
+    }
+    private void about() {
+        LinearLayout box = column();
+
+        // Larger, crisp Developer Photo frame (220dp+)
+        LinearLayout photoCard = new LinearLayout(this);
+        photoCard.setOrientation(LinearLayout.VERTICAL);
+        photoCard.setGravity(Gravity.CENTER_HORIZONTAL);
+        photoCard.setBackground(Ui.roundStroke(0xFF121E33, 0xCC29B6F6, 2, 18, this));
+        photoCard.setPadding(Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 16));
+
+        FrameLayout ring = new FrameLayout(this);
+        ring.setBackground(Ui.roundStroke(0xFF0B1220, 0xFFFFD54F, 3, 120, this));
+        int rp = Ui.dp(this, 4);
+        ring.setPadding(rp, rp, rp, rp);
+        ImageView photo = new ImageView(this);
+        Bitmap largeCirc = circularPhoto(R.drawable.about_photo, Ui.dp(this, 220));
+        if (largeCirc != null) photo.setImageBitmap(largeCirc);
+        else photo.setImageResource(R.drawable.about_photo);
+        photo.setContentDescription(t("Large photo of Sudeep, developer of Tech Vision", "Tech Vision ಡೆವಲಪರ್ ಸುದೀಪ್ ಅವರ ಫೋಟೋ"));
+        ring.addView(photo, new FrameLayout.LayoutParams(Ui.dp(this, 220), Ui.dp(this, 220)));
+        photoCard.addView(ring);
+
+        TextView devName = new TextView(this);
+        devName.setText(t("Tech Vision  ·  v" + Tools.CURRENT_VERSION + ".0\nDeveloper: Sudeep",
+                "Tech Vision (ಟೆಕ್ ವಿಷನ್)  ·  v" + Tools.CURRENT_VERSION + ".0\nಡೆವಲಪರ್: ಸುದೀಪ್"));
+        devName.setTextColor(0xFF4FC3F7);
+        devName.setTextSize(19);
+        devName.setTypeface(null, Typeface.BOLD);
+        devName.setGravity(Gravity.CENTER);
+        devName.setPadding(0, Ui.dp(this, 12), 0, 0);
+        photoCard.addView(devName);
+
+        LinearLayout.LayoutParams pcp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pcp.bottomMargin = Ui.dp(this, 12);
+        box.addView(photoCard, pcp);
+
+        LinearLayout infoCard = new LinearLayout(this);
+        infoCard.setOrientation(LinearLayout.VERTICAL);
+        infoCard.setBackground(Ui.roundStroke(0xFF121E33, 0x4429B6F6, 1, 14, this));
+        infoCard.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14));
+        TextView tv = new TextView(this);
+        tv.setText(t(ABOUT_EN, ABOUT_KN));
+        tv.setTextColor(0xFFE0E0E0);
+        tv.setTextSize(15);
+        tv.setLineSpacing(Ui.dp(this, 4), 1.05f);
+        tv.setTextIsSelectable(true);
+        infoCard.addView(tv);
+        box.addView(infoCard, pcp);
+
+        styledBtn(box, "🛡  " + t("Read Privacy Policy", "ಪ್ರೈವಸಿ ಪಾಲಿಸಿ ಓದಿ"), 0xFF1E3A5F, 0xFFFFD54F, 0x88FFD54F,
+                new Runnable() { public void run() { privacyPolicy(); } });
+        styledBtn(box, "✕  " + t("Close", "ಕ್ಲೋಸ್"), 0xFF3E2723, 0xFFFFCDD2, 0x88EF5350,
+                new Runnable() { public void run() { home(); } });
+        page(box);
+    }
+
+    private void privacyPolicy() {
+        LinearLayout box = column();
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.roundStroke(0xFF121E33, 0xAA29B6F6, 1, 14, this));
+        card.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16));
+
+        TextView head = new TextView(this);
+        head.setText("🛡 " + t("Tech Vision — Privacy Policy", "Tech Vision — ಪ್ರೈವಸಿ ಪಾಲಿಸಿ"));
+        head.setTextColor(0xFF4FC3F7);
+        head.setTextSize(20);
+        head.setTypeface(null, Typeface.BOLD);
+        head.setPadding(0, 0, 0, Ui.dp(this, 10));
+        card.addView(head);
+
+        TextView body = new TextView(this);
+        body.setText(t(PRIVACY_EN, PRIVACY_KN));
+        body.setTextColor(0xFFE0E0E0);
+        body.setTextSize(15);
+        body.setLineSpacing(Ui.dp(this, 4), 1.06f);
+        body.setTextIsSelectable(true);
+        card.addView(body);
+
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cp.bottomMargin = Ui.dp(this, 14);
+        box.addView(card, cp);
+
+        styledBtn(box, "✕  " + t("Close", "ಕ್ಲೋಸ್"), 0xFF3E2723, 0xFFFFCDD2, 0x88EF5350,
+                new Runnable() { public void run() { home(); } });
+        page(box);
+    }
+
+    private static final String PRIVACY_EN =
+        "Effective Date: December 2026\n" +
+        "App Name: Tech Vision (Developer: Sudeep)\n\n" +
+        "1. Data We Process\n" +
+        "Tech Vision sends camera images, voice audio, screen text, or document pages to its connected reading service ONLY when you actively use live vision, reading, voice typing, or Q&A features. Your personal key stays locally on your device.\n\n" +
+        "2. Camera Permission\n" +
+        "Used exclusively for Walking Assistant, Object Identifier, Photo Guider (saving photos locally to Pictures/TechVision/), and Live Assistant visual help. No background camera recording happens when closed.\n\n" +
+        "3. Microphone & Internal Audio\n" +
+        "Used when you tap Voice Typer, Live Assistant, Notepad voice input, or Voice Commands. On Android 10+, optional capture lets Voice Typer transcribe playing device audio only while you actively record.\n\n" +
+        "4. Accessibility Service\n" +
+        "Used solely to let Live Assistant read/operate the screen when asked by voice and to paste transcribed Voice Typer text into a focused Edit Box. It never collects passwords or silently monitors your phone.\n\n" +
+        "5. Location Permission\n" +
+        "Used only when you open Nearby Location Finder or Check Internet Speed to find nearby places and your local address.\n\n" +
+        "6. Notifications & Storage\n" +
+        "Notification access (optional) is used only to announce incoming UPI payment received alerts aloud. Saved TXT files, WAV audio, edited media, and captured photos stay strictly on your device (Downloads/TechVision/ and Pictures/TechVision/).\n\n" +
+        "7. Local-Only Data & Security\n" +
+        "Notes, live history, article queue, and settings stay only on your phone and are never uploaded to developer servers. Release builds use R8 code protection.\n\n" +
+        "8. Contact\n" +
+        "For privacy questions or support, contact the developer, Sudeep, via the Feedback option inside Tech Vision.";
+
+    private static final String PRIVACY_KN =
+        "ಜಾರಿ ದಿನಾಂಕ: ಡಿಸೆಂಬರ್ 2026\n" +
+        "ಆ್ಯಪ್ ಹೆಸರು: Tech Vision (ಡೆವಲಪರ್: ಸುದೀಪ್)\n\n" +
+        "1. ಡೇಟಾ ಬಳಕೆ\n" +
+        "ನೀವು ವಾಕಿಂಗ್ ಅಸಿಸ್ಟೆಂಟ್, ಫೋಟೋ ಗೈಡರ್, ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್, ವಾಯ್ಸ್ ಟೈಪರ್, OCR ಅಥವಾ Q&A ಬಳಸಿದಾಗ ಮಾತ್ರ ಕ್ಯಾಮೆರಾ ಚಿತ್ರ, ಧ್ವನಿ ಅಥವಾ ಡಾಕ್ಯುಮೆಂಟ್ ಪಠ್ಯವನ್ನು ಪ್ರಕ್ರಿಯೆಗೊಳಿಸಲಾಗುತ್ತದೆ. ನಿಮ್ಮ ಸೆಟ್ಟಿಂಗ್ಸ್ ಕೀ ನಿಮ್ಮ ಫೋನ್‌ನಲ್ಲೇ ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಯುತ್ತದೆ.\n\n" +
+        "2. ಕ್ಯಾಮೆರಾ ಅನುಮತಿ\n" +
+        "ವಾಕಿಂಗ್ ಅಸಿಸ್ಟೆಂಟ್, ವಸ್ತು ಗುರುತಿಸುವಿಕೆ ಮತ್ತು ಫೋಟೋ ಗೈಡರ್‌ಗಾಗಿ (Pictures/TechVision/ ನಲ್ಲಿ ಸೇವ್ ಆಗುತ್ತದೆ) ಮಾತ್ರ ಕ್ಯಾಮೆರಾ ಬಳಸಲಾಗುತ್ತದೆ. ಆ್ಯಪ್ ಮುಚ್ಚಿದಾಗ ಯಾವುದೇ ರೆಕಾರ್ಡಿಂಗ್ ನಡೆಯುವುದಿಲ್ಲ.\n\n" +
+        "3. ಮೈಕ್ರೋಫೋನ್ ಮತ್ತು ಇಂಟರ್ನಲ್ ಆಡಿಯೋ\n" +
+        "ವಾಯ್ಸ್ ಟೈಪರ್, ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್ ಮತ್ತು ನೋಟ್‌ಪ್ಯಾಡ್ ಧ್ವನಿ ಇನ್‌ಪುಟ್‌ಗೆ ಮಾತ್ರ ಬಳಸಲಾಗುತ್ತದೆ.\n\n" +
+        "4. ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಸೇವೆ (Accessibility Service)\n" +
+        "ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್ ನಿಮ್ಮ ಧ್ವನಿ ಆಜ್ಞೆಯಂತೆ ಸ್ಕ್ರೀನ್ ಓದಲು/ಬಟನ್ ಒತ್ತಲು ಮತ್ತು ವಾಯ್ಸ್ ಟೈಪರ್ ಟೆಕ್ಸ್ಟ್ ಅನ್ನು ಎಡಿಟ್ ಬಾಕ್ಸ್‌ನಲ್ಲಿ ನೇರವಾಗಿ ಪೇಸ್ಟ್ ಮಾಡಲು ಮಾತ್ರ ಬಳಸಲಾಗುತ್ತದೆ. ಯಾವುದೇ ಪಾಸ್‌ವರ್ಡ್‌ಗಳನ್ನು ಸಂಗ್ರಹಿಸುವುದಿಲ್ಲ.\n\n" +
+        "5. ಲೊಕೇಶನ್ ಅನುಮತಿ\n" +
+        "ನೀವು Nearby Location Finder ತೆರೆದಾಗ ಹತ್ತಿರದ ಸ್ಥಳಗಳನ್ನು ತೋರಿಸಲು ಮಾತ್ರ ಬಳಸಲಾಗುತ್ತದೆ.\n\n" +
+        "6. ನೋಟಿಫಿಕೇಶನ್ ಮತ್ತು ಸ್ಟೋರೇಜ್\n" +
+        "UPI ಪೇಮೆಂಟ್ ಬಂದಾಗ ಜೋರಾಗಿ ಓದಲು ಮಾತ್ರ ನೋಟಿಫಿಕೇಶನ್ ಅನುಮತಿ ಬಳಸಲಾಗುತ್ತದೆ. ನೀವು ಸೇವ್ ಮಾಡಿದ TXT, ಆಡಿಯೋ, ಫೋಟೋಗಳು ನಿಮ್ಮ ಫೋನ್‌ನಲ್ಲೇ (Downloads/TechVision/ ಮತ್ತು Pictures/TechVision/) ಉಳಿಯುತ್ತವೆ.\n\n" +
+        "7. ಸುರಕ್ಷತೆ\n" +
+        "ನೋಟ್ಸ್, ಹಿಸ್ಟರಿ, ಲೇಖನ ಪಟ್ಟಿ ಮತ್ತು ಸೆಟ್ಟಿಂಗ್ಸ್ ನಿಮ್ಮ ಫೋನ್‌ನಲ್ಲೇ ಇರುತ್ತವೆ; ಡೆವಲಪರ್ ಸರ್ವರ್‌ಗೆ ಅಪ್‌ಲೋಡ್ ಆಗುವುದಿಲ್ಲ. ರಿಲೀಸ್ APK ಗೆ R8 ಕೋಡ್ ಸುರಕ್ಷತೆ ಅಳವಡಿಸಲಾಗಿದೆ.";
+
+    private static final String ABOUT_EN =
+        "PURPOSE\n" +
+        "Tech Vision empowers blind, low-vision, and everyday users with fast visual assistance, voice-controlled phone operation, document reading, ad-free News Articles, voice typing, Quiz Master, and daily smart tools.\n\n" +
+        "WALKING SAFETY\n" +
+        "Hold the phone upright with the camera facing forward. Always keep your white cane or sighted helper with you. Never cross a road solely on app advice.\n\n" +
+        "QUICK SETUP\n" +
+        "1. Open Menu > Settings to complete setup.\n" +
+        "2. Allow Camera, Microphone, Storage, Notifications, Overlay, and Accessibility when prompted.\n" +
+        "3. Updates keep all permissions intact (same package & signing key).\n\n" +
+        "DETAILED USER GUIDE\n" +
+        "• Walking Assistant: Speaks details ahead clearly and responds immediately when you turn.\n" +
+        "• Object Identifier & Currency Finder: Continuous real-time banknote and object identification.\n" +
+        "• Photo Guider: Live framing guidance (up, closer/zoom, left, right, lighting) with manual Capture Photo button & voice command — saves straight to Pictures/TechVision/.\n" +
+        "• Floating Quick Buttons (Left Edge): Top = Article Reader, Middle = Live Assistant, Bottom = Voice Typer.\n" +
+        "• Documents Reader: OCR Documents, Live Documents Reader (document-only with page navigation & live Q&A), and Image Reader.\n" +
+        "• Document Saver: Stores Saved Articles (Clear All), Saved TXT files (Downloads/TechVision/), Live History, and Clipboard vault.\n" +
+        "• Knowledge Hub: Ad-free News Articles (Vijay Karnataka, Kannada, English, Hindi), Quiz Master (3,790+ unique questions across 6 subjects), and Bookmarks.\n" +
+        "• Smart Tools: Currency Finder, Speakable Compass, Text to Speech, Voice Translate, Notepad, Voice Recording, Magnifier, Nearby Location Finder, Battery Announcer, Speed Check, Age Calculator, Audio/Video Editor & Player.";
+
+    private static final String ABOUT_KN =
+        "ಉದ್ದೇಶ (Purpose)\n" +
+        "Tech Vision (ಟೆಕ್ ವಿಷನ್) ಅಂಧರು, ಮಂದದೃಷ್ಟಿಯವರು ಮತ್ತು ಎಲ್ಲಾ ಬಳಕೆದಾರರಿಗೆ ವೇಗದ ದೃಷ್ಟಿ ಸಹಾಯ, ಧ್ವನಿ ನಿಯಂತ್ರಣ, ಡಾಕ್ಯುಮೆಂಟ್ ರೀಡಿಂಗ್, ಆ್ಯಡ್-ಫ್ರೀ ನ್ಯೂಸ್ ಆರ್ಟಿಕಲ್ಸ್, ವಾಯ್ಸ್ ಟೈಪಿಂಗ್, ಕ್ವಿಜ್ ಮಾಸ್ಟರ್ ಮತ್ತು ದೈನಂದಿನ ಸ್ಮಾರ್ಟ್ ಟೂಲ್‌ಗಳನ್ನು ನೀಡುತ್ತದೆ.\n\n" +
+        "ವಾಕಿಂಗ್ ಸುರಕ್ಷತೆ\n" +
+        "ಫೋನ್ ನೇರವಾಗಿ ಕ್ಯಾಮೆರಾ ಮುಂದಕ್ಕೆ ಹಿಡಿಯಿರಿ. ವೈಟ್ ಕೇನ್ ಅಥವಾ ಸಹಾಯಕರನ್ನು ಜೊತೆಗೂ ಬಳಸಿ. ಆ್ಯಪ್ ಮಾತು ಕೇಳಿ ಮಾತ್ರ ರಸ್ತೆ ದಾಟಬೇಡಿ.\n\n" +
+        "ಪ್ರಾರಂಭಿಕ ಸೆಟಪ್\n" +
+        "1. ಮೆನು > ಸೆಟ್ಟಿಂಗ್ಸ್ ತೆರೆದು ಪ್ರಾರಂಭಿಕ ಸೆಟಪ್ ಪೂರ್ಣಗೊಳಿಸಿ.\n" +
+        "2. ಕ್ಯಾಮೆರಾ, ಮೈಕ್, ಸ್ಟೋರೇಜ್, ನೋಟಿಫಿಕೇಶನ್, ಓವರ್‌ಲೇ ಮತ್ತು ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಅನುಮತಿ ನೀಡಿ.\n" +
+        "3. ಅಪ್‌ಡೇಟ್ ಮಾಡಿದಾಗಲೂ ಹಳೆಯ ಎಲ್ಲಾ ಅನುಮತಿಗಳು ಉಳಿಯುತ್ತವೆ.\n\n" +
+        "ವಿವರವಾದ ಯೂಸರ್ ಗೈಡ್\n" +
+        "• ಫೋಟೋ ಗೈಡರ್: ಲೈವ್ ಗೈಡೆನ್ಸ್ (ಮೇಲೆ, ಹತ್ರ/ಜೂಮ್, ಎಡ, ಬಲ, ಬೆಳಕು). 'ಫೋಟೋ ಕ್ಯಾಪ್ಚರ್' ಬಟನ್ ಅಥವಾ 'ಫೋಟೋ ತೆಗಿ' ಎಂದರೆ Pictures/TechVision/ ನಲ್ಲಿ ಸೇವ್ ಆಗುತ್ತದೆ.\n" +
+        "• ಡಾಕ್ಯುಮೆಂಟ್ಸ್ ರೀಡರ್: OCR ಡಾಕ್ಯುಮೆಂಟ್ಸ್, ಲೈವ್ ರೀಡರ್ ಮತ್ತು ಇಮೇಜ್ ರೀಡರ್.\n" +
+        "• ಡಾಕ್ಯುಮೆಂಟ್ ಸೇವರ್: ಆರ್ಟಿಕಲ್‌ಗಳು (Clear All), ಸೇವ್ TXT ಫೈಲ್‌ಗಳು, ಲೈವ್ ಹಿಸ್ಟರಿ ಮತ್ತು ಕ್ಲಿಪ್‌ಬೋರ್ಡ್.\n" +
+        "• ನಾಲೆಡ್ಜ್ ಹಬ್: News Articles (ವಿಜಯ ಕರ್ನಾಟಕ, ಕನ್ನಡ, ಇಂಗ್ಲಿಷ್, ಹಿಂದಿ), Quiz Master (6 ವಿಷಯಗಳು, 3,790+ ಪ್ರಶ್ನೆಗಳು), ಬುಕ್‌ಮಾರ್ಕ್ಸ್.\n" +
+        "• ಸ್ಮಾರ್ಟ್ ಟೂಲ್ಸ್: ಕರೆನ್ಸಿ ಫೈಂಡರ್, ದಿಕ್ಸೂಚಿ, ಟೆಕ್ಸ್ಟ್ ಟು ಸ್ಪೀಚ್, ವಾಯ್ಸ್ ಟ್ರಾನ್ಸ್‌ಲೇಟ್, ನೋಟ್‌ಪ್ಯಾಡ್, ವಾಯ್ಸ್ ರೆಕಾರ್ಡಿಂಗ್, ಮ್ಯಾಗ್ನಿಫೈಯರ್, ಲೊಕೇಶನ್ ಫೈಂಡರ್, ಬ್ಯಾಟರಿ ಅನೌನ್ಸರ್.";
+
+    private void settings() {
+        LinearLayout box = column();
+        TextView head = new TextView(this);
+        head.setText("⚙ " + t("Settings", "ಸೆಟ್ಟಿಂಗ್ಸ್"));
+        head.setTextColor(0xFF4FC3F7);
+        head.setTextSize(Ui.textScale(this, 22));
+        head.setTypeface(null, Typeface.BOLD);
+        head.setPadding(0, 0, 0, Ui.dp(this, 8));
+        box.addView(head);
+
+        sectionLabel(box, t("GENERAL & VOICE", "ಸಾಮಾನ್ಯ ಮತ್ತು ಧ್ವನಿ"));
+        iconItem(box, R.drawable.ic_search, "Language: " + lang(), "ಭಾಷೆ: " + lang(),
+                new Runnable() { public void run() { Ui.pickLanguageDialog(Main.this, new Runnable() { public void run() { settings(); } }); } });
+        iconItem(box, R.drawable.ic_shield, "API Key", "API Key",
+                new Runnable() { public void run() { askKey(); } });
+        iconItem(box, R.drawable.ic_bolt, "Floating quick buttons (Enable / Disable)", "ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳು (ಆನ್ / ಆಫ್)",
+                new Runnable() { public void run() { quickSettings(); } });
+        iconItem(box, R.drawable.ic_volume, "Voice: " + voice(), "ಧ್ವನಿ: " + voice(),
+                new Runnable() { public void run() { voices(); } });
+        if (Quick.getActiveProjection() != null) {
+            iconItem(box, R.drawable.ic_close, "Stop Active Screen Share", "ಸ್ಕ್ರೀನ್ ಶೇರ್ ನಿಲ್ಲಿಸಿ",
+                    new Runnable() { public void run() { Quick.stopScreenShare(); say(t("Screen share stopped", "ಸ್ಕ್ರೀನ್ ಶೇರ್ ನಿಂತಿದೆ")); settings(); } });
+        }
+
+        sectionLabel(box, t("CURRENCY FINDER / MONEY READER SETTINGS", "ಕರೆನ್ಸಿ ಫೈಂಡರ್ / ಮನಿ ರೀಡರ್ ಸೆಟ್ಟಿಂಗ್ಸ್"));
+        iconItem(box, R.drawable.ic_money,
+                "Currency Finder Settings (" + MoneyReader.moneyLang(this) + " · Google TTS)",
+                "ಕರೆನ್ಸಿ ಫೈಂಡರ್ ಸೆಟ್ಟಿಂಗ್ಸ್ (" + MoneyReader.moneyLang(this) + ")",
+                new Runnable() { public void run() { moneyReader.openSettings(); } });
+
+        sectionLabel(box, t("ACCESSIBILITY", "ಆಕ್ಸೆಸಿಬಿಲಿಟಿ"));
+        final boolean hc = Ui.highContrast(this);
+        iconItem(box, R.drawable.ic_access, "High Contrast: " + (hc ? "ON" : "OFF"),
+                "ಹೈ ಕಾಂಟ್ರಾಸ್ಟ್: " + (hc ? "ಆನ್" : "ಆಫ್"),
+                new Runnable() { public void run() { Ui.setHighContrast(Main.this, !hc); settings(); } });
+        final boolean lt = Ui.largeText(this);
+        iconItem(box, R.drawable.ic_access, "Large Text: " + (lt ? "ON" : "OFF"),
+                "ದೊಡ್ಡ ಅಕ್ಷರಗಳು: " + (lt ? "ಆನ್" : "ಆಫ್"),
+                new Runnable() { public void run() { Ui.setLargeText(Main.this, !lt); settings(); } });
+        iconItem(box, R.drawable.ic_access, "Screen Layout: " + Ui.screenLayout(this),
+                "ಸ್ಕ್ರೀನ್ ಲೇಔಟ್: " + Ui.screenLayout(this),
+                new Runnable() { public void run() {
+                    final String[] lays = {"Standard", "Compact", "Extra Large"};
+                    list(t("Screen Layout", "ಸ್ಕ್ರೀನ್ ಲೇಔಟ್"), lays, new Runnable[]{
+                            new Runnable() { public void run() { Ui.setScreenLayout(Main.this, lays[0]); settings(); } },
+                            new Runnable() { public void run() { Ui.setScreenLayout(Main.this, lays[1]); settings(); } },
+                            new Runnable() { public void run() { Ui.setScreenLayout(Main.this, lays[2]); settings(); } }
+                    });
+                } });
+
+        sectionLabel(box, t("THEMES & DEVICE INFO", "ಥೀಮ್ಸ್ ಮತ್ತು ಡಿವೈಸ್ ಮಾಹಿತಿ"));
+        iconItem(box, R.drawable.ic_theme, "Choose Theme (Current theme: " + Ui.appTheme(this) + ")",
+                "ಥೀಮ್ ಆಯ್ಕೆಮಾಡಿ (ಪ್ರಸ್ತುತ: " + Ui.appTheme(this) + ")",
+                new Runnable() { public void run() {
+                    final String[] th = {"System", "Light", "Dark"};
+                    list(t("Choose Theme", "ಥೀಮ್ ಆಯ್ಕೆಮಾಡಿ"), th, new Runnable[]{
+                            new Runnable() { public void run() { Ui.setAppTheme(Main.this, th[0]); settings(); } },
+                            new Runnable() { public void run() { Ui.setAppTheme(Main.this, th[1]); settings(); } },
+                            new Runnable() { public void run() { Ui.setAppTheme(Main.this, th[2]); settings(); } }
+                    });
+                } });
+        iconItem(box, R.drawable.ic_phone, "Device Information", "ಡಿವೈಸ್ ಮಾಹಿತಿ",
+                new Runnable() { public void run() { showDeviceInfo(); } });
+
+        sectionLabel(box, t("UTILITY TOOLS", "ಯುಟಿಲಿಟಿ ಟೂಲ್‌ಗಳು"));
+        iconItem(box, R.drawable.ic_cleaner, "File Cleaner (Clean Cache)", "ಫೈಲ್ ಕ್ಲೀನರ್ (ಕ್ಯಾಶ್ ಕ್ಲೀನ್)",
+                new Runnable() { public void run() { runFileCleaner(); } });
+        final boolean gs = Ui.globalSoundOn(this);
+        iconItem(box, R.drawable.ic_volume, "Global Sound Feedback: " + (gs ? "ON" : "OFF"),
+                "ಗ್ಲೋಬಲ್ ಸೌಂಡ್ ಫೀಡ್‌ಬ್ಯಾಕ್: " + (gs ? "ಆನ್" : "ಆಫ್"),
+                new Runnable() { public void run() { Ui.setGlobalSound(Main.this, !gs); settings(); } });
+        iconItem(box, R.drawable.ic_magnifier, "Magnifier (Camera Zoom)", "ಮ್ಯಾಗ್ನಿಫೈಯರ್",
+                new Runnable() { public void run() { magnifier.open(); } });
+        iconItem(box, R.drawable.ic_compass, "Speakable Compass", "ಧ್ವನಿ ದಿಕ್ಸೂಚಿ",
+                new Runnable() { public void run() { compass.open(); } });
+
+        sectionLabel(box, t("NOTIFICATIONS", "ನೋಟಿಫಿಕೇಶನ್"));
+        final boolean ns = Ui.notifSoundOn(this);
+        iconItem(box, R.drawable.ic_volume, "Notification Sound: " + (ns ? "ON" : "OFF"),
+                "ನೋಟಿಫಿಕೇಶನ್ ಸೌಂಡ್: " + (ns ? "ಆನ್" : "ಆಫ್"),
+                new Runnable() { public void run() { Ui.setNotifSound(Main.this, !ns); settings(); } });
+        final boolean nv = Ui.notifVibrateOn(this);
+        iconItem(box, R.drawable.ic_bolt, "Notification Vibration: " + (nv ? "ON" : "OFF"),
+                "ನೋಟಿಫಿಕೇಶನ್ ವೈಬ್ರೇಶನ್: " + (nv ? "ಆನ್" : "ಆಫ್"),
+                new Runnable() { public void run() { Ui.setNotifVibrate(Main.this, !nv); if (!nv) Ui.pulseVibrate(Main.this, 60); settings(); } });
+        iconItem(box, R.drawable.ic_volume, "UPI payment announcement", "UPI ಪೇಮೆಂಟ್ ಅನೌನ್ಸ್‌ಮೆಂಟ್",
+                new Runnable() { public void run() { upiSettings(); } });
+
+        sectionLabel(box, t("PERMISSIONS & HELP", "ಅನುಮತಿಗಳು ಮತ್ತು ಸಹಾಯ"));
+        iconItem(box, R.drawable.ic_camera, "Allow microphone and camera", "ಮೈಕ್ ಮತ್ತು ಕ್ಯಾಮೆರಾ ಅನುಮತಿ",
+                new Runnable() { public void run() { requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA}, 1); } });
+        iconItem(box, R.drawable.ic_access, "Accessibility settings", "ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಸೆಟ್ಟಿಂಗ್ಸ್",
+                new Runnable() { public void run() { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); } });
+        iconItem(box, R.drawable.ic_help, "Help / FAQ", "ಹೆಲ್ಪ್ / ಸಹಾಯ",
+                new Runnable() { public void run() { HelpFaq.open(Main.this); } });
+        iconItem(box, R.drawable.ic_shield, "Privacy Policy", "ಪ್ರೈವಸಿ ಪಾಲಿಸಿ",
+                new Runnable() { public void run() { privacyPolicy(); } });
+        iconItem(box, R.drawable.ic_update, "Check for update", "ಚೆಕ್ ಫಾರ್ ಅಪ್‌ಡೇಟ್",
+                new Runnable() { public void run() { tools.checkForUpdate(true); } });
+        iconItem(box, R.drawable.ic_share, "Share App", "ಆ್ಯಪ್ ಶೇರ್ ಮಾಡಿ",
+                new Runnable() { public void run() { shareApp(); } });
+
+        sectionLabel(box, t("SUPPORT & DONATION (UPI)", "ಬೆಂಬಲ ಮತ್ತು ಡೊನೇಶನ್ (UPI)"));
+        styledBtn(box, t("Donate / Pay via UPI", "UPI ಮೂಲಕ ಡೊನೇಶನ್ / ಪೇಮೆಂಟ್"),
+                0xFF00695C, Color.WHITE, 0x8826A69A, R.drawable.ic_money,
+                new Runnable() { public void run() { openDonationUpi(); } });
+
+        sectionLabel(box, t("JOIN OUR GROUPS", "ನಮ್ಮ ಗ್ರೂಪ್‌ಗಳಿಗೆ ಸೇರಿ"));
+        styledBtn(box, "Join Our WhatsApp Group", 0xFF1B5E20, Color.WHITE, 0xFF66BB6A, R.drawable.ic_whatsapp,
+                new Runnable() { public void run() { open(WHATSAPP_GROUP_URL); } });
+        styledBtn(box, "Our YouTube Channel", 0xFFB71C1C, Color.WHITE, 0xFFEF5350, R.drawable.ic_youtube,
+                new Runnable() { public void run() { open(YOUTUBE_CHANNEL_URL); } });
+        iconItem(box, R.drawable.ic_phone, "Contact and feedback", "ಸಂಪರ್ಕಿಸಿ ಮತ್ತು ಫೀಡ್‌ಬ್ಯಾಕ್",
+                new Runnable() { public void run() { open("https://wa.me/917795805513?text=Tech%20Vision%20feedback%3A%20"); } });
+
+        styledBtn(box, t("Close", "ಕ್ಲೋಸ್"), 0xFF3E2723, 0xFFFFCDD2, 0x88EF5350, R.drawable.ic_close,
+                new Runnable() { public void run() { home(); } });
+        page(box);
+    }
+
+    /** Dedicated UPI Payment / Donation screen inside Settings (PhonePe, GPay, Paytm, BHIM). */
+    private void openDonationUpi() {
+        final String savedUpi = prefs.getString("donation_upi_id", "").trim();
+        final String savedPayee = prefs.getString("donation_payee_name", "Tech Vision").trim();
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 12));
+
+        TextView head = new TextView(this);
+        head.setText("♥ " + t("Donate / Pay via UPI", "UPI ಮೂಲಕ ಡೊನೇಶನ್ / ಪೇಮೆಂಟ್"));
+        head.setTextColor(0xFF4FC3F7);
+        head.setTextSize(Ui.textScale(this, 22));
+        head.setTypeface(null, Typeface.BOLD);
+        content.addView(head);
+
+        TextView desc = new TextView(this);
+        desc.setText(t(
+                "Support Tech Vision development using any UPI app (PhonePe, Google Pay, Paytm, BHIM).",
+                "PhonePe, Google Pay, Paytm, BHIM ಸೇರಿದಂತೆ ಯಾವುದೇ UPI ಆ್ಯಪ್ ಮೂಲಕ Tech Vision ಅನ್ನು ಬೆಂಬಲಿಸಿ."));
+        desc.setTextColor(Ui.subTextColor(this));
+        desc.setTextSize(14);
+        desc.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 12));
+        content.addView(desc);
+
+        // Saved UPI ID Card
+        LinearLayout idCard = new LinearLayout(this);
+        idCard.setOrientation(LinearLayout.VERTICAL);
+        idCard.setBackground(Ui.roundStroke(Ui.cardColor(this), 0x8826A69A, 1, 12, this));
+        idCard.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        TextView idLbl = new TextView(this);
+        idLbl.setText(t("UPI ID:", "UPI ID:"));
+        idLbl.setTextColor(0xFF81D4FA);
+        idLbl.setTextSize(13);
+        idCard.addView(idLbl);
+        TextView idVal = new TextView(this);
+        idVal.setText(savedUpi.length() > 0 ? savedUpi + "  (" + savedPayee + ")"
+                : t("Not set yet — tap 'Set / Edit UPI ID' below", "ಇನ್ನೂ ಸೇರಿಸಿಲ್ಲ — ಕೆಳಗಿನ 'UPI ID ಸೇರಿಸಿ / ಬದಲಿಸಿ' ಒತ್ತಿ"));
+        idVal.setTextColor(savedUpi.length() > 0 ? Color.WHITE : 0xFFFFD54F);
+        idVal.setTextSize(16);
+        idVal.setTypeface(null, Typeface.BOLD);
+        idVal.setPadding(0, Ui.dp(this, 4), 0, 0);
+        idCard.addView(idVal);
+        LinearLayout.LayoutParams icp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        icp.bottomMargin = Ui.dp(this, 12);
+        content.addView(idCard, icp);
+
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52));
+        bp.bottomMargin = Ui.dp(this, 8);
+
+        Button editBtn = Ui.styledButton(this, "✎ " + t("Set / Edit UPI ID", "UPI ID ಸೇರಿಸಿ / ಬದಲಿಸಿ"),
+                0xFF1E3A5F, Color.WHITE, new Runnable() {
+                    public void run() { askDonationUpiId(); }
+                });
+        content.addView(editBtn, bp);
+
+        // Quick Amount Row: ₹50, ₹100, ₹200, ₹500
+        TextView amtLbl = new TextView(this);
+        amtLbl.setText(t("Choose Amount (INR):", "ಮೊತ್ತವನ್ನು ಆಯ್ಕೆಮಾಡಿ (₹):"));
+        amtLbl.setTextColor(Ui.textColor(this));
+        amtLbl.setTextSize(15);
+        amtLbl.setTypeface(null, Typeface.BOLD);
+        amtLbl.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 6));
+        content.addView(amtLbl);
+
+        final EditText amtInput = new EditText(this);
+        amtInput.setSingleLine(true);
+        amtInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        amtInput.setHint(t("Enter amount in ₹ (e.g. 100)", "ಮೊತ್ತ ನಮೂದಿಸಿ ₹ (ಉದಾ: 100)"));
+        amtInput.setText("100");
+        amtInput.setTextColor(Ui.textColor(this));
+        amtInput.setHintTextColor(Ui.subTextColor(this));
+
+        LinearLayout presetRow = new LinearLayout(this);
+        presetRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(0, Ui.dp(this, 46), 1f);
+        pp.setMargins(Ui.dp(this, 2), 0, Ui.dp(this, 2), 0);
+        String[] presets = {"50", "100", "200", "500"};
+        for (final String amt : presets) {
+            Button pb = Ui.styledButton(this, "₹" + amt, 0xFF37474F, Color.WHITE, new Runnable() {
+                public void run() { amtInput.setText(amt); }
+            });
+            pb.setContentDescription("Rupees " + amt);
+            presetRow.addView(pb, pp);
+        }
+        LinearLayout.LayoutParams prp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        prp.bottomMargin = Ui.dp(this, 8);
+        content.addView(presetRow, prp);
+        content.addView(amtInput, bp);
+
+        // Optional Note field
+        final EditText noteInput = new EditText(this);
+        noteInput.setSingleLine(true);
+        noteInput.setHint(t("Optional note (e.g. Support Tech Vision)", "ಐಚ್ಛಿಕ ಟಿಪ್ಪಣಿ (ಉದಾ: Support Tech Vision)"));
+        noteInput.setText("Support Tech Vision");
+        noteInput.setTextColor(Ui.textColor(this));
+        noteInput.setHintTextColor(Ui.subTextColor(this));
+        content.addView(noteInput, bp);
+
+        // Pay via UPI App button
+        Button payBtn = Ui.styledButton(this, "💸 " + t("Pay via UPI App", "UPI ಆ್ಯಪ್ ಮೂಲಕ ಪಾವತಿಸಿ"),
+                0xFF2E7D32, Color.WHITE, new Runnable() {
+                    public void run() {
+                        String upi = prefs.getString("donation_upi_id", "").trim();
+                        if (upi.length() == 0 || !upi.contains("@")) {
+                            say(t("Please set a valid UPI ID first.", "ದಯವಿಟ್ಟು ಮೊದಲು ಸರಿಯಾದ UPI ID ಸೇರಿಸಿ."));
+                            askDonationUpiId();
+                            return;
+                        }
+                        String name = prefs.getString("donation_payee_name", "Tech Vision").trim();
+                        String amt = amtInput.getText().toString().trim();
+                        String note = noteInput.getText().toString().trim();
+                        launchUpiPayment(upi, name.length() == 0 ? "Tech Vision" : name, amt,
+                                note.length() == 0 ? "Support Tech Vision" : note);
+                    }
+                });
+        payBtn.setTextSize(16);
+        content.addView(payBtn, bp);
+
+        // Copy UPI ID button
+        Button copyBtn = Ui.styledButton(this, "📋 " + t("Copy UPI ID", "UPI ID ಕಾಪಿ ಮಾಡಿ"),
+                0xFF455A64, Color.WHITE, new Runnable() {
+                    public void run() {
+                        String upi = prefs.getString("donation_upi_id", "").trim();
+                        if (upi.length() == 0) {
+                            say(t("No UPI ID saved yet.", "ಇನ್ನೂ UPI ID ಸೇವ್ ಆಗಿಲ್ಲ."));
+                            return;
+                        }
+                        ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE))
+                                .setPrimaryClip(ClipData.newPlainText("upi", upi));
+                        say(t("UPI ID copied: " + upi, "UPI ID ಕಾಪಿ ಆಗಿದೆ: " + upi));
+                    }
+                });
+        content.addView(copyBtn, bp);
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(content);
+        FrameLayout root = Ui.wrapWithBottomRightClose(this, sv,
+                "✕ " + t("Close", "ಕ್ಲೋಸ್"),
+                t("Close UPI Donation", "UPI ಡೊನೇಶನ್ ಕ್ಲೋಸ್"),
+                new Runnable() { public void run() { settings(); } });
+        setContentView(root);
+    }
+
+    private void askDonationUpiId() {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(Ui.dp(this, 18), Ui.dp(this, 10), Ui.dp(this, 18), Ui.dp(this, 6));
+
+        final EditText idEdit = new EditText(this);
+        idEdit.setSingleLine(true);
+        idEdit.setHint("example@upi / name@okaxis");
+        idEdit.setText(prefs.getString("donation_upi_id", ""));
+        form.addView(idEdit);
+
+        final EditText nameEdit = new EditText(this);
+        nameEdit.setSingleLine(true);
+        nameEdit.setHint(t("Payee name (e.g. Sudeep / Tech Vision)", "ಹೆಸರು (ಉದಾ: Sudeep / Tech Vision)"));
+        nameEdit.setText(prefs.getString("donation_payee_name", "Tech Vision"));
+        form.addView(nameEdit);
+
+        new AlertDialog.Builder(this)
+                .setTitle(t("Set / Edit UPI ID", "UPI ID ಸೇರಿಸಿ / ಬದಲಿಸಿ"))
+                .setView(form)
+                .setPositiveButton(t("Save", "ಸೇವ್"), new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int i) {
+                        String upi = idEdit.getText().toString().replaceAll("\\s+", "");
+                        String nm = nameEdit.getText().toString().trim();
+                        if (upi.length() > 0 && !upi.contains("@")) {
+                            say(t("Invalid UPI ID — must contain @ (e.g. name@bank).",
+                                    "ತಪ್ಪಾದ UPI ID — @ ಚಿಹ್ನೆ ಇರಬೇಕು (ಉದಾ: name@bank)."));
+                            return;
+                        }
+                        prefs.edit()
+                                .putString("donation_upi_id", upi)
+                                .putString("donation_payee_name", nm.length() > 0 ? nm : "Tech Vision")
+                                .apply();
+                        say(t("UPI ID saved", "UPI ID ಉಳಿಸಲಾಗಿದೆ"));
+                        openDonationUpi();
+                    }
+                })
+                .setNegativeButton(t("Cancel", "ರದ್ದು"), null)
+                .show();
+    }
+
+    private void launchUpiPayment(String upiId, String payeeName, String amount, String note) {
+        try {
+            android.net.Uri.Builder b = new android.net.Uri.Builder()
+                    .scheme("upi")
+                    .authority("pay")
+                    .appendQueryParameter("pa", upiId)
+                    .appendQueryParameter("pn", payeeName)
+                    .appendQueryParameter("tn", note)
+                    .appendQueryParameter("cu", "INR");
+            if (amount != null && amount.length() > 0) {
+                double val = Double.parseDouble(amount);
+                if (val > 0) {
+                    b.appendQueryParameter("am", String.format(java.util.Locale.US, "%.2f", val));
+                }
+            }
+            Intent intent = new Intent(Intent.ACTION_VIEW, b.build());
+            Intent chooser = Intent.createChooser(intent, t("Pay via UPI App", "UPI ಆ್ಯಪ್ ಆಯ್ಕೆಮಾಡಿ"));
+            startActivity(chooser);
+        } catch (ActivityNotFoundException e) {
+            ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE))
+                    .setPrimaryClip(ClipData.newPlainText("upi", upiId));
+            say(t("No UPI app found. UPI ID copied to clipboard: " + upiId,
+                    "UPI ಆ್ಯಪ್ ಸಿಗಲಿಲ್ಲ. UPI ID ಕ್ಲಿಪ್‌ಬೋರ್ಡ್‌ಗೆ ಕಾಪಿ ಆಗಿದೆ: " + upiId));
+        } catch (NumberFormatException e) {
+            say(t("Please enter a valid amount.", "ದಯವಿಟ್ಟು ಸರಿಯಾದ ಮೊತ್ತವನ್ನು ನಮೂದಿಸಿ."));
+        } catch (Throwable e) {
+            say(t("Could not open UPI app: ", "UPI ಆ್ಯಪ್ ತೆರೆಯಲು ಆಗಲಿಲ್ಲ: ") + e.getMessage());
+        }
+    }
+    private void askKey() {
+        final EditText e = new EditText(this);
+        e.setSingleLine();
+        e.setText(key());
+        new AlertDialog.Builder(this).setTitle("API Key").setView(e).setPositiveButton("OK", new DialogInterface.OnClickListener() {
+            public void onClick(DialogInterface d, int i) { prefs.edit().putString("key", e.getText().toString().replaceAll("\\s", "")).apply(); say(t("Saved", "ಉಳಿಸಲಾಗಿದೆ")); }
+        }).setNegativeButton(t("Close", "ಕ್ಲೋಸ್"), null).show();
+    }
+    private void askChromeOcrKey() {
+        final EditText e = new EditText(this);
+        e.setSingleLine();
+        e.setText(prefs.getString("chrome_ocr_key", ""));
+        e.setHint(t("Optional ScreenAI / Chrome OCR key", "ಐಚ್ಛಿಕ Chrome OCR ಕೀ"));
+        new AlertDialog.Builder(this)
+                .setTitle(t("Chrome / ScreenAI OCR Key (Optional)", "Chrome OCR ಕೀ (ಐಚ್ಛಿಕ)"))
+                .setView(e)
+                .setPositiveButton("OK", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int i) {
+                        prefs.edit().putString("chrome_ocr_key", e.getText().toString().replaceAll("\\s", "")).apply();
+                        say(t("Saved", "ಉಳಿಸಲಾಗಿದೆ"));
+                    }
+                })
+                .setNegativeButton(t("Close", "ಕ್ಲೋಸ್"), null)
+                .show();
+    }
+    private void readScreenSmartly() {
+        if (Assist.running == null) {
+            say(t("Enable Tech Vision Accessibility Service first to use Screen Reader.",
+                    "ಸ್ಕ್ರೀನ್ ರೀಡರ್ ಬಳಸಲು ಮೊದಲು ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ Tech Vision ಆನ್ ಮಾಡಿ."));
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            return;
+        }
+        String focused = Assist.running.readFocusedItemText();
+        String all = Assist.running.readSmartScreenText();
+        String combined = (focused.length() > 0 && !all.contains(focused))
+                ? (t("Focused Item:\n", "ಆಯ್ಕೆ ಮಾಡಿದ ಭಾಗ:\n") + focused + "\n\n" + all)
+                : all;
+        if (combined.trim().length() == 0) {
+            say(t("No readable text found on the current screen.", "ಈ ಸ್ಕ್ರೀನ್‌ನಲ್ಲಿ ಓದಬಹುದಾದ ಟೆಕ್ಸ್ಟ್ ಸಿಗಲಿಲ್ಲ."));
+            return;
+        }
+        new OcrView(this, tools, t("Screen Reader", "ಸ್ಕ್ರೀನ್ ರೀಡರ್"), combined);
+    }
+    private void voices() {
+        LinearLayout box = column();
+        box.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+        final String[] current = {voice()};
+        final java.util.List<RadioButton> radios = new java.util.ArrayList<RadioButton>();
+        final Runnable refreshStates = new Runnable() {
+            public void run() {
+                for (RadioButton rb : radios) {
+                    String name = String.valueOf(rb.getTag());
+                    boolean sel = name.equals(current[0]);
+                    rb.setChecked(sel);
+                    rb.setContentDescription(name + ", " + (sel ? "Checked" : "Not Checked"));
+                }
+            }
+        };
+        for (final String v : VOICES) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4));
+
+            final RadioButton rb = new RadioButton(this);
+            rb.setTag(v);
+            rb.setText(v);
+            rb.setTextSize(17);
+            rb.setTextColor(Ui.textColor(this));
+            boolean isSel = v.equals(current[0]);
+            rb.setChecked(isSel);
+            rb.setContentDescription(v + ", " + (isSel ? "Checked" : "Not Checked"));
+            rb.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View view) {
+                    current[0] = v;
+                    prefs.edit().putString("voice", v).apply();
+                    refreshStates.run();
+                    say(v + " " + t("Checked", "ಆಯ್ಕೆಯಾಗಿದೆ"));
+                }
+            });
+            radios.add(rb);
+            row.addView(rb, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            Button listenBtn = Ui.styledButton(this, "🔊 " + t("Listen", "ಕೇಳಿಸಿ"), 0xFF0277BD, Color.WHITE, new Runnable() {
+                public void run() { preview(v); }
+            });
+            listenBtn.setContentDescription(t("Listen to ", "ಧ್ವನಿ ಕೇಳಿ ") + v);
+            listenBtn.setTextSize(13);
+            listenBtn.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+            row.addView(listenBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            box.addView(row);
+        }
+        ScrollView s = new ScrollView(this);
+        s.addView(box);
+        new AlertDialog.Builder(this)
+                .setTitle(t("Select Voice", "ಧ್ವನಿ ಆಯ್ಕೆಮಾಡಿ"))
+                .setView(s)
+                .setNegativeButton(t("Close", "ಕ್ಲೋಸ್"), new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) { settings(); }
+                })
+                .show();
+    }
+
+    private static String read(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+        in.close();
+        return out.toString("UTF-8");
+    }
+    private static String post(String url, String type, String header, String value, String body) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(20000);
+        c.setReadTimeout(60000);
+        c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", type);
+        if (header != null) c.setRequestProperty(header, value);
+        OutputStream o = c.getOutputStream();
+        o.write(body.getBytes("UTF-8"));
+        o.close();
+        if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
+        return read(c.getInputStream());
+    }
+    private void preview(final String v) {
+        if (key().length() == 0) { say(t("Please complete setup in Settings first.", "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ.")); return; }
+        say(t("Loading sample", "ಸ್ಯಾಂಪಲ್ ಬರುತ್ತಿದೆ"));
+        final String line = t("Hello, I am your guide.", "ನಮಸ್ಕಾರ, ನಾನು ನಿಮ್ಮ ಮಾರ್ಗದರ್ಶಿ.");
+        new Thread() { public void run() {
+            try {
+                byte[] pcm = Ui.fetchGeminiTtsPcm(key(), line, v);
+                AudioTrack a = Ui.makeAudioTrack(24000, AudioFormat.CHANNEL_OUT_MONO, pcm.length, AudioTrack.MODE_STATIC);
+                a.write(pcm, 0, pcm.length);
+                a.play();
+                Thread.sleep(pcm.length / 48 + 300);
+                a.release();
+            } catch (final Exception e) { ui.post(new Runnable() { public void run() { say("Voice sample failed: " + e.getMessage()); } }); }
+        } }.start();
+    }
+
+    private void register() {
+        LinearLayout box = column();
+        TextView info = new TextView(this);
+        info.setText("ನೋಂದಣಿ / Register");
+        info.setTextSize(22);
+        box.addView(info);
+        final EditText name = field(box, "ಹೆಸರು / Name", android.text.InputType.TYPE_CLASS_TEXT);
+        final EditText phone = field(box, "ಮೊಬೈಲ್ ನಂಬರ್ / Mobile number", android.text.InputType.TYPE_CLASS_PHONE);
+        final EditText mail = field(box, "ಇಮೇಲ್ / Email ID", android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        final CheckBox agree = new CheckBox(this);
+        agree.setText("ಈ ವಿವರಗಳನ್ನು ಡೆವಲಪರ್ ಸುದೀಪ್‌ಗೆ ಕಳುಹಿಸಲು ಒಪ್ಪುತ್ತೇನೆ / I agree to send these details to the developer, Sudeep");
+        box.addView(agree);
+        final Button[] submit = new Button[1];
+        submit[0] = button(box, "Submit", new Runnable() { public void run() {
+            final String n = name.getText().toString().trim(), m = mail.getText().toString().trim();
+            final String p = phone.getText().toString().replaceAll("[^0-9]", "");
+            if (n.length() < 2) { say("Enter your name / ಹೆಸರು ಹಾಕಿ"); return; }
+            if (p.length() < 10 || p.length() > 15) { say("Enter a valid mobile number / ಸರಿಯಾದ ನಂಬರ್ ಹಾಕಿ"); return; }
+            if (!android.util.Patterns.EMAIL_ADDRESS.matcher(m).matches()) { say("Enter a valid email / ಸರಿಯಾದ ಇಮೇಲ್ ಹಾಕಿ"); return; }
+            if (!agree.isChecked()) { say("Tick the agreement box / ಒಪ್ಪಿಗೆ ಗುರುತು ಹಾಕಿ"); return; }
+            submit[0].setEnabled(false);
+            say("Saving / ಉಳಿಸಲಾಗುತ್ತಿದೆ");
+            new Thread() { public void run() {
+                String problem = null;
+                try { sendToForm(n, p, m); } catch (Exception e) { problem = String.valueOf(e.getMessage()); }
+                final String failed = problem;
+                ui.post(new Runnable() { public void run() {
+                    submit[0].setEnabled(true);
+                    if (failed != null) { say("Not saved. Check internet and try again. " + failed); return; }
+                    prefs.edit().putBoolean("registered", true).apply();
+                    home();
+                    readShared();
+                } });
+            } }.start();
+        } });
+        button(box, "Close", new Runnable() { public void run() { finish(); } });
+        page(box);
+    }
+    /** Reads the question ids from the live form, then submits to it. */
+    private void sendToForm(String name, String phone, String mail) throws Exception {
+        String html = read(new URL(FORM + "viewform").openStream());
+        int a = html.indexOf("FB_PUBLIC_LOAD_DATA_ = ");
+        if (a < 0) throw new IOException("Form is not open to everyone");
+        a = html.indexOf('[', a);
+        JSONArray items = new JSONArray(html.substring(a, html.indexOf(";</script>", a))).getJSONArray(1).getJSONArray(1);
+        String nameId = null, phoneId = null, mailId = null;
+        for (int i = 0; i < items.length(); i++) {
+            JSONArray item = items.getJSONArray(i);
+            JSONArray q = item.optJSONArray(4);
+            if (q == null) continue;
+            String title = item.optString(1).toLowerCase(), id = "entry." + q.getJSONArray(0).getLong(0);
+            if (title.contains("mail")) mailId = id;
+            else if (title.contains("name")) nameId = id;
+            else if (title.contains("number") || title.contains("mobile") || title.contains("phone")) phoneId = id;
+        }
+        if (nameId == null || phoneId == null) throw new IOException("Name or number question not found in the form");
+        // until the form has an Email question, the email is kept next to the name
+        String body = nameId + "=" + URLEncoder.encode(mailId == null ? name + " (" + mail + ")" : name, "UTF-8")
+                + "&" + phoneId + "=" + URLEncoder.encode(phone, "UTF-8") + "&emailAddress=" + URLEncoder.encode(mail, "UTF-8");
+        if (mailId != null) body += "&" + mailId + "=" + URLEncoder.encode(mail, "UTF-8");
+        post(FORM + "formResponse", "application/x-www-form-urlencoded", null, null, body);
+    }
+
+    private boolean allowed() {
+        if (key().length() == 0) { say(t("Please complete setup in Settings first.", "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ.")); askKey(); return false; }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != 0 || checkSelfPermission(Manifest.permission.CAMERA) != 0) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA}, 1);
+            return false;
+        }
+        return true;
+    }
+    private void startLive() {
+        if (!allowed()) return;
+        if (Assist.running == null) { say(t("Turn on accessibility first", "ಮೊದಲು ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಆನ್ ಮಾಡಿ")); startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); return; }
+        Assist.running.start(key(), lang(), voice());
+        moveTaskToBack(true);
+    }
+
+    private void startCamera(boolean see) {
+        if (!allowed()) return;
+        if (Assist.running != null) Assist.running.stop();
+        seeing = see;
+        waiting = turnPending = deepDone = deepPlaying = false;
+        before = told = null;
+        moved = System.currentTimeMillis();
+        heading = toldHeading = 0;
+        gyroAt = 0;
+        try {
+            camera = Camera.open(0);
+            Camera.Parameters p = camera.getParameters();
+            Camera.Size best = p.getPreviewSize();
+            for (Camera.Size z : p.getSupportedPreviewSizes()) if (Math.abs(z.width - 1280) < Math.abs(best.width - 1280)) best = z;
+            p.setPreviewSize(best.width, best.height);
+            if (p.getSupportedFocusModes().contains("continuous-picture")) p.setFocusMode("continuous-picture");
+            camera.setParameters(p);
+            texture = new SurfaceTexture(10);
+            camera.setPreviewTexture(texture);
+            camera.startPreview();
+        } catch (Exception e) { stopCamera(); say("Camera did not open: " + e.getMessage()); return; }
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        LinearLayout box = new LinearLayout(this);
+        box.setGravity(Gravity.BOTTOM | Gravity.END);
+        box.setFitsSystemWindows(true);
+        box.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 14));
+        box.addView(Ui.closeButton(this, t("✕ Close camera", "✕ ಕ್ಯಾಮೆರಾ ಕ್ಲೋಸ್"),
+                t("Close camera", "ಕ್ಯಾಮೆರಾ ಕ್ಲೋಸ್"),
+                new Runnable() { public void run() { stopCamera(); home(); } }));
+        setContentView(box);
+        String rules = see
+                ? "A blind person shows things to the camera. Speak " + lang() + ". Use only the newest live video frame. "
+                + "Give a clear, complete description: object name, main colour, readable text, brand, expiry date or condition. "
+                + "For a bank note or coin of any country say currency and value first; if unclear say you are not sure and ask to hold flat. "
+                + "Never guess a value or say a note is genuine."
+                : "You are a precise, calm real-time Walking Guide for a blind person holding the phone camera forward. Speak " + lang() + ". "
+                + "You are receiving a continuous live video stream. Describe the current view completely and accurately: "
+                + "hazards and distance first (vehicle, stairs, kerb, hole, pole, person, animal), then left/ahead/right path and openings. "
+                + "Say stop immediately if something is very close. Never say it is safe to cross a road. "
+                + "CRITICAL: Whenever told the user turned or tapped to scan, COMPLETELY FORGET the previous scene and describe ONLY what is in front of the camera right now in full detail.";
+        lastWalkFrameAt = 0;
+        lastTapTriggerAt = 0;
+        lastBumpAt = 0;
+        walk = new Live(key(), rules, "[]", voice(), this);
+        SensorManager s = (SensorManager) getSystemService(SENSOR_SERVICE);
+        Sensor gyro = s.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+        hasGyro = gyro != null;
+        if (hasGyro) s.registerListener(this, gyro, SensorManager.SENSOR_DELAY_GAME);
+        Sensor step = s.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION);
+        if (step != null) s.registerListener(this, step, SensorManager.SENSOR_DELAY_GAME);
+        else {
+            Sensor accel = s.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            if (accel != null) s.registerListener(this, accel, SensorManager.SENSOR_DELAY_GAME);
+        }
+        say(t("Connecting. Tip: tap the phone side to scan anytime.", "ಸಂಪರ್ಕಿಸುತ್ತಿದೆ. ಫೋನ್ ಸೈಡ್‌ನಲ್ಲಿ ಟ್ಯಾಪ್ ಮಾಡಿದರೆ ತಕ್ಷಣ ಸ್ಕ್ಯಾನ್ ಮಾಡುತ್ತದೆ."));
+    }
+    private void stopCamera() {
+        ui.removeCallbacks(loop);
+        ((SensorManager) getSystemService(SENSOR_SERVICE)).unregisterListener(this);
+        if (walk != null) walk.close();
+        walk = null;
+        if (camera != null) { camera.setOneShotPreviewCallback(null); camera.release(); }
+        camera = null;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+    @Override protected void onStop() {
+        super.onStop();
+        if (walk != null) { stopCamera(); home(); say(t("Camera guide stopped. Stop walking.", "ಮಾರ್ಗದರ್ಶನ ನಿಂತಿದೆ. ನಿಲ್ಲಿ.")); }
+    }
+
+    /** Stop talking about the old view (called when the user turns or taps the phone side). */
+    private void cut() {
+        if (walk == null) return;
+        walk.cut(waiting);
+        waiting = deepPlaying = false;
+    }
+
+    private void vibrateTap() {
+        try {
+            Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+            if (v == null || !v.hasVibrator()) return;
+            if (Build.VERSION.SDK_INT >= 26) {
+                v.vibrate(VibrationEffect.createOneShot(45, VibrationEffect.DEFAULT_AMPLITUDE));
+            } else {
+                v.vibrate(45);
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    private void triggerInstantScan(long now) {
+        lastTapTriggerAt = now;
+        lastBumpAt = 0;
+        vibrateTap();
+        cut();
+        turnPending = true;
+        turnedAt = now - 250; // fire immediately on next frame
+        deepDone = false;
+    }
+
+    public void onSensorChanged(SensorEvent e) {
+        float x = e.values[0], y = e.values[1], z = e.values[2];
+        int type = e.sensor.getType();
+        double size = Math.sqrt(x * x + y * y + z * z);
+        long now = System.currentTimeMillis();
+
+        if (type == Sensor.TYPE_GYROSCOPE) {
+            if (size > 0.55) moved = now;
+            // Track yaw heading; immediately stop old speech when the user actually turns (~37 degrees)
+            if (gyroAt != 0 && e.timestamp - gyroAt < 200000000L) heading += y * (e.timestamp - gyroAt) / 1e9;
+            gyroAt = e.timestamp;
+            if (!turnPending && Math.abs(heading - toldHeading) > 0.65) {
+                cut();
+                turnPending = true;
+                turnedAt = now;
+            }
+            if (turnPending && size > 0.55) turnedAt = now; // wait until turn settles
+            return;
+        }
+
+        // Linear Acceleration or Accelerometer Side-Tap / Shake trigger (debounced to ignore normal walking steps)
+        double linearMag = type == Sensor.TYPE_LINEAR_ACCELERATION ? size : Math.abs(size - 9.81);
+        if (linearMag > 1.4) moved = now;
+        if (walk != null && walk.open && now - lastTapTriggerAt > 1800) {
+            if (linearMag > 11.5) {
+                triggerInstantScan(now);
+            } else if (linearMag > 7.2) {
+                if (now - lastBumpAt > 120 && now - lastBumpAt < 650) {
+                    triggerInstantScan(now);
+                } else {
+                    lastBumpAt = now;
+                }
+            }
+        }
+    }
+    public void onAccuracyChanged(Sensor s, int a) { }
+
+    private final Runnable loop = new Runnable() { public void run() {
+        if (walk == null || camera == null) return;
+        if (!seeing && waiting && System.currentTimeMillis() - asked > 9000) {
+            waiting = false;
+        }
+        camera.setOneShotPreviewCallback(new Camera.PreviewCallback() { public void onPreviewFrame(byte[] data, Camera c) { frame(data, c); } });
+        ui.postDelayed(this, 350);
+    } };
+
+    private static int[] grid(byte[] y, int w, int h) {
+        int[] g = new int[64];
+        for (int r = 0; r < 8; r++) for (int c = 0; c < 8; c++) {
+            int sum = 0;
+            for (int i = 0; i < 16; i++) sum += y[(r * h / 8 + (i / 4) * h / 32) * w + c * w / 8 + (i % 4) * w / 32] & 255;
+            g[r * 8 + c] = sum / 16;
+        }
+        return g;
+    }
+    private static int difference(int[] a, int[] b) {
+        if (a == null || b == null) return 255;
+        int sum = 0;
+        for (int i = 0; i < 64; i++) sum += Math.abs(a[i] - b[i]);
+        return sum / 64;
+    }
+    private void frame(byte[] data, Camera c) {
+        if (walk == null || !walk.open) return;
+        Camera.Parameters params = c.getParameters();
+        Camera.Size size = params.getPreviewSize();
+        int[] g = grid(data, size.width, size.height);
+        int change = difference(g, before), light = 0;
+        before = g;
+        for (int v : g) light += v;
+        if (light / 64 < 45 && params.getSupportedFlashModes() != null && params.getSupportedFlashModes().contains("torch") && !"torch".equals(params.getFlashMode())) {
+            try { params.setFlashMode("torch"); c.setParameters(params); } catch (Exception ignored) { }
+        }
+        long now = System.currentTimeMillis();
+        if (change >= (seeing ? 12 : 11)) moved = now;
+
+        // Without gyro, trigger a real turn immediately on a major scene change (> 38)
+        if (!hasGyro && change > 38 && !turnPending) {
+            cut();
+            turnPending = true;
+            turnedAt = now;
+        }
+
+        // True continuous Gemini Live streaming: push frames smoothly every ~1100ms in background
+        if (now - lastWalkFrameAt > 1100) {
+            lastWalkFrameAt = now;
+            streamLiveFrameAsync(data, size);
+        }
+
+        boolean fresh = difference(g, told) > 22;
+        boolean free = walk.quiet() && (!waiting || now - asked > 9000);
+
+        if (turnPending) {
+            if (now - turnedAt < 240) return; // wait briefly until turn settles
+            turnPending = false;
+            deepDone = false;
+            requestLiveDescription(data, size, true, g, true);
+            return;
+        }
+
+        // Do NOT cut an ongoing description while pointing steadily! Wait until finished AND user turns (or major scene change).
+        if (!free) return;
+
+        if (!deepDone || (seeing && fresh && change < 10)) {
+            deepDone = true;
+            requestLiveDescription(data, size, true, g, false);
+        } else if (!seeing && (now - asked > 4500) && fresh) {
+            // Re-describe steadily only if the user moved to a noticeably new scene
+            requestLiveDescription(data, size, false, g, false);
+        }
+    }
+
+    private void streamLiveFrameAsync(final byte[] nv21, final Camera.Size size) {
+        final int w = size.width, h = size.height;
+        new Thread() {
+            public void run() {
+                try {
+                    ByteArrayOutputStream raw = new ByteArrayOutputStream();
+                    new YuvImage(nv21, ImageFormat.NV21, w, h, null).compressToJpeg(new Rect(0, 0, w, h), 55, raw);
+                    Bitmap bmp = BitmapFactory.decodeByteArray(raw.toByteArray(), 0, raw.size());
+                    Matrix turn = new Matrix();
+                    turn.postRotate(90);
+                    float scale = Math.min(1f, 640f / Math.max(bmp.getWidth(), bmp.getHeight()));
+                    turn.postScale(scale, scale);
+                    Bitmap rot = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), turn, true);
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    rot.compress(Bitmap.CompressFormat.JPEG, seeing ? 72 : 54, out);
+                    if (walk != null && walk.open) walk.sendFrame(out.toByteArray());
+                    bmp.recycle();
+                    if (rot != bmp) rot.recycle();
+                } catch (Throwable ignored) { }
+            }
+        }.start();
+    }
+
+    private void requestLiveDescription(byte[] data, Camera.Size size, boolean full, int[] g, boolean wasTurn) {
+        if (walk == null || !walk.open) return;
+        streamLiveFrameAsync(data, size);
+        double turned = heading - toldHeading;
+        String side = (!wasTurn || Math.abs(turned) <= 0.6) ? "" : (turned > 0 ? "left" : "right");
+        toldHeading = heading;
+        told = g;
+        waiting = true;
+        deepPlaying = full;
+        asked = System.currentTimeMillis();
+        String prompt;
+        if (wasTurn) {
+            prompt = side.length() > 0
+                    ? "The user turned " + side + ". Forget the old view immediately. Start by saying turned " + side + " in " + lang() + ", then clearly describe what is straight ahead now."
+                    : "The view changed. Forget the old scene and clearly describe what is straight ahead now in " + lang() + ".";
+        } else if (full) {
+            prompt = "Clearly and completely describe what is ahead in the live camera stream right now (hazards and distance first, then left, ahead, right). Do not stop mid-sentence.";
+        } else {
+            prompt = "Update briefly on any new obstacle, path change, or hazard straight ahead in the live view.";
+        }
+        walk.sendText(prompt);
+    }
+    public void ready() { say(t("Ready", "ಸಿದ್ಧವಾಗಿದೆ")); waiting = false; deepDone = false; moved = System.currentTimeMillis(); ui.post(loop); }
+    public void heard() { }
+    public void turnDone() { waiting = false; deepPlaying = false; }
+    public void tools(JSONArray calls) { }
+    public void failed(String why) { stopCamera(); home(); say(t("Guide stopped. Stop walking. ", "ಮಾರ್ಗದರ್ಶನ ನಿಂತಿದೆ. ನಿಲ್ಲಿ. ") + why); }
+}

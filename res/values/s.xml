@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Tech Vision</string>
+    <string name="about">Lets Tech Vision Live Assistant read the screen, press buttons, and type directly into edit boxes when you ask by voice. Screen text goes to Google Gemini only while Live is on.</string>
+</resources>

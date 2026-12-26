@@ -1,0 +1,1116 @@
+package com.sudeep.va;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.*;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.media.*;
+import android.net.Uri;
+import android.os.*;
+import android.provider.MediaStore;
+import android.provider.Settings;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.util.Base64;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.*;
+import org.json.*;
+
+/**
+ * Shared UI, localization, Android 12-17+ compat helpers, synthesized WhatsApp-style audio chimes,
+ * voice selection, universal Save to TXT & Save to Audio (selected Gemini voice + TTS fallback),
+ * and dual-column Vision prompt helpers.
+ */
+class Ui {
+    static final int REQ_SAVE_TXT = 8;
+    static final String[] ALL_VOICES = {"Aoede", "Kore", "Puck", "Charon", "Fenrir", "Leda", "Orus", "Zephyr", "Device TTS"};
+    private static String pendingSaveText;
+    private static String pendingSaveName;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    static int dp(Context c, int v) {
+        return Math.round(v * c.getResources().getDisplayMetrics().density);
+    }
+
+    static boolean isKn(Context c) {
+        return "Kannada".equals(c.getSharedPreferences("va", Context.MODE_PRIVATE).getString("lang", "English"));
+    }
+
+    static String lang(Context c) {
+        String l = c.getSharedPreferences("va", Context.MODE_PRIVATE).getString("lang", "English");
+        if ("Kannada".equals(l)) return "Kannada";
+        if ("Hindi".equals(l)) return "Hindi";
+        return "English";
+    }
+
+    static String selectedVoice(Context c) {
+        return c.getSharedPreferences("va", Context.MODE_PRIVATE).getString("voice", "Aoede");
+    }
+
+    static Locale locale(Context c) {
+        return localeFor(lang(c));
+    }
+
+    static Locale localeFor(String langName) {
+        if ("Kannada".equalsIgnoreCase(langName)) return new Locale("kn", "IN");
+        if ("Hindi".equalsIgnoreCase(langName)) return new Locale("hi", "IN");
+        return new Locale("en", "IN");
+    }
+
+    static String t(Context c, String en, String kn) {
+        return isKn(c) ? kn : en;
+    }
+
+    static String ocrMode(Context c) {
+        return "online";
+    }
+
+    static void setOcrMode(Context c, String mode) {
+        c.getSharedPreferences("va", Context.MODE_PRIVATE).edit().putString("ocr_mode", "online").apply();
+    }
+
+    static void pickLanguageDialog(final Context c, final Runnable onChanged) {
+        final String[] labels = new String[]{"ಕನ್ನಡ (Kannada)", "English", "हिन्दी (Hindi)"};
+        final String[] vals = new String[]{"Kannada", "English", "Hindi"};
+        new AlertDialog.Builder(c)
+                .setTitle(t(c, "Language", "ಭಾಷೆ"))
+                .setItems(labels, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int i) {
+                        c.getSharedPreferences("va", Context.MODE_PRIVATE).edit().putString("lang", vals[i]).apply();
+                        shortToast(c, vals[i]);
+                        if (onChanged != null) onChanged.run();
+                    }
+                })
+                .setNegativeButton(t(c, "Close", "ಕ್ಲೋಸ್"), null)
+                .show();
+    }
+
+    // ---- Accessibility, Theme, Sound & Notification Preferences ----
+    static boolean highContrast(Context c) {
+        return c.getSharedPreferences("va", Context.MODE_PRIVATE).getBoolean("high_contrast", false);
+    }
+    static void setHighContrast(Context c, boolean on) {
+        c.getSharedPreferences("va", Context.MODE_PRIVATE).edit().putBoolean("high_contrast", on).apply();
+    }
+    static boolean largeText(Context c) {
+        return c.getSharedPreferences("va", Context.MODE_PRIVATE).getBoolean("large_text", false);
+    }
+    static void setLargeText(Context c, boolean on) {
+        c.getSharedPreferences("va", Context.MODE_PRIVATE).edit().putBoolean("large_text", on).apply();
+    }
+    static String screenLayout(Context c) {
+        return c.getSharedPreferences("va", Context.MODE_PRIVATE).getString("screen_layout", "Standard");
+    }
+    static void setScreenLayout(Context c, String layout) {
+        c.getSharedPreferences("va", Context.MODE_PRIVATE).edit().putString("screen_layout", layout).apply();
+    }
+    /** "System" (default), "Light", or "Dark" */
+    static String appTheme(Context c) {
+        return c.getSharedPreferences("va", Context.MODE_PRIVATE).getString("app_theme", "System");
+    }
+    static void setAppTheme(Context c, String theme) {
+        c.getSharedPreferences("va", Context.MODE_PRIVATE).edit().putString("app_theme", theme).apply();
+    }
+    static boolean isDarkUi(Context c) {
+        String th = appTheme(c);
+        if ("Light".equalsIgnoreCase(th)) return false;
+        if ("Dark".equalsIgnoreCase(th)) return true;
+        int mode = c.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+        return mode != android.content.res.Configuration.UI_MODE_NIGHT_NO;
+    }
+    static int bgColor(Context c) {
+        if (highContrast(c)) return Color.BLACK;
+        return isDarkUi(c) ? 0xFF0B1220 : 0xFFF4F7FB;
+    }
+    static int cardColor(Context c) {
+        if (highContrast(c)) return 0xFF000000;
+        return isDarkUi(c) ? 0xFF121E33 : Color.WHITE;
+    }
+    static int textColor(Context c) {
+        if (highContrast(c)) return 0xFFFFFF00;
+        return isDarkUi(c) ? Color.WHITE : 0xFF0D1B2A;
+    }
+    static int subTextColor(Context c) {
+        if (highContrast(c)) return Color.WHITE;
+        return isDarkUi(c) ? 0xFFCFD8DC : 0xFF455A64;
+    }
+    static int strokeColor(Context c) {
+        if (highContrast(c)) return 0xFFFFFF00;
+        return isDarkUi(c) ? 0x5529B6F6 : 0x440288D1;
+    }
+    static float textScale(Context c, float baseSp) {
+        float mul = largeText(c) ? 1.25f : 1.0f;
+        String lay = screenLayout(c);
+        if ("Extra Large".equalsIgnoreCase(lay)) mul *= 1.12f;
+        else if ("Compact".equalsIgnoreCase(lay)) mul *= 0.94f;
+        return baseSp * mul;
+    }
+    static boolean globalSoundOn(Context c) {
+        return c.getSharedPreferences("va", Context.MODE_PRIVATE).getBoolean("global_sound", true);
+    }
+    static void setGlobalSound(Context c, boolean on) {
+        c.getSharedPreferences("va", Context.MODE_PRIVATE).edit().putBoolean("global_sound", on).apply();
+    }
+    static boolean notifSoundOn(Context c) {
+        return c.getSharedPreferences("va", Context.MODE_PRIVATE).getBoolean("notif_sound", true);
+    }
+    static void setNotifSound(Context c, boolean on) {
+        c.getSharedPreferences("va", Context.MODE_PRIVATE).edit().putBoolean("notif_sound", on).apply();
+    }
+    static boolean notifVibrateOn(Context c) {
+        return c.getSharedPreferences("va", Context.MODE_PRIVATE).getBoolean("notif_vibrate", true);
+    }
+    static void setNotifVibrate(Context c, boolean on) {
+        c.getSharedPreferences("va", Context.MODE_PRIVATE).edit().putBoolean("notif_vibrate", on).apply();
+    }
+
+    /** Attach a crisp leading vector drawable icon with TalkBack-friendly padding. */
+    static void applyIcon(Context c, TextView v, int iconResId) {
+        if (c == null || v == null || iconResId == 0) return;
+        try {
+            android.graphics.drawable.Drawable d = c.getResources().getDrawable(iconResId, c.getTheme());
+            if (d != null) {
+                int sz = dp(c, 22);
+                d.setBounds(0, 0, sz, sz);
+                v.setCompoundDrawables(d, null, null, null);
+                v.setCompoundDrawablePadding(dp(c, 12));
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /** Configure TTS for maximum clarity & loudness on speakerphone and earphones via STREAM_MUSIC. */
+    static void applyLoudSpeechAttributes(TextToSpeech tts) {
+        if (tts == null) return;
+        try {
+            AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build();
+            tts.setAudioAttributes(attrs);
+        } catch (Throwable ignored) { }
+    }
+
+    static Bundle loudTtsParams() {
+        Bundle b = new Bundle();
+        b.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC);
+        b.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
+        return b;
+    }
+
+    private static AudioFocusRequest lastFocusReq;
+    static void requestSpeechAudioFocus(Context c) {
+        try {
+            AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            if (Build.VERSION.SDK_INT >= 26) {
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build();
+                lastFocusReq = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                        .setAudioAttributes(attrs)
+                        .setAcceptsDelayedFocusGain(false)
+                        .setWillPauseWhenDucked(false)
+                        .build();
+                am.requestAudioFocus(lastFocusReq);
+            } else {
+                am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    static void abandonAudioFocus(Context c) {
+        try {
+            AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            if (Build.VERSION.SDK_INT >= 26 && lastFocusReq != null) {
+                am.abandonAudioFocusRequest(lastFocusReq);
+                lastFocusReq = null;
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    static void pulseVibrate(Context c, int ms) {
+        if (!notifVibrateOn(c)) return;
+        try {
+            Vibrator v = (Vibrator) c.getSystemService(Context.VIBRATOR_SERVICE);
+            if (v == null || !v.hasVibrator()) return;
+            if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+            else v.vibrate(ms);
+        } catch (Throwable ignored) { }
+    }
+
+    private static TextToSpeech oneShotTts;
+    static void speakAnnouncement(final Context c, final String message) {
+        if (c == null || message == null || message.trim().length() == 0) return;
+        final Context appCtx = c.getApplicationContext();
+        MAIN.post(new Runnable() {
+            public void run() {
+                try {
+                    if (oneShotTts != null) {
+                        try { oneShotTts.stop(); oneShotTts.shutdown(); } catch (Throwable ignored) { }
+                        oneShotTts = null;
+                    }
+                    final TextToSpeech[] holder = new TextToSpeech[1];
+                    holder[0] = new TextToSpeech(appCtx, new TextToSpeech.OnInitListener() {
+                        public void onInit(int status) {
+                            TextToSpeech tts = holder[0];
+                            if (tts == null || status != TextToSpeech.SUCCESS) return;
+                            try {
+                                applyLoudSpeechAttributes(tts);
+                                requestSpeechAudioFocus(appCtx);
+                                tts.setLanguage(locale(appCtx));
+                                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                                    public void onStart(String id) { }
+                                    public void onError(String id) {
+                                        abandonAudioFocus(appCtx);
+                                        try { tts.shutdown(); } catch (Throwable ignored) { }
+                                        if (oneShotTts == tts) oneShotTts = null;
+                                    }
+                                    public void onDone(String id) {
+                                        abandonAudioFocus(appCtx);
+                                        try { tts.shutdown(); } catch (Throwable ignored) { }
+                                        if (oneShotTts == tts) oneShotTts = null;
+                                    }
+                                });
+                                tts.speak(message, TextToSpeech.QUEUE_FLUSH, loudTtsParams(), "tv_ann_" + System.currentTimeMillis());
+                            } catch (Throwable ignored) {
+                                abandonAudioFocus(appCtx);
+                                try { tts.shutdown(); } catch (Throwable ignored2) { }
+                            }
+                        }
+                    });
+                    oneShotTts = holder[0];
+                } catch (Throwable ignored) { }
+            }
+        });
+    }
+
+    static List<String> splitParagraphs(String text) {
+        List<String> out = new ArrayList<String>();
+        if (text == null) return out;
+        String norm = text.replace("\r\n", "\n").replace('\r', '\n').trim();
+        if (norm.length() == 0) return out;
+        String[] blocks = norm.split("\\n\\s*\\n+");
+        for (String b : blocks) {
+            String trimmed = b.trim();
+            if (trimmed.length() == 0) continue;
+            if (trimmed.length() <= 650) {
+                out.add(trimmed);
+            } else {
+                // Split extra-long paragraphs by sentence so swiping stays comfortable
+                for (int at = 0; at < trimmed.length(); ) {
+                    int end = Math.min(trimmed.length(), at + 520);
+                    if (end < trimmed.length()) {
+                        int cut = Math.max(trimmed.lastIndexOf(". ", end),
+                                Math.max(trimmed.lastIndexOf("\n", end),
+                                        Math.max(trimmed.lastIndexOf("। ", end), trimmed.lastIndexOf("? ", end))));
+                        if (cut <= at) cut = trimmed.lastIndexOf(' ', end);
+                        if (cut > at) end = cut + 1;
+                    }
+                    String part = trimmed.substring(at, end).trim();
+                    if (part.length() > 0) out.add(part);
+                    at = end;
+                }
+            }
+        }
+        if (out.isEmpty()) out.add(norm);
+        return out;
+    }
+
+    static boolean isAccessibilityEnabled(Context c) {
+        if (Assist.running != null) return true;
+        try {
+            String enabled = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (enabled == null) return false;
+            String pkg = c.getPackageName();
+            return enabled.contains(pkg + "/") || enabled.contains(pkg + ".Assist");
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    static boolean hasOverlayPermission(Context c) {
+        if (Build.VERSION.SDK_INT < 23) return true;
+        try { return Settings.canDrawOverlays(c); } catch (Throwable e) { return false; }
+    }
+
+    /** Android 12 (API 31)+ compatible MediaRecorder factory. */
+    static MediaRecorder makeMediaRecorder(Context c) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            return new MediaRecorder(c);
+        }
+        return new MediaRecorder();
+    }
+
+    /** Modern AudioTrack builder compatible with Android 7–17+. */
+    static AudioTrack makeAudioTrack(int sampleRate, int channelMask, int minBytes, int mode) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build();
+            AudioFormat fmt = new AudioFormat.Builder()
+                    .setSampleRate(sampleRate)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(channelMask)
+                    .build();
+            return new AudioTrack.Builder()
+                    .setAudioAttributes(attrs)
+                    .setAudioFormat(fmt)
+                    .setBufferSizeInBytes(minBytes)
+                    .setTransferMode(mode)
+                    .build();
+        }
+        return new AudioTrack(AudioManager.STREAM_MUSIC, sampleRate, channelMask,
+                AudioFormat.ENCODING_PCM_16BIT, minBytes, mode);
+    }
+
+    static void toast(final Context c, final String msg) {
+        MAIN.post(new Runnable() {
+            public void run() {
+                try { Toast.makeText(c.getApplicationContext(), msg, Toast.LENGTH_LONG).show(); }
+                catch (Throwable ignored) { }
+            }
+        });
+    }
+
+    static void shortToast(final Context c, final String msg) {
+        MAIN.post(new Runnable() {
+            public void run() {
+                try { Toast.makeText(c.getApplicationContext(), msg, Toast.LENGTH_SHORT).show(); }
+                catch (Throwable ignored) { }
+            }
+        });
+    }
+
+    static GradientDrawable round(int fillColor, int radiusDp, Context c) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fillColor);
+        d.setCornerRadius(dp(c, radiusDp));
+        return d;
+    }
+
+    static GradientDrawable roundStroke(int fillColor, int strokeColor, int strokeDp, int radiusDp, Context c) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fillColor);
+        d.setCornerRadius(dp(c, radiusDp));
+        d.setStroke(dp(c, strokeDp), strokeColor);
+        return d;
+    }
+
+    static Button styledButton(Context c, String text, int bgColor, int textColor, final Runnable onClick) {
+        Button b = new Button(c);
+        b.setText(text);
+        b.setContentDescription(text);
+        b.setAllCaps(false);
+        b.setTextSize(14);
+        b.setTextColor(textColor);
+        b.setBackground(round(bgColor, 10, c));
+        int px = dp(c, 10), py = dp(c, 8);
+        b.setPadding(px, py, px, py);
+        b.setMinHeight(dp(c, 46));
+        b.setMinimumWidth(dp(c, 46));
+        if (onClick != null) {
+            b.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { onClick.run(); }
+            });
+        }
+        return b;
+    }
+
+    static Button closeButton(Context c, String label, String desc, final Runnable onClick) {
+        Button b = styledButton(c, label, 0xFFC62828, Color.WHITE, onClick);
+        b.setContentDescription(desc);
+        b.setTextSize(15);
+        b.setElevation(dp(c, 6));
+        return b;
+    }
+
+    /** Wraps any content view with a consistent Bottom-Right Close button (Gravity.BOTTOM | Gravity.END). */
+    static FrameLayout wrapWithBottomRightClose(Context c, View content, String closeLabel, String closeDesc, Runnable onClose) {
+        FrameLayout root = new FrameLayout(c);
+        root.setBackgroundColor(0xFF101418);
+        root.setFitsSystemWindows(true);
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        cp.bottomMargin = dp(c, 74);
+        root.addView(content, cp);
+
+        LinearLayout bottomBar = new LinearLayout(c);
+        bottomBar.setOrientation(LinearLayout.HORIZONTAL);
+        bottomBar.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        bottomBar.setPadding(dp(c, 12), dp(c, 8), dp(c, 12), dp(c, 12));
+        Button close = closeButton(c, closeLabel, closeDesc, onClose);
+        bottomBar.addView(close, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        FrameLayout.LayoutParams barParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+        root.addView(bottomBar, barParams);
+        return root;
+    }
+
+    static int navBarHeight(Context c) {
+        int id = c.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+        if (id > 0) return c.getResources().getDimensionPixelSize(id);
+        return dp(c, 48);
+    }
+
+    // =========================================================================
+    // Distinct Synthesized Sound Effects (WhatsApp-style Start/End, Open, Tick)
+    // =========================================================================
+
+    private static void playPcmNotes(final double[] freqs, final int[] dursMs, final double volume, final Runnable after) {
+        new Thread() {
+            public void run() {
+                final int sr = 24000;
+                int totalSamples = 0;
+                for (int d : dursMs) totalSamples += sr * d / 1000;
+                byte[] pcm = new byte[totalSamples * 2];
+                int offset = 0;
+                for (int n = 0; n < freqs.length; n++) {
+                    int count = sr * dursMs[n] / 1000;
+                    double freq = freqs[n];
+                    for (int i = 0; i < count; i++) {
+                        double env = 1.0;
+                        int fade = Math.min(count / 5, sr * 8 / 1000);
+                        if (i < fade) env = (double) i / Math.max(1, fade);
+                        else if (i > count - fade) env = (double) (count - i) / Math.max(1, fade);
+                        double sample = freq > 0 ? Math.sin(2.0 * Math.PI * freq * i / sr) * env * volume : 0;
+                        short s = (short) Math.max(-32767, Math.min(32767, Math.round(sample * 32767)));
+                        int p = (offset + i) * 2;
+                        pcm[p] = (byte) (s & 0xFF);
+                        pcm[p + 1] = (byte) ((s >> 8) & 0xFF);
+                    }
+                    offset += count;
+                }
+                AudioTrack track = null;
+                try {
+                    int buf = Math.max(pcm.length, AudioTrack.getMinBufferSize(sr,
+                            AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT));
+                    track = makeAudioTrack(sr, AudioFormat.CHANNEL_OUT_MONO, buf, AudioTrack.MODE_STATIC);
+                    track.write(pcm, 0, pcm.length);
+                    track.play();
+                    Thread.sleep(totalSamples * 1000L / sr + 35);
+                } catch (Throwable ignored) {
+                } finally {
+                    if (track != null) {
+                        try { track.stop(); track.release(); } catch (Throwable ignored) { }
+                    }
+                }
+                if (after != null) MAIN.post(after);
+            }
+        }.start();
+    }
+
+    /** Distinct WhatsApp-style rising voice-recording START chime. */
+    static void playVoiceStartChime(Runnable after) {
+        playPcmNotes(new double[]{587.3, 0, 880.0}, new int[]{65, 25, 90}, 0.48, after);
+    }
+
+    /** Distinct WhatsApp-style falling/closing voice-recording END/SEND chime. */
+    static void playVoiceEndChime(Runnable after) {
+        playPcmNotes(new double[]{880.0, 0, 523.3}, new int[]{65, 22, 110}, 0.48, after);
+    }
+
+    /** Distinct bright ascending pop/chime when Live Assistant opens an app or website. */
+    static void playOpenChime() {
+        playPcmNotes(new double[]{523.3, 659.3, 1046.5}, new int[]{48, 48, 95}, 0.42, null);
+    }
+
+    /** Clear celebratory chime for correct Quiz Master answer. */
+    static void playCorrectChime() {
+        playPcmNotes(new double[]{523.3, 659.3, 784.0, 1046.5}, new int[]{55, 55, 65, 130}, 0.46, null);
+    }
+
+    /** Distinct low gentle buzz chime for wrong Quiz Master answer. */
+    static void playWrongChime() {
+        playPcmNotes(new double[]{329.6, 0, 246.9}, new int[]{95, 30, 160}, 0.44, null);
+    }
+
+    /** Gentle soft typing/processing tick played subtly while Live Assistant is working. */
+    static void playSoftTypingTick() {
+        playPcmNotes(new double[]{1180.0}, new int[]{18}, 0.10, null);
+    }
+
+    static void beep(final int toneType, final int durationMs, final Runnable after) {
+        new Thread() {
+            public void run() {
+                ToneGenerator tg = null;
+                try {
+                    tg = new ToneGenerator(AudioManager.STREAM_MUSIC, 65);
+                    tg.startTone(toneType, durationMs);
+                    Thread.sleep(durationMs + 25);
+                } catch (Throwable ignored) {
+                } finally {
+                    if (tg != null) {
+                        try { tg.release(); } catch (Throwable ignored) { }
+                    }
+                }
+                if (after != null) MAIN.post(after);
+            }
+        }.start();
+    }
+
+    // =========================================================================
+    // Reusable Voice Selection Dialog (Gemini voices + Device TTS)
+    // =========================================================================
+
+    static void pickVoiceDialog(final Context c, final Runnable onPicked) {
+        final String[] current = {selectedVoice(c)};
+        final java.util.List<RadioButton> radios = new java.util.ArrayList<RadioButton>();
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(c, 10), dp(c, 8), dp(c, 10), dp(c, 8));
+
+        final Runnable refresh = new Runnable() {
+            public void run() {
+                for (RadioButton rb : radios) {
+                    String name = String.valueOf(rb.getTag());
+                    boolean sel = name.equals(current[0]);
+                    rb.setChecked(sel);
+                    rb.setContentDescription(name + ", " + (sel ? "Checked" : "Not Checked"));
+                }
+            }
+        };
+
+        for (final String v : ALL_VOICES) {
+            LinearLayout row = new LinearLayout(c);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(c, 6), dp(c, 4), dp(c, 6), dp(c, 4));
+
+            final RadioButton rb = new RadioButton(c);
+            rb.setTag(v);
+            rb.setText(v);
+            rb.setTextSize(16);
+            boolean sel = v.equals(current[0]);
+            rb.setChecked(sel);
+            rb.setContentDescription(v + ", " + (sel ? "Checked" : "Not Checked"));
+            rb.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View view) {
+                    current[0] = v;
+                    c.getSharedPreferences("va", Context.MODE_PRIVATE).edit().putString("voice", v).apply();
+                    refresh.run();
+                    shortToast(c, v + " " + t(c, "Checked", "ಆಯ್ಕೆಯಾಗಿದೆ"));
+                    if (onPicked != null) onPicked.run();
+                }
+            });
+            radios.add(rb);
+            row.addView(rb, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            Button listenBtn = styledButton(c, "🔊 " + t(c, "Listen", "ಕೇಳಿಸಿ"), 0xFF0277BD, Color.WHITE, new Runnable() {
+                public void run() {
+                    if ("Device TTS".equals(v)) {
+                        speakAnnouncement(c, t(c, "Hello, I am your guide.", "ನಮಸ್ಕಾರ, ನಾನು ನಿಮ್ಮ ಮಾರ್ಗದರ್ಶಿ."));
+                        return;
+                    }
+                    final String key = c.getSharedPreferences("va", Context.MODE_PRIVATE).getString("key", "").trim();
+                    if (key.length() == 0) {
+                        toast(c, t(c, "Please complete setup in Settings first.", "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ."));
+                        return;
+                    }
+                    shortToast(c, t(c, "Loading sample...", "ಸ್ಯಾಂಪಲ್ ಬರುತ್ತಿದೆ..."));
+                    final String line = t(c, "Hello, I am your guide.", "ನಮಸ್ಕಾರ, ನಾನು ನಿಮ್ಮ ಮಾರ್ಗದರ್ಶಿ.");
+                    new Thread("TV_VoicePreview") {
+                        public void run() {
+                            try {
+                                byte[] pcm = fetchGeminiTtsPcm(key, line, v);
+                                AudioTrack at = makeAudioTrack(24000, AudioFormat.CHANNEL_OUT_MONO, pcm.length, AudioTrack.MODE_STATIC);
+                                at.write(pcm, 0, pcm.length);
+                                at.play();
+                                Thread.sleep(pcm.length / 48 + 300);
+                                at.release();
+                            } catch (final Throwable e) {
+                                new Handler(Looper.getMainLooper()).post(new Runnable() {
+                                    public void run() { toast(c, "Voice sample failed: " + e.getMessage()); }
+                                });
+                            }
+                        }
+                    }.start();
+                }
+            });
+            listenBtn.setContentDescription(t(c, "Listen to ", "ಧ್ವನಿ ಕೇಳಿ ") + v);
+            listenBtn.setTextSize(12);
+            listenBtn.setPadding(dp(c, 10), dp(c, 6), dp(c, 10), dp(c, 6));
+            row.addView(listenBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            box.addView(row);
+        }
+
+        ScrollView sv = new ScrollView(c);
+        sv.addView(box);
+        try {
+            AlertDialog dlg = new AlertDialog.Builder(c)
+                    .setTitle(t(c, "Select Voice", "ಧ್ವನಿ ಆಯ್ಕೆಮಾಡಿ"))
+                    .setView(sv)
+                    .setNegativeButton(t(c, "Close", "ಕ್ಲೋಸ್"), null)
+                    .create();
+            if (!(c instanceof Activity) && dlg.getWindow() != null) {
+                dlg.getWindow().setType(Build.VERSION.SDK_INT >= 26
+                        ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                        : WindowManager.LayoutParams.TYPE_PHONE);
+            }
+            dlg.show();
+        } catch (Throwable e) {
+            toast(c, t(c, "Open Voice Settings in app to change voice", "ಧ್ವನಿ ಬದಲಿಸಲು ಆ್ಯಪ್ ಸೆಟ್ಟಿಂಗ್ಸ್ ತೆರೆಯಿರಿ"));
+        }
+    }
+
+    // =========================================================================
+    // Universal Save to TXT (Internal Storage + SAF / MediaStore Downloads)
+    // =========================================================================
+
+    static File saveTxtInternal(Context c, String baseName, String text) {
+        try {
+            File dir = new File(c.getFilesDir(), "saved_txt");
+            if (!dir.exists()) dir.mkdirs();
+            String safe = sanitizeFileName(baseName);
+            if (!safe.toLowerCase().endsWith(".txt")) safe += ".txt";
+            File f = new File(dir, safe);
+            FileOutputStream fos = new FileOutputStream(f);
+            fos.write(text.getBytes("UTF-8"));
+            fos.flush();
+            fos.close();
+            return f;
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    static void saveTxtWithSaf(Activity a, String fileName, String text) {
+        if (text == null || text.trim().length() == 0) {
+            toast(a, t(a, "Nothing to save", "ಸೇವ್ ಮಾಡಲು ಟೆಕ್ಸ್ಟ್ ಇಲ್ಲ"));
+            return;
+        }
+        String safeName = sanitizeFileName(fileName);
+        if (!safeName.toLowerCase().endsWith(".txt")) safeName += ".txt";
+        // Always save a copy in internal storage immediately!
+        saveTxtInternal(a, safeName, text);
+        pendingSaveText = text;
+        pendingSaveName = safeName;
+        try {
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("text/plain");
+            intent.putExtra(Intent.EXTRA_TITLE, safeName);
+            a.startActivityForResult(intent, REQ_SAVE_TXT);
+        } catch (Throwable e) {
+            saveTxtToDownloads(a, safeName, text);
+            pendingSaveText = null;
+        }
+    }
+
+    static void onSafResult(Context c, Uri uri) {
+        String text = pendingSaveText;
+        String name = pendingSaveName;
+        pendingSaveText = null;
+        pendingSaveName = null;
+        if (uri == null || text == null) return;
+        try {
+            OutputStream out = c.getContentResolver().openOutputStream(uri);
+            if (out == null) throw new IOException("Cannot open destination");
+            out.write(text.getBytes("UTF-8"));
+            out.flush();
+            out.close();
+            String savedMsg = t(c,
+                    "TXT file downloaded and saved in " + (name == null ? "selected folder" : name),
+                    "TXT ಫೈಲ್ ಡೌನ್‌ಲೋಡ್ ಆಗಿದೆ ಮತ್ತು ಸೇವ್ ಆಗಿದೆ: " + (name == null ? "ಆಯ್ಕೆ ಮಾಡಿದ ಫೋಲ್ಡರ್" : name));
+            toast(c, savedMsg);
+            speakAnnouncement(c, savedMsg);
+        } catch (Throwable e) {
+            if (name != null) saveTxtToDownloads(c, name, text);
+            else toast(c, t(c, "Save failed: ", "ಸೇವ್ ವಿಫಲವಾಗಿದೆ: ") + e.getMessage());
+        }
+    }
+
+    static void saveTxtToDownloads(Context c, String fileName, String text) {
+        if (text == null || text.trim().length() == 0) {
+            toast(c, t(c, "Nothing to save", "ಸೇವ್ ಮಾಡಲು ಟೆಕ್ಸ್ಟ್ ಇಲ್ಲ"));
+            return;
+        }
+        String safe = sanitizeFileName(fileName);
+        if (!safe.toLowerCase().endsWith(".txt")) safe += ".txt";
+        saveTxtInternal(c, safe, text);
+        try {
+            saveBytesToDownloads(c, safe, "text/plain", text.getBytes("UTF-8"));
+            String screenMsg = t(c,
+                    "TXT file downloaded and saved in Downloads/TechVision folder: " + safe,
+                    "TXT ಫೈಲ್ ಡೌನ್‌ಲೋಡ್ ಆಗಿದೆ. ಫೋಲ್ಡರ್: Downloads/TechVision/" + safe);
+            String ttsMsg = t(c,
+                    "TXT file downloaded and saved in Downloads TechVision folder",
+                    "TXT ಫೈಲ್ ಡೌನ್‌ಲೋಡ್ ಆಗಿದೆ ಮತ್ತು Downloads TechVision ಫೋಲ್ಡರ್‌ನಲ್ಲಿ ಸೇವ್ ಆಗಿದೆ");
+            toast(c, screenMsg);
+            speakAnnouncement(c, ttsMsg);
+        } catch (Throwable e) {
+            String msg = t(c,
+                    "TXT file saved in internal storage folder: " + safe,
+                    "TXT ಫೈಲ್ ಇಂಟರ್ನಲ್ ಸ್ಟೋರೇಜ್‌ನಲ್ಲಿ ಸೇವ್ ಆಗಿದೆ: " + safe);
+            toast(c, msg);
+            speakAnnouncement(c, msg);
+        }
+    }
+
+    static Uri saveBytesToDownloads(Context c, String displayName, String mimeType, byte[] data) throws IOException {
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME, displayName);
+            v.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/TechVision");
+            Uri uri = c.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+            if (uri == null) throw new IOException("MediaStore insert returned null");
+            OutputStream out = c.getContentResolver().openOutputStream(uri);
+            if (out == null) throw new IOException("Cannot open MediaStore stream");
+            out.write(data);
+            out.flush();
+            out.close();
+            return uri;
+        } else {
+            File dir = c.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            if (dir == null) dir = c.getFilesDir();
+            File sub = new File(dir, "TechVision");
+            if (!sub.exists()) sub.mkdirs();
+            File f = new File(sub, displayName);
+            FileOutputStream out = new FileOutputStream(f);
+            out.write(data);
+            out.flush();
+            out.close();
+            return Uri.fromFile(f);
+        }
+    }
+
+    static String saveImageToPictures(Context c, String displayName, byte[] jpegData) throws IOException {
+        String safe = sanitizeFileName(displayName);
+        if (!safe.toLowerCase().endsWith(".jpg")) safe += ".jpg";
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME, safe);
+            v.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/TechVision");
+            Uri uri = c.getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+            if (uri == null) throw new IOException("MediaStore image insert returned null");
+            OutputStream out = c.getContentResolver().openOutputStream(uri);
+            if (out == null) throw new IOException("Cannot open image stream");
+            out.write(jpegData);
+            out.flush();
+            out.close();
+            return "Pictures/TechVision/" + safe;
+        } else {
+            File dir = c.getExternalFilesDir(Environment.DIRECTORY_PICTURES);
+            if (dir == null) dir = c.getFilesDir();
+            File sub = new File(dir, "TechVision");
+            if (!sub.exists()) sub.mkdirs();
+            File f = new File(sub, safe);
+            FileOutputStream out = new FileOutputStream(f);
+            out.write(jpegData);
+            out.flush();
+            out.close();
+            return f.getAbsolutePath();
+        }
+    }
+
+    static void saveFileToDownloads(Context c, File src, String displayName, String mimeType) throws IOException {
+        FileInputStream in = new FileInputStream(src);
+        byte[] data = Tools.bytes(in);
+        saveBytesToDownloads(c, displayName, mimeType, data);
+    }
+
+    static String sanitizeFileName(String raw) {
+        if (raw == null || raw.trim().length() == 0) return "TechVision_" + System.currentTimeMillis();
+        String s = raw.trim().replaceAll("[\\\\/:*?\"<>|\\r\\n]+", "_");
+        if (s.length() > 72) s = s.substring(0, 72);
+        return s.length() == 0 ? "TechVision_" + System.currentTimeMillis() : s;
+    }
+
+    // =========================================================================
+    // Universal Save to Audio (selected Gemini Voice first, TTS fallback)
+    // =========================================================================
+
+    interface AudioSaveCallback {
+        void onSaved(String fileName);
+        void onError(String message);
+    }
+
+    static byte[] fetchGeminiTtsPcm(String apiKey, String text, String voiceName) throws Exception {
+        String v = (voiceName == null || voiceName.length() == 0 || "Device TTS".equals(voiceName)) ? "Aoede" : voiceName;
+        JSONObject body = new JSONObject()
+                .put("contents", new JSONArray().put(new JSONObject().put("parts",
+                        new JSONArray().put(new JSONObject().put("text", text)))))
+                .put("generationConfig", new JSONObject()
+                        .put("responseModalities", new JSONArray().put("AUDIO"))
+                        .put("speechConfig", new JSONObject()
+                                .put("voiceConfig", new JSONObject()
+                                        .put("prebuiltVoiceConfig", new JSONObject().put("voiceName", v)))));
+        HttpURLConnection c = (HttpURLConnection) new URL(
+                "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent").openConnection();
+        c.setConnectTimeout(18000);
+        c.setReadTimeout(90000);
+        c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", "application/json");
+        c.setRequestProperty("x-goog-api-key", apiKey);
+        OutputStream o = c.getOutputStream();
+        o.write(body.toString().getBytes("UTF-8"));
+        o.close();
+        if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
+        String resp = new String(Tools.bytes(c.getInputStream()), "UTF-8");
+        String b64 = new JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
+                .getJSONObject("content").getJSONArray("parts").getJSONObject(0)
+                .getJSONObject("inlineData").getString("data");
+        return Base64.decode(b64, Base64.DEFAULT);
+    }
+
+    static void writeWavFile(File f, byte[] pcm24kMono16) throws IOException {
+        OutputStream w = new BufferedOutputStream(new FileOutputStream(f));
+        w.write("RIFF".getBytes());
+        writeLe32Stream(w, 36 + pcm24kMono16.length);
+        w.write("WAVEfmt ".getBytes());
+        writeLe32Stream(w, 16);
+        writeLe16Stream(w, 1);
+        writeLe16Stream(w, 1);
+        writeLe32Stream(w, 24000);
+        writeLe32Stream(w, 48000);
+        writeLe16Stream(w, 2);
+        writeLe16Stream(w, 16);
+        w.write("data".getBytes());
+        writeLe32Stream(w, pcm24kMono16.length);
+        w.write(pcm24kMono16);
+        w.flush();
+        w.close();
+    }
+
+    private static void writeLe32Stream(OutputStream o, int v) throws IOException {
+        o.write(v & 0xFF); o.write((v >> 8) & 0xFF); o.write((v >> 16) & 0xFF); o.write((v >> 24) & 0xFF);
+    }
+
+    private static void writeLe16Stream(OutputStream o, int v) throws IOException {
+        o.write(v & 0xFF); o.write((v >> 8) & 0xFF);
+    }
+
+    /**
+     * Saves audio in the user's selected voice (Gemini Voice WAV saved to internal storage + Downloads).
+     * Automatically falls back to Android TextToSpeech.synthesizeToFile() if Device TTS is selected or Gemini fails.
+     */
+    static void synthesizeAndSaveAudio(final Context c, final String text, final String baseName, final AudioSaveCallback cb) {
+        if (text == null || text.trim().length() == 0) {
+            if (cb != null) cb.onError(t(c, "No text to save", "ಸೇವ್ ಮಾಡಲು ಟೆಕ್ಸ್ಟ್ ಇಲ್ಲ"));
+            return;
+        }
+        final Context appCtx = c.getApplicationContext();
+        final String voice = selectedVoice(appCtx);
+        final String key = appCtx.getSharedPreferences("va", Context.MODE_PRIVATE).getString("key", "");
+        final String safeName = sanitizeFileName(baseName) + ".wav";
+
+        toast(appCtx, t(appCtx, "Saving audio (" + voice + ")...", "ಆಡಿಯೋ ಸೇವ್ ಆಗುತ್ತಿದೆ (" + voice + ")..."));
+
+        if (key.length() > 0 && !"Device TTS".equals(voice)) {
+            new Thread("TV_AudioExport") {
+                public void run() {
+                    try {
+                        List<String> parts = splitForTts(text, 1600);
+                        ByteArrayOutputStream all = new ByteArrayOutputStream();
+                        for (String p : parts) {
+                            byte[] pcm = null;
+                            Throwable last = null;
+                            for (int attempt = 0; attempt < 2 && pcm == null; attempt++) {
+                                try {
+                                    pcm = fetchGeminiTtsPcm(key, p, voice);
+                                } catch (Throwable e) {
+                                    last = e;
+                                    try { Thread.sleep(350); } catch (InterruptedException ignored) { }
+                                }
+                            }
+                            if (pcm == null) throw (last != null ? last : new IOException("Voice export failed"));
+                            all.write(pcm);
+                        }
+                        File dir = new File(appCtx.getFilesDir(), "saved_audio");
+                        if (!dir.exists()) dir.mkdirs();
+                        File internal = new File(dir, safeName);
+                        writeWavFile(internal, all.toByteArray());
+                        try { saveFileToDownloads(appCtx, internal, safeName, "audio/wav"); } catch (Throwable ignored) { }
+                        MAIN.post(new Runnable() {
+                            public void run() {
+                                String msg = t(appCtx,
+                                        "Audio saved in Downloads/TechVision: " + safeName,
+                                        "ಆಡಿಯೋ Downloads/TechVision ಫೋಲ್ಡರ್‌ನಲ್ಲಿ ಸೇವ್ ಆಗಿದೆ: " + safeName);
+                                toast(appCtx, msg);
+                                if (cb != null) cb.onSaved(safeName);
+                            }
+                        });
+                    } catch (final Throwable e) {
+                        MAIN.post(new Runnable() {
+                            public void run() {
+                                String err = t(appCtx,
+                                        "Audio download failed. Please check internet connection.",
+                                        "ಆಡಿಯೋ ಡೌನ್‌ಲೋಡ್ ವಿಫಲವಾಗಿದೆ. ಇಂಟರ್ನೆಟ್ ಪರಿಶೀಲಿಸಿ.");
+                                toast(appCtx, err);
+                                if (cb != null) cb.onError(err);
+                            }
+                        });
+                    }
+                }
+            }.start();
+        } else {
+            synthesizeWithDeviceTts(appCtx, text, safeName, cb);
+        }
+    }
+
+    private static void synthesizeWithDeviceTts(final Context appCtx, final String text, final String safeName, final AudioSaveCallback cb) {
+        final List<String> parts = splitForTts(text, 3500);
+        final TextToSpeech[] holder = new TextToSpeech[1];
+        holder[0] = new TextToSpeech(appCtx, new TextToSpeech.OnInitListener() {
+            public void onInit(int status) {
+                final TextToSpeech tts = holder[0];
+                if (status != TextToSpeech.SUCCESS) {
+                    MAIN.post(new Runnable() {
+                        public void run() { if (cb != null) cb.onError(t(appCtx, "TTS unavailable", "TTS ಲಭ್ಯವಿಲ್ಲ")); }
+                    });
+                    return;
+                }
+                try {
+                    tts.setLanguage(locale(appCtx));
+                    final File outDir = new File(appCtx.getCacheDir(), "tts_export_" + System.currentTimeMillis());
+                    outDir.mkdirs();
+                    final List<File> wavParts = new ArrayList<File>();
+                    final int[] nextIdx = {0};
+                    tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                        public void onStart(String id) { }
+                        public void onError(String id) {
+                            cleanup(outDir);
+                            try { tts.shutdown(); } catch (Throwable ignored) { }
+                            MAIN.post(new Runnable() {
+                                public void run() { if (cb != null) cb.onError(t(appCtx, "Audio synthesis failed", "ಆಡಿಯೋ ರಚನೆ ವಿಫಲವಾಗಿದೆ")); }
+                            });
+                        }
+                        public void onDone(String id) {
+                            if (nextIdx[0] < parts.size()) {
+                                int idx = nextIdx[0]++;
+                                File f = new File(outDir, "p_" + idx + ".wav");
+                                wavParts.add(f);
+                                int res = tts.synthesizeToFile(parts.get(idx), new Bundle(), f, "syn_" + idx);
+                                if (res != TextToSpeech.SUCCESS) onError("syn_" + idx);
+                                return;
+                            }
+                            try {
+                                File internalDir = new File(appCtx.getFilesDir(), "saved_audio");
+                                if (!internalDir.exists()) internalDir.mkdirs();
+                                File dest = new File(internalDir, safeName);
+                                if (wavParts.size() == 1) {
+                                    FileInputStream in = new FileInputStream(wavParts.get(0));
+                                    FileOutputStream fos = new FileOutputStream(dest);
+                                    fos.write(Tools.bytes(in));
+                                    fos.close();
+                                } else {
+                                    mergeWavFiles(wavParts, dest);
+                                }
+                                try { saveFileToDownloads(appCtx, dest, safeName, "audio/wav"); } catch (Throwable ignored) { }
+                                cleanup(outDir);
+                                tts.shutdown();
+                                MAIN.post(new Runnable() {
+                                    public void run() {
+                                        toast(appCtx, t(appCtx, "Audio saved: ", "ಆಡಿಯೋ ಸೇವ್ ಆಗಿದೆ: ") + safeName);
+                                        if (cb != null) cb.onSaved(safeName);
+                                    }
+                                });
+                            } catch (final Throwable e) {
+                                cleanup(outDir);
+                                try { tts.shutdown(); } catch (Throwable ignored) { }
+                                MAIN.post(new Runnable() {
+                                    public void run() { if (cb != null) cb.onError(String.valueOf(e.getMessage())); }
+                                });
+                            }
+                        }
+                    });
+                    int idx = nextIdx[0]++;
+                    File f0 = new File(outDir, "p_" + idx + ".wav");
+                    wavParts.add(f0);
+                    int r = tts.synthesizeToFile(parts.get(idx), new Bundle(), f0, "syn_" + idx);
+                    if (r != TextToSpeech.SUCCESS) {
+                        cleanup(outDir);
+                        tts.shutdown();
+                        if (cb != null) cb.onError(t(appCtx, "synthesizeToFile failed", "ಆಡಿಯೋ ರಚನೆ ವಿಫಲವಾಗಿದೆ"));
+                    }
+                } catch (final Throwable e) {
+                    try { tts.shutdown(); } catch (Throwable ignored) { }
+                    MAIN.post(new Runnable() {
+                        public void run() { if (cb != null) cb.onError(String.valueOf(e.getMessage())); }
+                    });
+                }
+            }
+        });
+    }
+
+    static List<String> splitForTts(String text, int maxLen) {
+        List<String> out = new ArrayList<String>();
+        String t = text.trim();
+        for (int at = 0; at < t.length(); ) {
+            int end = Math.min(t.length(), at + maxLen);
+            if (end < t.length()) {
+                int cut = Math.max(t.lastIndexOf('\n', end), Math.max(t.lastIndexOf(". ", end), t.lastIndexOf("। ", end)));
+                if (cut <= at) cut = t.lastIndexOf(' ', end);
+                if (cut > at) end = cut + 1;
+            }
+            String s = t.substring(at, end).trim();
+            if (s.length() > 0) out.add(s);
+            at = end;
+        }
+        if (out.isEmpty()) out.add(t);
+        return out;
+    }
+
+    private static void mergeWavFiles(List<File> files, File out) throws IOException {
+        if (files.isEmpty()) return;
+        byte[] header = new byte[44];
+        ByteArrayOutputStream pcm = new ByteArrayOutputStream();
+        boolean gotHeader = false;
+        for (File f : files) {
+            if (!f.exists() || f.length() <= 44) continue;
+            FileInputStream in = new FileInputStream(f);
+            byte[] h = new byte[44];
+            if (in.read(h) == 44) {
+                if (!gotHeader) { System.arraycopy(h, 0, header, 0, 44); gotHeader = true; }
+                byte[] buf = new byte[8192];
+                for (int r; (r = in.read(buf)) > 0; ) pcm.write(buf, 0, r);
+            }
+            in.close();
+        }
+        byte[] data = pcm.toByteArray();
+        if (!gotHeader) throw new IOException("No valid WAV audio generated");
+        writeLe32(header, 4, data.length + 36);
+        writeLe32(header, 40, data.length);
+        FileOutputStream fos = new FileOutputStream(out);
+        fos.write(header);
+        fos.write(data);
+        fos.flush();
+        fos.close();
+    }
+
+    private static void writeLe32(byte[] buf, int off, int val) {
+        buf[off] = (byte) (val & 0xFF);
+        buf[off + 1] = (byte) ((val >> 8) & 0xFF);
+        buf[off + 2] = (byte) ((val >> 16) & 0xFF);
+        buf[off + 3] = (byte) ((val >> 24) & 0xFF);
+    }
+
+    private static void cleanup(File dir) {
+        if (dir == null || !dir.exists()) return;
+        File[] children = dir.listFiles();
+        if (children != null) for (File c : children) c.delete();
+        dir.delete();
+    }
+
+    static String dualColumnVisionPrompt(String language, String taskPrefix) {
+        return taskPrefix + " Carefully inspect the visual layout FIRST. "
+                + "If this image or page has TWO or more columns, split panels, side-by-side boxes, newspaper layout, tables, or distinct left/right sections: "
+                + "DO NOT mix lines horizontally across columns! "
+                + "Divide and separate each section cleanly with clear headings in " + language + " "
+                + "(for example: \"--- Section 1 (Left Column) ---\" then read ALL of Section 1 completely from top to bottom, "
+                + "followed by \"--- Section 2 (Right Column) ---\" and read ALL of Section 2 completely from top to bottom; in Kannada use \"--- ವಿಭಾಗ 1 (ಎಡ ಭಾಗ) ---\" and \"--- ವಿಭಾಗ 2 (ಬಲ ಭಾಗ) ---\"). "
+                + "If it is a single column, extract cleanly in natural reading order. Start directly with the content — do not add introductory sentences or markdown code block fences. Reply in " + language + ". Do not skip content.";
+    }
+}

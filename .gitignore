@@ -1,0 +1,18 @@
+# NEVER commit signing keys or passwords!
+sudeep.keystore
+keystore-password.txt
+*.b64.txt
+*.jks
+*.keystore
+
+# Build outputs
+obj/
+dex/
+gen/
+app/build/
+build/
+.gradle/
+*.apk
+*.idsig
+unsigned.apk
+aligned.apk

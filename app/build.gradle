@@ -1,0 +1,118 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Generate an AGP-8 compatible copy of ../AndroidManifest.xml without touching
+// the original file used by build.sh (removes package="..." and <uses-sdk .../>).
+def generatedManifestDir = layout.buildDirectory.dir("generated/gradle_manifest")
+def generatedManifestFile = generatedManifestDir.map { it.file("AndroidManifest.xml") }
+
+tasks.register("prepareGradleManifest") {
+    def srcManifest = file("../AndroidManifest.xml")
+    inputs.file(srcManifest)
+    outputs.file(generatedManifestFile)
+    doLast {
+        def outDir = generatedManifestDir.get().asFile
+        outDir.mkdirs()
+        String xml = srcManifest.getText("UTF-8")
+        xml = xml.replaceAll(/\s+package="[^"]*"/, "")
+        xml = xml.replaceAll(/\s+android:versionCode="[^"]*"/, "")
+        xml = xml.replaceAll(/\s+android:versionName="[^"]*"/, "")
+        xml = xml.replaceAll(/<uses-sdk[^>]*\/>/, "")
+        generatedManifestFile.get().asFile.setText(xml, "UTF-8")
+    }
+}
+
+android {
+    namespace 'com.sudeep.va'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.sudeep.va"
+        minSdk 24
+        targetSdk 34
+        versionCode 26
+        versionName "26.0"
+
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+    }
+
+    buildFeatures {
+        buildConfig false
+    }
+
+    androidResources {
+        noCompress 'traineddata'
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile generatedManifestFile.get().asFile
+            java.srcDirs = ['../src']
+            res.srcDirs = ['../res']
+            assets.srcDirs = ['../assets']
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    signingConfigs {
+        release {
+            def ksFile = file("../sudeep.keystore")
+            def ksPass = System.getenv("KSPASS") ?: System.getenv("KEYSTORE_PASSWORD") ?: ""
+            def keyAliasEnv = System.getenv("KEY_ALIAS") ?: "va"
+            if (ksFile.exists() && ksPass.length() > 0) {
+                storeFile ksFile
+                storePassword ksPass
+                keyAlias keyAliasEnv
+                keyPassword ksPass
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), '../proguard-rules.pro'
+            if (signingConfigs.release.storeFile != null && signingConfigs.release.storeFile.exists()) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    packaging {
+        resources {
+            excludes += [
+                'META-INF/DEPENDENCIES',
+                'META-INF/LICENSE',
+                'META-INF/LICENSE.txt',
+                'META-INF/NOTICE',
+                'META-INF/NOTICE.txt'
+            ]
+        }
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn("prepareGradleManifest")
+}
+
+dependencies {
+    // Full On-Device Offline OCR (Kannada + English via bundled assets/tessdata/*.traineddata)
+    implementation 'cz.adaptech.tesseract4android:tesseract4android:4.9.0'
+
+    // Fast On-Device Google ML Kit Text Recognition backup (Latin + Devanagari)
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
+    implementation 'com.google.mlkit:text-recognition-devanagari:16.0.1'
+}
