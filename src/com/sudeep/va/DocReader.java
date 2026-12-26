@@ -15,13 +15,20 @@ import java.util.*;
 import org.json.*;
 
 /**
- * Unified Gemini Live Document Reader & Media Reader (Tech Vision v22.0):
- * - STRICTLY uses Gemini Voice / Gemini Live audio stream — NO Android system TextToSpeech!
- * - NO Offline OCR — uses Gemini API Key directly (PDF pages OCR'd via Gemini Vision).
- * - Live Voice Q&A MID-READING: opens Gemini Live with microphone enabled (when permitted)
- *   so the user can ask spoken questions anytime while reading PDF/documents, and receive
- *   accurate spoken answers grounded in the document in the selected Gemini Voice!
- * - Exact control order: Next → Pause → Play → Fast-Forward → Rewind → Previous.
+ * Direct Live Document & Media Reader (Tech Vision v27.0):
+ * - Opens PDF pages directly as visual frames into the Live WebSocket session (like direct
+ *   screen-sharing of the document itself — ZERO Android MediaProjection popup and ZERO
+ *   wait for REST OCR before reading starts!).
+ * - All playback controls execute directly inside the Live audio stream:
+ *     * Pause / Play: instant AudioTrack pause & resume right on the millisecond!
+ *     * Rewind (-10s): instant replay from the live rolling PCM buffer!
+ *     * Fast-Forward (+10s): skips ahead inside buffer or sends [FAST FORWARD] live!
+ *     * Next Page / Previous Page: flushes old audio immediately (zero double reading)
+ *       and streams the new PDF page directly to Live!
+ *     * Voice Selection: switches voice live and re-streams current page immediately!
+ *     * Live Mic toggle: speak questions anytime directly into the live session!
+ *     * Save to TXT: saves live transcript / document text to Downloads/TechVision/!
+ * - Zero user-facing "Gemini" / "API Key" strings outside Main Settings.
  * - Close button strictly at Bottom Right (Gravity.BOTTOM | Gravity.END).
  */
 class DocReader {
@@ -45,25 +52,28 @@ class DocReader {
     private ParcelFileDescriptor pfd;
     private PdfRenderer pdf;
     private int pageCount;
+    private Bitmap currentPdfBmp;
+    private byte[] currentPdfJpeg;
     private final Map<Integer, String> pageTextCache = new HashMap<Integer, String>();
-    private final Set<Integer> pageLoading = new HashSet<Integer>();
+    private final StringBuilder liveTranscript = new StringBuilder();
 
-    // Text/News pages mode
+    // Text/Media pages mode
     private List<PageItem> pages;
+    private byte[] directMediaData;
+    private String directMediaMime;
 
-    private int pageIndex, chunkIndex, speedIdx, generation, playToken, activeLiveToken;
-    private final List<String> chunks = new ArrayList<String>();
+    private int pageIndex, speedIdx, activeToken;
     private Live liveReader;
-    private boolean liveReady, livePendingTurn, playing, closed;
+    private boolean liveReady, liveMicOn, playing, closed, fallbackMode;
     private VoiceTranscriber transcriber;
-    private MediaPlayer qaPlayer, chunkPlayer;
-    private final Map<String, File> chunkWavCache = new HashMap<String, File>();
+    private MediaPlayer qaPlayer, fallbackPlayer;
+    private List<String> fallbackChunks = new ArrayList<String>();
+    private int fallbackChunkIdx;
 
     private TextView headerView, statusView, bodyView;
     private ImageView previewImg;
-    private Button speedBtn, voiceBtn;
+    private Button speedBtn, voiceBtn, micBtn;
 
-    /** Opens a PDF URI using PdfRenderer page-by-page with Live Reader + Live Voice Q&A. */
     static void openPdf(Main a, Tools tools, Uri uri, String title) {
         if (a.prefs.getString("key", "").trim().length() == 0) {
             Ui.toast(a, Ui.t(a,
@@ -78,11 +88,10 @@ class DocReader {
             return;
         }
         r.buildUi(true);
-        r.initGeminiLiveReader();
-        r.goToPage(0, true);
+        r.prepareCurrentPageVisual(0);
+        r.initLiveReader();
     }
 
-    /** Opens paginated text content (TXT, XLSX, or Knowledge Hub Top News) with Live Reader voice. */
     static void openPages(Main a, Tools tools, String title, List<PageItem> items) {
         if (items == null || items.isEmpty()) {
             Ui.toast(a, Ui.t(a, "Nothing to read", "ಓದಲು ಮಾಹಿತಿ ಇಲ್ಲ"));
@@ -98,26 +107,38 @@ class DocReader {
         r.pages = items;
         r.pageCount = items.size();
         r.buildUi(false);
-        r.initGeminiLiveReader();
-        r.goToPage(0, true);
+        r.showTextPage(0);
+        r.initLiveReader();
     }
 
-    /** Opens ANY media file (image/audio/video) directly in Live reading/explanation mode. */
     static void openMediaLive(final Main a, final Tools tools, final String title, final String mime, final byte[] data) {
         final String key = a.prefs.getString("key", "").trim();
         if (key.length() == 0) {
             Ui.toast(a, Ui.t(a, "Please complete setup in Settings first.", "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ."));
             return;
         }
+        if (mime != null && mime.startsWith("image/")) {
+            // Stream image directly into Live Reader without waiting for slow REST OCR!
+            DocReader r = new DocReader(a, tools, title);
+            r.directMediaData = data;
+            r.directMediaMime = mime;
+            r.pageCount = 1;
+            r.buildUi(true);
+            try {
+                Bitmap b = BitmapFactory.decodeByteArray(data, 0, data.length);
+                if (b != null && r.previewImg != null) r.previewImg.setImageBitmap(b);
+            } catch (Throwable ignored) { }
+            r.initLiveReader();
+            return;
+        }
+        // Audio / Video -> prepare transcript then open live reader
         UploadMusic.show(a, Ui.t(a, "Uploading, please wait...", "ಅಪ್‌ಲೋಡ್ ಆಗುತ್ತಿದೆ, ದಯವಿಟ್ಟು ವೇಟ್ ಮಾಡಿ..."));
         new Thread("TV_LiveMediaPrep") {
             public void run() {
                 String extracted = null;
                 String err = null;
                 try {
-                    String prompt = mime.startsWith("image/")
-                            ? Ui.dualColumnVisionPrompt(Ui.lang(a), "Read ALL visible text and describe this image thoroughly for a blind listener.")
-                            : mime.startsWith("audio/")
+                    String prompt = mime != null && mime.startsWith("audio/")
                             ? "Transcribe and explain this audio clearly in " + Ui.lang(a) + "."
                             : "Describe this video in time order along with all spoken words in " + Ui.lang(a) + ".";
                     JSONArray parts = new JSONArray()
@@ -215,7 +236,7 @@ class DocReader {
         }
     }
 
-    private void buildUi(boolean isPdf) {
+    private void buildUi(boolean showVisual) {
         LinearLayout content = new LinearLayout(a);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(Ui.dp(a, 10), Ui.dp(a, 10), Ui.dp(a, 10), Ui.dp(a, 4));
@@ -224,27 +245,28 @@ class DocReader {
         headerView = new TextView(a);
         headerView.setText(docTitle + " (1 / " + pageCount + ")");
         headerView.setTextColor(0xFF4FC3F7);
-        headerView.setTextSize(18);
+        headerView.setTextSize(17);
         headerView.setTypeface(null, Typeface.BOLD);
         content.addView(headerView);
 
         statusView = new TextView(a);
+        statusView.setText(Ui.t(a, "Connecting live reader...", "ಲೈವ್ ರೀಡರ್ ಕನೆಕ್ಟ್ ಆಗುತ್ತಿದೆ..."));
         statusView.setTextColor(0xFFB0BEC5);
         statusView.setTextSize(12);
         statusView.setPadding(0, Ui.dp(a, 2), 0, Ui.dp(a, 6));
         content.addView(statusView);
 
-        // Scrollable body (+ PDF page preview) FIRST — bottom controls never block the PDF!
+        // Scrollable PDF page preview + live transcript text ABOVE bottom controls
         ScrollView sv = new ScrollView(a);
         sv.setBackground(Ui.roundStroke(0xFF1A222B, 0x33FFFFFF, 1, 10, a));
         LinearLayout inner = new LinearLayout(a);
         inner.setOrientation(LinearLayout.VERTICAL);
         inner.setPadding(Ui.dp(a, 10), Ui.dp(a, 10), Ui.dp(a, 10), Ui.dp(a, 10));
 
-        if (isPdf) {
+        if (showVisual) {
             previewImg = new ImageView(a);
             previewImg.setAdjustViewBounds(true);
-            previewImg.setMaxHeight(Ui.dp(a, 260));
+            previewImg.setMaxHeight(Ui.dp(a, 300));
             previewImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
             previewImg.setPadding(0, 0, 0, Ui.dp(a, 8));
             inner.addView(previewImg);
@@ -252,7 +274,7 @@ class DocReader {
 
         bodyView = new TextView(a);
         bodyView.setTextColor(Color.WHITE);
-        bodyView.setTextSize(17);
+        bodyView.setTextSize(16);
         bodyView.setTextIsSelectable(true);
         bodyView.setLineSpacing(Ui.dp(a, 4), 1.0f);
         inner.addView(bodyView);
@@ -265,7 +287,7 @@ class DocReader {
         LinearLayout row1 = new LinearLayout(a);
         row1.setOrientation(LinearLayout.HORIZONTAL);
         row1.setPadding(0, Ui.dp(a, 6), 0, 0);
-        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, Ui.dp(a, 46), 1f);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, Ui.dp(a, 48), 1f);
         cp.setMargins(Ui.dp(a, 1), 0, Ui.dp(a, 1), 0);
 
         Button nextBtn = Ui.styledButton(a, "⏭\n" + Ui.t(a, "Next", "ಮುಂದೆ"), 0xFF2E7D32, Color.WHITE, new Runnable() {
@@ -296,14 +318,14 @@ class DocReader {
             public void run() { forward(); }
         });
         fwdBtn.setTextSize(10); fwdBtn.setPadding(2, 2, 2, 2);
-        fwdBtn.setContentDescription(Ui.t(a, "Fast-Forward 10 seconds or next paragraph", "10 ಸೆಕೆಂಡ್ ಮುಂದೆ"));
+        fwdBtn.setContentDescription(Ui.t(a, "Fast-Forward 10 seconds", "10 ಸೆಕೆಂಡ್ ಮುಂದೆ"));
         row1.addView(fwdBtn, cp);
 
         Button rewBtn = Ui.styledButton(a, "⏪\n-10s", 0xFF263238, Color.WHITE, new Runnable() {
             public void run() { rewind(); }
         });
         rewBtn.setTextSize(10); rewBtn.setPadding(2, 2, 2, 2);
-        rewBtn.setContentDescription(Ui.t(a, "Rewind 10 seconds or previous paragraph", "10 ಸೆಕೆಂಡ್ ಹಿಂದೆ"));
+        rewBtn.setContentDescription(Ui.t(a, "Rewind 10 seconds", "10 ಸೆಕೆಂಡ್ ಹಿಂದೆ"));
         row1.addView(rewBtn, cp);
 
         Button prevBtn = Ui.styledButton(a, "⏮\n" + Ui.t(a, "Prev", "ಹಿಂದೆ"), 0xFF37474F, Color.WHITE, new Runnable() {
@@ -317,18 +339,25 @@ class DocReader {
         row1.addView(prevBtn, cp);
         content.addView(row1);
 
-        // Bottom Controls Row 2: Live Q&A, Voice, Speed, Voice Download (with Music!), Save TXT (with Music!)
+        // Bottom Controls Row 2: Live Mic, Q&A, Voice Selection, Speed, Save TXT
         LinearLayout row2 = new LinearLayout(a);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         row2.setPadding(0, Ui.dp(a, 5), 0, 6);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lp.setMargins(Ui.dp(a, 2), 0, Ui.dp(a, 2), 0);
 
-        Button qaBtn = Ui.styledButton(a, "🎤 Q&A", 0xFFE65100, Color.WHITE, new Runnable() {
+        micBtn = Ui.styledButton(a, "🎤 " + Ui.t(a, "Mic Off", "ಮೈಕ್"), 0xFF455A64, Color.WHITE, new Runnable() {
+            public void run() { toggleLiveMic(); }
+        });
+        micBtn.setTextSize(10);
+        micBtn.setContentDescription(Ui.t(a, "Toggle live microphone for questions", "ಲೈವ್ ಪ್ರಶ್ನೆಗೆ ಮೈಕ್ ಆನ್ ಅಥವಾ ಆಫ್ ಮಾಡಿ"));
+        row2.addView(micBtn, lp);
+
+        Button qaBtn = Ui.styledButton(a, "❓ Q&A", 0xFFE65100, Color.WHITE, new Runnable() {
             public void run() { openQaDialog(); }
         });
-        qaBtn.setTextSize(11);
-        qaBtn.setContentDescription(Ui.t(a, "Ask live question about this document", "ಈ ಡಾಕ್ಯುಮೆಂಟ್ ಬಗ್ಗೆ ಲೈವ್ ಪ್ರಶ್ನೆ ಕೇಳಿ"));
+        qaBtn.setTextSize(10);
+        qaBtn.setContentDescription(Ui.t(a, "Ask question about document", "ಡಾಕ್ಯುಮೆಂಟ್ ಬಗ್ಗೆ ಪ್ರಶ್ನೆ ಕೇಳಿ"));
         row2.addView(qaBtn, lp);
 
         voiceBtn = Ui.styledButton(a, "🗣 " + activeVoice(), 0xFF4A148C, Color.WHITE, new Runnable() {
@@ -336,23 +365,24 @@ class DocReader {
                 Ui.pickVoiceDialog(a, new Runnable() {
                     public void run() {
                         voiceBtn.setText("🗣 " + activeVoice());
-                        chunkWavCache.clear();
                         closeLiveReader();
-                        initGeminiLiveReader();
+                        fallbackMode = false;
+                        initLiveReader();
                     }
                 });
             }
         });
         voiceBtn.setTextSize(10);
+        voiceBtn.setContentDescription(Ui.t(a, "Voice Selection", "ಧ್ವನಿ ಆಯ್ಕೆ"));
         row2.addView(voiceBtn, lp);
 
-        speedBtn = Ui.styledButton(a, "1.0x", 0xFF455A64, Color.WHITE, new Runnable() {
+        speedBtn = Ui.styledButton(a, "1.0x", 0xFF37474F, Color.WHITE, new Runnable() {
             public void run() { cycleSpeed(); }
         });
-        speedBtn.setTextSize(11);
+        speedBtn.setTextSize(9); speedBtn.setPadding(2, 2, 2, 2);
         row2.addView(speedBtn, lp);
 
-        Button saveAudBtn = Ui.styledButton(a, "🔊 " + Ui.t(a, "Audio", "ಆಡಿಯೋ"), 0xFF00695C, Color.WHITE, new Runnable() {
+        Button saveAudBtn = Ui.styledButton(a, "🔊 " + Ui.t(a, "Aud", "ಆಡಿಯೋ"), 0xFF00695C, Color.WHITE, new Runnable() {
             public void run() {
                 final String exportTxt = getLoadedTextAll();
                 if (exportTxt.trim().length() == 0) {
@@ -366,13 +396,14 @@ class DocReader {
                 });
             }
         });
-        saveAudBtn.setTextSize(11);
+        saveAudBtn.setTextSize(9); saveAudBtn.setPadding(2, 2, 2, 2);
+        saveAudBtn.setContentDescription(Ui.t(a, "Download Audio", "ಆಡಿಯೋ ಡೌನ್‌ಲೋಡ್"));
         row2.addView(saveAudBtn, lp);
 
         Button saveTxtBtn = Ui.styledButton(a, "💾 TXT", 0xFF6A1B9A, Color.WHITE, new Runnable() {
             public void run() { saveDocumentTxtWithMusic(); }
         });
-        saveTxtBtn.setTextSize(11);
+        saveTxtBtn.setTextSize(9); saveTxtBtn.setPadding(2, 2, 2, 2);
         saveTxtBtn.setContentDescription(Ui.t(a, "Save to TXT File", "TXT ಫೈಲ್ ಸೇವ್ ಮಾಡಿ"));
         row2.addView(saveTxtBtn, lp);
         content.addView(row2);
@@ -387,10 +418,403 @@ class DocReader {
         a.setContentView(root);
     }
 
+    private void toggleLiveMic() {
+        liveMicOn = !liveMicOn;
+        if (liveReader != null) liveReader.setMicEnabled(liveMicOn);
+        if (micBtn != null) {
+            micBtn.setBackground(Ui.round(liveMicOn ? 0xFFC62828 : 0xFF455A64, 10, a));
+            micBtn.setText(liveMicOn ? "🔴 " + Ui.t(a, "Mic ON", "ಮೈಕ್ ಆನ್") : "🎤 " + Ui.t(a, "Mic Off", "ಮೈಕ್"));
+        }
+        Ui.shortToast(a, liveMicOn
+                ? Ui.t(a, "Live mic ON — ask any question now", "ಲೈವ್ ಮೈಕ್ ಆನ್ — ಈಗ ಪ್ರಶ್ನೆ ಕೇಳಿ")
+                : Ui.t(a, "Live mic muted for clear reading", "ಸ್ಪಷ್ಟ ಓದಿಗೆ ಮೈಕ್ ಮ್ಯೂಟ್ ಮಾಡಲಾಗಿದೆ"));
+    }
+
+    private void initLiveReader() {
+        String key = a.prefs.getString("key", "").trim();
+        if (key.length() == 0) {
+            liveReady = false;
+            return;
+        }
+        String voice = activeVoice();
+        String rules = "You are Tech Vision Live Document Reader for a blind listener. Speak in " + Ui.lang(a) + ". "
+                + "STRICT RULE: Read and explain ONLY the document page image or text sent to you. "
+                + "NEVER mention phone screens, menus, buttons, notifications, screen sharing, Gemini, API keys, or any other app. "
+                + "When you receive a document page image, read ALL visible text on that page verbatim from top to bottom without skipping headings, numbers, tables, or footnotes. "
+                + "If the page has TWO columns or split boxes, read Column 1 (Left) completely top to bottom first, then Column 2 (Right) completely. "
+                + "When you receive control tags like [FAST FORWARD], skip ahead about one paragraph and keep reading smoothly. "
+                + "When you receive [PAUSE], stop speaking quietly. When you receive [PLAY], continue reading from where you stopped. "
+                + "If the user speaks a question, pause reading immediately and answer clearly based strictly on the document.";
+
+        liveReady = false;
+        playing = true;
+        fallbackMode = false;
+        liveReader = new Live(key, rules, "[]", voice, liveMicOn, new Live.Listener() {
+            public void ready() {
+                if (closed) return;
+                liveReady = true;
+                stopFallbackPlayer();
+                if (liveReader != null) liveReader.setPlaybackSpeed(SPEEDS[speedIdx]);
+                statusView.setText(Ui.t(a,
+                        "Live (" + activeVoice() + ") · Page " + (pageIndex + 1) + "/" + pageCount,
+                        "ಲೈವ್ (" + activeVoice() + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
+                streamCurrentPageToLive();
+            }
+            public void heard() {
+                if (!closed) {
+                    ui.post(new Runnable() {
+                        public void run() {
+                            statusView.setText(Ui.t(a, "Listening to your live question...", "ನಿಮ್ಮ ಲೈವ್ ಪ್ರಶ್ನೆ ಕೇಳುತ್ತಿದೆ..."));
+                        }
+                    });
+                }
+            }
+            public void turnDone() {
+                if (closed || !playing || liveReader == null || liveReader.isPaused()) return;
+                // Commit live transcript into pageTextCache cleanly
+                String tr = liveTranscript.toString().trim();
+                if (tr.length() > 0) pageTextCache.put(pageIndex, tr);
+                statusView.setText(Ui.t(a,
+                        "Page " + (pageIndex + 1) + "/" + pageCount + " finished. Tap Next for next page.",
+                        "ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount + " ಮುಗಿದಿದೆ. ಮುಂದಿನ ಪೇಜ್‌ಗೆ Next ಒತ್ತಿ."));
+            }
+            public void tools(JSONArray calls) { }
+            public void failed(String why) {
+                liveReady = false;
+                liveReader = null;
+                if (!closed && playing) {
+                    fallbackMode = true;
+                    statusView.setText(Ui.t(a, "Switching to backup voice stream...", "ಬ್ಯಾಕಪ್ ಧ್ವನಿ ಸ್ಟ್ರೀಮ್‌ಗೆ ಬದಲಿಸುತ್ತಿದೆ..."));
+                    startFallbackForCurrentPage();
+                }
+            }
+        });
+        liveReader.setTranscriptListener(new Live.TranscriptListener() {
+            public void onOutputTranscript(String text) {
+                if (closed || text == null || text.length() == 0) return;
+                liveTranscript.append(text);
+                String full = liveTranscript.toString();
+                if (bodyView != null) bodyView.setText(full);
+                if (full.trim().length() > 0) pageTextCache.put(pageIndex, full.trim());
+            }
+        });
+    }
+
+    /** Directly shares the rendered PDF page image (or image/text) into the active Live session! */
+    private void streamCurrentPageToLive() {
+        if (closed || !liveReady || liveReader == null || !liveReader.open) return;
+        liveTranscript.setLength(0);
+        liveReader.cut(false);
+        liveReader.resumePlayback();
+        playing = true;
+
+        if (pdf != null) {
+            if (currentPdfJpeg == null) prepareCurrentPageVisual(pageIndex);
+            String prompt = "[PAGE " + (pageIndex + 1) + " OF " + pageCount + "] "
+                    + "Read ALL visible text on this document page verbatim from top to bottom in its original language (or explain naturally in " + Ui.lang(a) + " if non-text). "
+                    + "If there are two columns or separate sections, read left completely then right completely. Do not skip anything.";
+            statusView.setText(Ui.t(a,
+                    "Live reading (" + activeVoice() + ") · Page " + (pageIndex + 1) + "/" + pageCount,
+                    "ಲೈವ್ ಓದುತ್ತಿದೆ (" + activeVoice() + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
+            liveReader.sendImageAndPrompt(currentPdfJpeg, prompt);
+        } else if (directMediaData != null && directMediaMime != null && directMediaMime.startsWith("image/")) {
+            String prompt = Ui.dualColumnVisionPrompt(Ui.lang(a),
+                    "Read ALL visible text clearly and describe this image thoroughly.");
+            statusView.setText(Ui.t(a, "Live reading (" + activeVoice() + ")", "ಲೈವ್ ಓದುತ್ತಿದೆ (" + activeVoice() + ")"));
+            liveReader.sendImageAndPrompt(directMediaData, prompt);
+        } else if (pages != null && pageIndex < pages.size()) {
+            PageItem item = pages.get(pageIndex);
+            String full = item.heading.length() > 0 ? item.heading + "\n\n" + item.text : item.text;
+            pageTextCache.put(pageIndex, full);
+            liveTranscript.append(full);
+            statusView.setText(Ui.t(a,
+                    "Live reading (" + activeVoice() + ") · Page " + (pageIndex + 1) + "/" + pageCount,
+                    "ಲೈವ್ ಓದುತ್ತಿದೆ (" + activeVoice() + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
+            liveReader.sendText("[PAGE " + (pageIndex + 1) + " OF " + pageCount + "] Read this text aloud clearly and verbatim:\n\n" + full);
+        }
+    }
+
+    private void prepareCurrentPageVisual(int idx) {
+        if (pdf == null || idx < 0 || idx >= pageCount) return;
+        if (currentPdfBmp != null) {
+            try { currentPdfBmp.recycle(); } catch (Throwable ignored) { }
+            currentPdfBmp = null;
+        }
+        Bitmap bmp = renderPdfPage(idx, 1600);
+        currentPdfBmp = bmp;
+        currentPdfJpeg = null;
+        if (bmp != null) {
+            if (previewImg != null) previewImg.setImageBitmap(bmp);
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            bmp.compress(Bitmap.CompressFormat.JPEG, 86, baos);
+            currentPdfJpeg = baos.toByteArray();
+        }
+        String cached = pageTextCache.get(idx);
+        if (bodyView != null) bodyView.setText(cached != null ? cached : "");
+    }
+
+    private void showTextPage(int idx) {
+        if (pages == null || idx < 0 || idx >= pages.size()) return;
+        PageItem it = pages.get(idx);
+        String full = it.heading.length() > 0 ? it.heading + "\n\n" + it.text : it.text;
+        pageTextCache.put(idx, full);
+        if (bodyView != null) bodyView.setText(full);
+    }
+
+    private void goToPage(int idx, boolean autoPlay) {
+        if (closed || idx < 0 || idx >= pageCount) return;
+        activeToken++;
+        stopFallbackPlayer();
+        pageIndex = idx;
+        playing = autoPlay;
+        headerView.setText(docTitle + " (" + (idx + 1) + " / " + pageCount + ")");
+        if (liveReader != null) liveReader.cut(false);
+
+        if (pdf != null) {
+            prepareCurrentPageVisual(idx);
+        } else {
+            showTextPage(idx);
+        }
+
+        if (autoPlay) {
+            if (liveReady && liveReader != null && liveReader.open) {
+                streamCurrentPageToLive();
+            } else if (fallbackMode) {
+                startFallbackForCurrentPage();
+            } else if (liveReader == null) {
+                initLiveReader();
+            }
+        }
+    }
+
+    private void pauseReading() {
+        playing = false;
+        if (liveReader != null) liveReader.pausePlayback();
+        if (fallbackPlayer != null) {
+            try { if (fallbackPlayer.isPlaying()) fallbackPlayer.pause(); } catch (Throwable ignored) { }
+        }
+        statusView.setText(Ui.t(a, "Paused · Page " + (pageIndex + 1) + "/" + pageCount,
+                "ವಿರಾಮ · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
+    }
+
+    private void resumeReading() {
+        playing = true;
+        if (liveReader != null && liveReady && liveReader.open) {
+            liveReader.resumePlayback();
+            statusView.setText(Ui.t(a,
+                    "Live (" + activeVoice() + ") · Page " + (pageIndex + 1) + "/" + pageCount,
+                    "ಲೈವ್ (" + activeVoice() + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
+            return;
+        }
+        if (fallbackPlayer != null) {
+            try {
+                fallbackPlayer.start();
+                statusView.setText(Ui.t(a,
+                        "Voice (" + activeVoice() + ") · Page " + (pageIndex + 1) + "/" + pageCount,
+                        "ಧ್ವನಿ (" + activeVoice() + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
+                return;
+            } catch (Throwable ignored) { }
+        }
+        initLiveReader();
+    }
+
+    private void forward() {
+        if (liveReader != null && liveReady && liveReader.open) {
+            boolean jumped = liveReader.seekSeconds(10);
+            if (jumped) {
+                statusView.setText(Ui.t(a, "⏩ +10s · Page " + (pageIndex + 1) + "/" + pageCount,
+                        "⏩ +10s · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
+            } else {
+                liveReader.sendText("[FAST FORWARD] Skip ahead about 10 seconds / next paragraph immediately and keep reading.");
+                statusView.setText(Ui.t(a, "⏩ Skipping ahead live...", "⏩ ಮುಂದಕ್ಕೆ ಹೋಗುತ್ತಿದೆ..."));
+            }
+            return;
+        }
+        if (fallbackPlayer != null) {
+            try {
+                int dur = Math.max(0, fallbackPlayer.getDuration());
+                int cur = Math.max(0, fallbackPlayer.getCurrentPosition());
+                if (cur + 10000 < dur - 250) {
+                    fallbackPlayer.seekTo(cur + 10000);
+                    return;
+                }
+            } catch (Throwable ignored) { }
+        }
+        if (fallbackChunkIdx + 1 < fallbackChunks.size()) {
+            fallbackChunkIdx++;
+            playFallbackChunk();
+        } else if (pageIndex + 1 < pageCount) {
+            goToPage(pageIndex + 1, true);
+        }
+    }
+
+    private void rewind() {
+        if (liveReader != null && liveReady && liveReader.open) {
+            boolean rewound = liveReader.seekSeconds(-10);
+            if (rewound) {
+                statusView.setText(Ui.t(a, "⏪ -10s · Page " + (pageIndex + 1) + "/" + pageCount,
+                        "⏪ -10s · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
+            } else {
+                streamCurrentPageToLive();
+            }
+            return;
+        }
+        if (fallbackPlayer != null) {
+            try {
+                int cur = Math.max(0, fallbackPlayer.getCurrentPosition());
+                if (cur > 1500) {
+                    fallbackPlayer.seekTo(Math.max(0, cur - 10000));
+                    return;
+                }
+            } catch (Throwable ignored) { }
+        }
+        if (fallbackChunkIdx > 0) {
+            fallbackChunkIdx--;
+            playFallbackChunk();
+        } else if (pageIndex > 0) {
+            goToPage(pageIndex - 1, true);
+        }
+    }
+
+    private void cycleSpeed() {
+        speedIdx = (speedIdx + 1) % SPEEDS.length;
+        float s = SPEEDS[speedIdx];
+        speedBtn.setText(s + "x");
+        if (liveReader != null) liveReader.setPlaybackSpeed(s);
+        if (fallbackPlayer != null && playing) {
+            try { fallbackPlayer.setPlaybackParams(fallbackPlayer.getPlaybackParams().setSpeed(s)); } catch (Throwable ignored) { }
+        }
+    }
+
+    // ---- Backup voice stream (only used if WebSocket disconnects) ----
+    private void startFallbackForCurrentPage() {
+        final int tok = ++activeToken;
+        final int idx = pageIndex;
+        String cached = pageTextCache.get(idx);
+        if (cached != null && cached.trim().length() > 0) {
+            fallbackChunks = splitChunks(cached);
+            fallbackChunkIdx = 0;
+            playFallbackChunk();
+            return;
+        }
+        if (pdf == null || currentPdfJpeg == null) return;
+        final byte[] jpg = currentPdfJpeg;
+        new Thread("TV_DocFallbackOcr") {
+            public void run() {
+                try {
+                    String prompt = Ui.dualColumnVisionPrompt(Ui.lang(a),
+                            "Extract ALL visible text from PDF page " + (idx + 1) + " of " + pageCount + " accurately.");
+                    JSONArray parts = new JSONArray()
+                            .put(new JSONObject().put("inline_data", new JSONObject()
+                                    .put("mime_type", "image/jpeg")
+                                    .put("data", Base64.encodeToString(jpg, Base64.NO_WRAP))))
+                            .put(new JSONObject().put("text", prompt));
+                    final String txt = tools.generatePublic(parts, false);
+                    ui.post(new Runnable() {
+                        public void run() {
+                            if (closed || tok != activeToken || txt == null || txt.trim().length() == 0) return;
+                            pageTextCache.put(idx, txt.trim());
+                            if (bodyView != null) bodyView.setText(txt.trim());
+                            fallbackChunks = splitChunks(txt.trim());
+                            fallbackChunkIdx = 0;
+                            playFallbackChunk();
+                        }
+                    });
+                } catch (final Throwable e) {
+                    ui.post(new Runnable() {
+                        public void run() {
+                            if (!closed && tok == activeToken) {
+                                statusView.setText(Ui.t(a, "Connection error: ", "ಸಂಪರ್ಕ ದೋಷ: ") + e.getMessage());
+                            }
+                        }
+                    });
+                }
+            }
+        }.start();
+    }
+
+    private void playFallbackChunk() {
+        if (closed || !playing || fallbackChunks.isEmpty() || fallbackChunkIdx >= fallbackChunks.size()) return;
+        final int tok = ++activeToken;
+        final String text = fallbackChunks.get(fallbackChunkIdx);
+        final String key = a.prefs.getString("key", "").trim();
+        final String voice = activeVoice();
+        new Thread("TV_DocBackupVoice") {
+            public void run() {
+                try {
+                    byte[] pcm = Ui.fetchGeminiTtsPcm(key, text, voice);
+                    File wav = new File(a.getCacheDir(), "doc_fb_" + System.currentTimeMillis() + ".wav");
+                    Ui.writeWavFile(wav, pcm);
+                    final MediaPlayer mp = new MediaPlayer();
+                    mp.setDataSource(wav.getPath());
+                    mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                        public void onCompletion(MediaPlayer m) {
+                            if (closed || tok != activeToken || !playing) return;
+                            if (fallbackChunkIdx + 1 < fallbackChunks.size()) {
+                                fallbackChunkIdx++;
+                                playFallbackChunk();
+                            } else if (pageIndex + 1 < pageCount) {
+                                goToPage(pageIndex + 1, true);
+                            }
+                        }
+                    });
+                    mp.prepare();
+                    if (speedIdx != 0) {
+                        try { mp.setPlaybackParams(mp.getPlaybackParams().setSpeed(SPEEDS[speedIdx])); } catch (Throwable ignored) { }
+                    }
+                    ui.post(new Runnable() {
+                        public void run() {
+                            if (closed || tok != activeToken || !playing) { mp.release(); return; }
+                            stopFallbackPlayer();
+                            fallbackPlayer = mp;
+                            mp.start();
+                            statusView.setText(Ui.t(a,
+                                    "Voice (" + voice + ") · Page " + (pageIndex + 1) + "/" + pageCount,
+                                    "ಧ್ವನಿ (" + voice + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
+                        }
+                    });
+                } catch (final Throwable e) {
+                    ui.post(new Runnable() {
+                        public void run() {
+                            if (!closed && tok == activeToken) {
+                                statusView.setText(Ui.t(a, "Voice error: ", "ಧ್ವನಿ ದೋಷ: ") + e.getMessage());
+                            }
+                        }
+                    });
+                }
+            }
+        }.start();
+    }
+
+    private void stopFallbackPlayer() {
+        if (fallbackPlayer != null) {
+            try { fallbackPlayer.stop(); fallbackPlayer.release(); } catch (Throwable ignored) { }
+            fallbackPlayer = null;
+        }
+    }
+
+    private synchronized Bitmap renderPdfPage(int idx, int maxSide) {
+        if (pdf == null || idx < 0 || idx >= pageCount) return null;
+        PdfRenderer.Page page = null;
+        try {
+            page = pdf.openPage(idx);
+            float scale = Math.min(3.0f, (float) maxSide / Math.max(page.getWidth(), page.getHeight()));
+            int w = Math.max(400, Math.round(page.getWidth() * scale));
+            int h = Math.max(400, Math.round(page.getHeight() * scale));
+            Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            bmp.eraseColor(Color.WHITE);
+            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+            return bmp;
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (page != null) try { page.close(); } catch (Exception ignored) { }
+        }
+    }
+
     private void saveDocumentTxtWithMusic() {
         final String loaded = getLoadedTextAll();
         if (pdf != null && pageTextCache.size() < pageCount) {
-            // Run fast full-PDF text extraction with pleasant background music!
             UploadMusic.show(a, Ui.t(a, "Saving TXT, please wait...", "TXT ಸೇವ್ ಆಗುತ್ತಿದೆ, ದಯವಿಟ್ಟು ವೇಟ್ ಮಾಡಿ..."));
             new Thread("TV_SaveAllPdfTxt") {
                 public void run() {
@@ -398,11 +822,11 @@ class DocReader {
                     try {
                         for (int i = 0; i < pageCount && !closed; i++) {
                             String txt = pageTextCache.get(i);
-                            if (txt == null) {
-                                Bitmap bmp = renderPdfPage(i, 1280);
+                            if (txt == null || txt.trim().length() == 0) {
+                                Bitmap bmp = renderPdfPage(i, 1800);
                                 if (bmp != null) {
                                     ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                                    bmp.compress(Bitmap.CompressFormat.JPEG, 80, baos);
+                                    bmp.compress(Bitmap.CompressFormat.JPEG, 88, baos);
                                     String prompt = Ui.dualColumnVisionPrompt(Ui.lang(a),
                                             "Extract ALL visible text from PDF page " + (i + 1) + " of " + pageCount + " accurately without skipping anything.");
                                     JSONArray parts = new JSONArray()
@@ -411,7 +835,7 @@ class DocReader {
                                                     .put("data", Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP))))
                                             .put(new JSONObject().put("text", prompt));
                                     txt = tools.generatePublic(parts, false);
-                                    if (txt != null && txt.trim().length() > 0) pageTextCache.put(i, txt);
+                                    if (txt != null && txt.trim().length() > 0) pageTextCache.put(i, txt.trim());
                                     bmp.recycle();
                                 }
                             }
@@ -437,82 +861,7 @@ class DocReader {
         ui.postDelayed(new Runnable() { public void run() { UploadMusic.stop(); } }, 900);
     }
 
-    private void initGeminiLiveReader() {
-        String key = a.prefs.getString("key", "").trim();
-        if (key.length() == 0) {
-            liveReady = false;
-            return;
-        }
-        String voice = activeVoice();
-        boolean withMic = a.checkSelfPermission("android.permission.RECORD_AUDIO") == 0;
-        // Isolated document-only narrator + Live Mid-Reading Q&A!
-        String rules = "You are Tech Vision Live Document Reader for a blind listener. Speak in " + Ui.lang(a) + ". "
-                + "STRICT RULE: Read and explain ONLY the document content provided to you. "
-                + "NEVER mention phone screens, menus, buttons, notifications, screen sharing, Gemini, API keys, or any other app. "
-                + "When given document text, read it aloud clearly, naturally, and verbatim without skipping headings, numbers, tables, or footnotes. "
-                + "When given a control event like [NEXT PAGE], [PREVIOUS PAGE], [PAUSE], [PLAY], [FAST FORWARD], or [REWIND], react immediately and naturally. "
-                + "If the user speaks a question while you are reading, IMMEDIATELY pause reading and answer accurately based strictly on the document content received so far.";
-        liveReady = false;
-        livePendingTurn = false;
-        liveReader = new Live(key, rules, "[]", voice, withMic, new Live.Listener() {
-            public void ready() {
-                if (closed) return;
-                liveReady = true;
-                stopChunkPlayer();
-                if (playing && !chunks.isEmpty() && !livePendingTurn) {
-                    speakCurrentChunk();
-                }
-            }
-            public void heard() {
-                // User asked a live spoken question mid-reading!
-                if (!closed) {
-                    ui.post(new Runnable() {
-                        public void run() {
-                            if (statusView != null) {
-                                statusView.setText(Ui.t(a, "Listening to live question...", "ನಿಮ್ಮ ಲೈವ್ ಪ್ರಶ್ನೆ ಕೇಳುತ್ತಿದೆ..."));
-                            }
-                        }
-                    });
-                }
-            }
-            public void turnDone() {
-                if (closed || !livePendingTurn) return;
-                if (activeLiveToken != playToken) {
-                    livePendingTurn = false;
-                    return;
-                }
-                livePendingTurn = false;
-                if (!playing) return;
-                if (chunkIndex + 1 < chunks.size()) {
-                    chunkIndex++;
-                    speakCurrentChunk();
-                } else if (pageIndex + 1 < pageCount) {
-                    goToPage(pageIndex + 1, true);
-                } else {
-                    playing = false;
-                    statusView.setText(Ui.t(a, "Finished all pages.", "ಎಲ್ಲಾ ಪೇಜ್‌ಗಳು ಮುಗಿದಿವೆ."));
-                }
-            }
-            public void tools(JSONArray calls) { }
-            public void failed(String why) {
-                liveReady = false;
-                livePendingTurn = false;
-                liveReader = null;
-                if (!closed && playing && !chunks.isEmpty()) {
-                    playChunkViaGeminiMediaPlayer();
-                }
-            }
-        });
-    }
-
-    /** Sends an immediate live prompt sync event when user taps Next/Prev/Pause/Play/FF/Rew. */
-    private void syncLiveAction(String actionTag) {
-        if (closed || !liveReady || liveReader == null || !liveReader.open) return;
-        try {
-            liveReader.sendText(actionTag);
-        } catch (Throwable ignored) { }
-    }
-
+    // ---- Q&A Dialog ----
     private void openQaDialog() {
         pauseReading();
         String[] opts = {
@@ -568,7 +917,7 @@ class DocReader {
 
     private void askQaByTyping() {
         final EditText input = new EditText(a);
-        input.setHint(Ui.t(a, "Ask anything about this PDF/Document...", "ಈ ಡಾಕ್ಯುಮೆಂಟ್ ಬಗ್ಗೆ ಏನಾದರೂ ಕೇಳಿ..."));
+        input.setHint(Ui.t(a, "Ask anything about this document...", "ಈ ಡಾಕ್ಯುಮೆಂಟ್ ಬಗ್ಗೆ ಏನಾದರೂ ಕೇಳಿ..."));
         new AlertDialog.Builder(a)
                 .setTitle(Ui.t(a, "Ask Document Question", "ಪ್ರಶ್ನೆ ಕೇಳಿ"))
                 .setView(input)
@@ -583,12 +932,14 @@ class DocReader {
     }
 
     private void answerQuestion(final String question) {
-        final String fullText = getLoadedTextAll();
-        final String key = a.prefs.getString("key", "").trim();
-        if (key.length() == 0) {
-            Ui.toast(a, Ui.t(a, "Please complete setup in Settings first.", "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ."));
+        if (liveReady && liveReader != null && liveReader.open) {
+            playing = true;
+            liveReader.resumePlayback();
+            statusView.setText(Ui.t(a, "Answering live...", "ಲೈವ್ ಉತ್ತರ ನೀಡುತ್ತಿದೆ..."));
+            liveReader.sendText("QUESTION: " + question + " — Answer concisely and accurately based strictly on this document in " + Ui.lang(a) + ".");
             return;
         }
+        final String fullText = getLoadedTextAll();
         statusView.setText(Ui.t(a, "Analyzing document for your answer...", "ಡಾಕ್ಯುಮೆಂಟ್ ವಿಶ್ಲೇಷಿಸಿ ಉತ್ತರ ಹುಡುಕುತ್ತಿದೆ..."));
         final String lang = Ui.lang(a);
         new Thread("TV_DocQA") {
@@ -596,7 +947,6 @@ class DocReader {
                 String ans = null, err = null;
                 try {
                     JSONArray parts = new JSONArray();
-                    boolean attachedPdf = false;
                     if (sourcePdfUri != null) {
                         try {
                             InputStream is = a.getContentResolver().openInputStream(sourcePdfUri);
@@ -606,14 +956,11 @@ class DocReader {
                                     parts.put(new JSONObject().put("inline_data", new JSONObject()
                                             .put("mime_type", "application/pdf")
                                             .put("data", Base64.encodeToString(pdfBytes, Base64.NO_WRAP))));
-                                    attachedPdf = true;
                                 }
                             }
                         } catch (Throwable ignored) { }
                     }
-                    String prompt = attachedPdf
-                            ? "Carefully analyze the ENTIRE attached PDF document and answer this question accurately in " + lang + ".\n\nQuestion: " + question
-                            : "Carefully analyze the document below and answer accurately in " + lang + ".\n\nDOCUMENT:\n" + fullText + "\n\nQUESTION: " + question;
+                    String prompt = "Analyze this document accurately and answer in " + lang + ".\n\nTEXT:\n" + fullText + "\n\nQUESTION: " + question;
                     parts.put(new JSONObject().put("text", prompt));
                     ans = tools.generatePublic(parts, false);
                 } catch (Throwable e) {
@@ -627,7 +974,6 @@ class DocReader {
                             statusView.setText(Ui.t(a, "Q&A error: ", "ದೋಷ: ") + finalErr);
                             return;
                         }
-                        statusView.setText(Ui.t(a, "Answer ready", "ಉತ್ತರ ಸಿದ್ಧವಾಗಿದೆ"));
                         showQaAnswerDialog(question, finalAns);
                     }
                 });
@@ -641,64 +987,23 @@ class DocReader {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(Ui.dp(a, 14), Ui.dp(a, 10), Ui.dp(a, 14), Ui.dp(a, 10));
-
         TextView qv = new TextView(a);
-        qv.setText("Q: " + q);
-        qv.setTextColor(0xFF4FC3F7);
-        qv.setTextSize(15);
-        qv.setTypeface(null, Typeface.BOLD);
+        qv.setText("Q: " + q); qv.setTextColor(0xFF4FC3F7); qv.setTextSize(15); qv.setTypeface(null, Typeface.BOLD);
         box.addView(qv);
-
         TextView av = new TextView(a);
-        av.setText(ans);
-        av.setTextSize(17);
-        av.setTextIsSelectable(true);
-        av.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 8));
+        av.setText(ans); av.setTextSize(17); av.setTextIsSelectable(true); av.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 8));
         box.addView(av);
         sv.addView(box);
-
         new AlertDialog.Builder(a)
                 .setTitle(Ui.t(a, "Answer", "ಉತ್ತರ"))
                 .setView(sv)
-                .setPositiveButton(Ui.t(a, "Save Audio", "ಆಡಿಯೋ ಸೇವ್"), new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int i) { Ui.synthesizeAndSaveAudio(a, ans, docTitle + "_QA", null); }
-                })
-                .setNeutralButton(Ui.t(a, "Save TXT", "TXT ಸೇವ್"), new DialogInterface.OnClickListener() {
+                .setPositiveButton(Ui.t(a, "Save TXT", "TXT ಸೇವ್"), new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int i) { Ui.saveTxtToDownloads(a, docTitle + "_QA.txt", "Q: " + q + "\n\nA: " + ans); }
                 })
                 .setNegativeButton(Ui.t(a, "Close", "ಕ್ಲೋಸ್"), new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int i) { stopQaAudio(); }
                 })
                 .show();
-
-        speakQaViaGemini(ans);
-    }
-
-    private void speakQaViaGemini(final String text) {
-        stopQaAudio();
-        final String key = a.prefs.getString("key", "").trim();
-        final String voice = activeVoice();
-        if (key.length() == 0) return;
-        new Thread("TV_QaTts") {
-            public void run() {
-                try {
-                    byte[] pcm = Ui.fetchGeminiTtsPcm(key, text.length() > 1600 ? text.substring(0, 1600) : text, voice);
-                    File tmp = new File(a.getCacheDir(), "qa_gv_" + System.currentTimeMillis() + ".wav");
-                    Ui.writeWavFile(tmp, pcm);
-                    final MediaPlayer mp = new MediaPlayer();
-                    mp.setDataSource(tmp.getPath());
-                    mp.prepare();
-                    ui.post(new Runnable() {
-                        public void run() {
-                            if (closed) { mp.release(); return; }
-                            stopQaAudio();
-                            qaPlayer = mp;
-                            mp.start();
-                        }
-                    });
-                } catch (Throwable ignored) { }
-            }
-        }.start();
     }
 
     private void stopQaAudio() {
@@ -708,324 +1013,16 @@ class DocReader {
         }
     }
 
-    private void stopChunkPlayer() {
-        if (chunkPlayer != null) {
-            try { chunkPlayer.stop(); chunkPlayer.release(); } catch (Throwable ignored) { }
-            chunkPlayer = null;
-        }
-    }
-
-    private void goToPage(final int idx, final boolean autoPlay) {
-        if (closed || idx < 0 || idx >= pageCount) return;
-        generation++;
-        stopSpeech();
-        pageIndex = idx;
-        chunkIndex = 0;
-        chunks.clear();
-        playing = autoPlay;
-        headerView.setText(docTitle + " (" + (idx + 1) + " / " + pageCount + ")");
-        syncLiveAction("[PAGE " + (idx + 1) + " OF " + pageCount + "]");
-
-        if (pdf != null) {
-            Bitmap bmp = renderPdfPage(idx, 1280);
-            if (bmp != null && previewImg != null) previewImg.setImageBitmap(bmp);
-
-            String cached = pageTextCache.get(idx);
-            if (cached != null) {
-                displayAndSpeakPage(cached, autoPlay);
-                if (idx + 1 < pageCount) prefetchPdfPage(idx + 1);
-            } else {
-                statusView.setText(Ui.t(a, "Analyzing page " + (idx + 1) + "...",
-                        "ಪೇಜ್ " + (idx + 1) + " ವಿಶ್ಲೇಷಿಸುತ್ತಿದೆ..."));
-                bodyView.setText("");
-                extractPdfPageAsync(idx, bmp, true);
-            }
-        } else {
-            PageItem item = pages.get(idx);
-            String full = item.heading.length() > 0 ? item.heading + "\n\n" + item.text : item.text;
-            displayAndSpeakPage(full, autoPlay);
-        }
-    }
-
-    private void displayAndSpeakPage(String text, boolean autoPlay) {
-        bodyView.setText(text);
-        chunks.clear();
-        chunks.addAll(splitChunks(text));
-        chunkIndex = 0;
-        if (autoPlay && !chunks.isEmpty()) speakCurrentChunk();
-        else statusView.setText(Ui.t(a, "Page " + (pageIndex + 1) + " / " + pageCount + " ready",
-                "ಪೇಜ್ " + (pageIndex + 1) + " / " + pageCount + " ಸಿದ್ಧವಾಗಿದೆ"));
-    }
-
-    private synchronized Bitmap renderPdfPage(int idx, int maxSide) {
-        if (pdf == null || idx < 0 || idx >= pageCount) return null;
-        PdfRenderer.Page page = null;
-        try {
-            page = pdf.openPage(idx);
-            float scale = Math.min(2.0f, (float) maxSide / Math.max(page.getWidth(), page.getHeight()));
-            int w = Math.max(300, Math.round(page.getWidth() * scale));
-            int h = Math.max(300, Math.round(page.getHeight() * scale));
-            Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-            bmp.eraseColor(Color.WHITE);
-            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-            return bmp;
-        } catch (Exception e) {
-            return null;
-        } finally {
-            if (page != null) try { page.close(); } catch (Exception ignored) { }
-        }
-    }
-
-    private void prefetchPdfPage(int idx) {
-        if (closed || pageTextCache.containsKey(idx) || pageLoading.contains(idx)) return;
-        Bitmap bmp = renderPdfPage(idx, 1280);
-        if (bmp != null) extractPdfPageAsync(idx, bmp, false);
-    }
-
-    private void extractPdfPageAsync(final int idx, final Bitmap bmp, final boolean isCurrent) {
-        if (closed || !pageLoading.add(idx)) return;
-        if (bmp == null) {
-            pageLoading.remove(idx);
-            if (isCurrent) statusView.setText(Ui.t(a, "Could not render page", "ಪೇಜ್ ತೆರೆಯಲಾಗಲಿಲ್ಲ"));
-            return;
-        }
-        final int myGen = generation;
-        final String apiKey = a.prefs.getString("key", "").trim();
-        new Thread("TV_PdfPageOcr") {
-            public void run() {
-                String out = null, err = null;
-                try {
-                    if (apiKey.length() == 0) {
-                        throw new Exception(Ui.t(a, "Please complete setup in Settings.", "ದಯವಿಟ್ಟು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ."));
-                    }
-                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                    bmp.compress(Bitmap.CompressFormat.JPEG, 82, baos);
-                    byte[] jpeg = baos.toByteArray();
-                    String prompt = Ui.dualColumnVisionPrompt(
-                            Ui.lang(a),
-                            "Extract ALL visible text from this PDF page (Page " + (idx + 1) + " of " + pageCount + ") accurately in its original language without skipping any line, heading, number, footnote, or table. Start directly with the content.");
-                    JSONArray parts = new JSONArray()
-                            .put(new JSONObject().put("inline_data", new JSONObject()
-                                    .put("mime_type", "image/jpeg")
-                                    .put("data", Base64.encodeToString(jpeg, Base64.NO_WRAP))))
-                            .put(new JSONObject().put("text", prompt));
-                    out = tools.generatePublic(parts, false);
-                } catch (Throwable e) {
-                    err = String.valueOf(e.getMessage());
-                }
-                final String result = out, error = err;
-                ui.post(new Runnable() {
-                    public void run() {
-                        pageLoading.remove(idx);
-                        if (closed) return;
-                        if (error != null || result == null || result.trim().length() == 0) {
-                            if (isCurrent && myGen == generation) {
-                                statusView.setText(Ui.t(a, "Reading error: ", "ಓದುವ ದೋಷ: ") + error);
-                                playing = false;
-                            }
-                            return;
-                        }
-                        pageTextCache.put(idx, result);
-                        if (isCurrent && idx == pageIndex && myGen == generation) {
-                            displayAndSpeakPage(result, playing);
-                            if (idx + 1 < pageCount) prefetchPdfPage(idx + 1);
-                        }
-                    }
-                });
-            }
-        }.start();
-    }
-
-    private void speakCurrentChunk() {
-        if (closed || chunks.isEmpty() || chunkIndex < 0 || chunkIndex >= chunks.size()) return;
-        stopSpeech();
-        final int myToken = playToken;
-        String voice = activeVoice();
-        if (liveReady && liveReader != null && liveReader.open) {
-            statusView.setText(Ui.t(a,
-                    "Live (" + voice + ") · Page " + (pageIndex + 1) + "/" + pageCount + " · Part " + (chunkIndex + 1) + "/" + chunks.size(),
-                    "ಲೈವ್ (" + voice + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount + " · ಭಾಗ " + (chunkIndex + 1) + "/" + chunks.size()));
-            activeLiveToken = myToken;
-            livePendingTurn = true;
-            liveReader.sendText(chunks.get(chunkIndex));
-            return;
-        }
-        playChunkViaGeminiMediaPlayer();
-    }
-
-    private void playChunkViaGeminiMediaPlayer() {
-        if (closed || chunks.isEmpty() || chunkIndex < 0 || chunkIndex >= chunks.size()) return;
-        final String key = a.prefs.getString("key", "").trim();
-        if (key.length() == 0) return;
-        final int myToken = playToken;
-        final int pIdx = pageIndex;
-        final int cIdx = chunkIndex;
-        final String voice = activeVoice();
-        final String cacheKey = voice + "_" + pIdx + "_" + cIdx;
-        File cached = chunkWavCache.get(cacheKey);
-        if (cached != null && cached.exists() && cached.length() > 44) {
-            playWavChunk(cached, myToken, pIdx, cIdx);
-            return;
-        }
-        statusView.setText(Ui.t(a,
-                "Voice (" + voice + ") · Page " + (pIdx + 1) + "/" + pageCount + " · Loading...",
-                "ಧ್ವನಿ (" + voice + ") · ಪೇಜ್ " + (pIdx + 1) + "/" + pageCount + " · ಲೋಡ್ ಆಗುತ್ತಿದೆ..."));
-        final String txt = chunks.get(cIdx);
-        new Thread("TV_DocChunkTts") {
-            public void run() {
-                try {
-                    byte[] pcm = Ui.fetchGeminiTtsPcm(key, txt, voice);
-                    final File wav = new File(a.getCacheDir(), "doc_gv_" + System.currentTimeMillis() + ".wav");
-                    Ui.writeWavFile(wav, pcm);
-                    chunkWavCache.put(cacheKey, wav);
-                    ui.post(new Runnable() {
-                        public void run() {
-                            if (closed || !playing || myToken != playToken || pIdx != pageIndex || cIdx != chunkIndex) return;
-                            playWavChunk(wav, myToken, pIdx, cIdx);
-                        }
-                    });
-                } catch (final Throwable e) {
-                    ui.post(new Runnable() {
-                        public void run() {
-                            if (closed || myToken != playToken) return;
-                            statusView.setText(Ui.t(a, "Voice error: ", "ಧ್ವನಿ ದೋಷ: ") + e.getMessage());
-                        }
-                    });
-                }
-            }
-        }.start();
-    }
-
-    private void playWavChunk(File wav, final int myToken, final int pIdx, final int cIdx) {
-        stopChunkPlayer();
-        try {
-            MediaPlayer mp = new MediaPlayer();
-            mp.setDataSource(wav.getPath());
-            mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
-                public void onCompletion(MediaPlayer m) {
-                    if (closed || !playing || myToken != playToken || pIdx != pageIndex || cIdx != chunkIndex) return;
-                    if (chunkIndex + 1 < chunks.size()) {
-                        chunkIndex++;
-                        speakCurrentChunk();
-                    } else if (pageIndex + 1 < pageCount) {
-                        goToPage(pageIndex + 1, true);
-                    } else {
-                        playing = false;
-                        statusView.setText(Ui.t(a, "Finished all pages.", "ಎಲ್ಲಾ ಪೇಜ್‌ಗಳು ಮುಗಿದಿವೆ."));
-                    }
-                }
-            });
-            mp.prepare();
-            if (speedIdx != 0) {
-                try { mp.setPlaybackParams(mp.getPlaybackParams().setSpeed(SPEEDS[speedIdx])); } catch (Throwable ignored) { }
-            }
-            chunkPlayer = mp;
-            mp.start();
-            statusView.setText(Ui.t(a,
-                    "Voice (" + activeVoice() + ") · Page " + (pIdx + 1) + "/" + pageCount + " · Part " + (cIdx + 1) + "/" + chunks.size(),
-                    "ಧ್ವನಿ (" + activeVoice() + ") · ಪೇಜ್ " + (pIdx + 1) + "/" + pageCount + " · ಭಾಗ " + (cIdx + 1) + "/" + chunks.size()));
-        } catch (Throwable e) {
-            statusView.setText(Ui.t(a, "Playback error: ", "ಪ್ಲೇ ದೋಷ: ") + e.getMessage());
-        }
-    }
-
-    private void pauseReading() {
-        playing = false;
-        playToken++;
-        livePendingTurn = false;
-        if (liveReader != null) liveReader.cut(false);
-        syncLiveAction("[PAUSE]");
-        if (chunkPlayer != null) {
-            try { if (chunkPlayer.isPlaying()) chunkPlayer.pause(); } catch (Throwable ignored) { }
-        }
-        statusView.setText(Ui.t(a, "Paused · Page " + (pageIndex + 1) + "/" + pageCount,
-                "ವಿರಾಮ · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
-    }
-
-    private void resumeReading() {
-        if (pdf != null && !pageTextCache.containsKey(pageIndex) && !pageLoading.contains(pageIndex)) {
-            goToPage(pageIndex, true);
-            return;
-        }
-        if (chunks.isEmpty()) return;
-        playing = true;
-        syncLiveAction("[PLAY]");
-        if (chunkPlayer != null) {
-            try {
-                chunkPlayer.start();
-                statusView.setText(Ui.t(a,
-                        "Voice (" + activeVoice() + ") · Page " + (pageIndex + 1) + "/" + pageCount + " · Part " + (chunkIndex + 1) + "/" + chunks.size(),
-                        "ಧ್ವನಿ (" + activeVoice() + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount + " · ಭಾಗ " + (chunkIndex + 1) + "/" + chunks.size()));
-                return;
-            } catch (Throwable ignored) { }
-        }
-        speakCurrentChunk();
-    }
-
-    private void forward() {
-        if (chunks.isEmpty()) return;
-        syncLiveAction("[FAST FORWARD]");
-        if (chunkPlayer != null) {
-            try {
-                int dur = Math.max(0, chunkPlayer.getDuration());
-                int cur = Math.max(0, chunkPlayer.getCurrentPosition());
-                if (cur + 10000 < dur - 250) {
-                    chunkPlayer.seekTo(cur + 10000);
-                    statusView.setText(Ui.t(a, "⏩ +10s · Page " + (pageIndex + 1) + "/" + pageCount,
-                            "⏩ +10s · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
-                    return;
-                }
-            } catch (Throwable ignored) { }
-        }
-        if (chunkIndex + 1 < chunks.size()) {
-            chunkIndex++;
-            playing = true;
-            speakCurrentChunk();
-        } else if (pageIndex + 1 < pageCount) {
-            goToPage(pageIndex + 1, true);
-        }
-    }
-
-    private void rewind() {
-        if (chunks.isEmpty()) return;
-        syncLiveAction("[REWIND]");
-        if (chunkPlayer != null) {
-            try {
-                int cur = Math.max(0, chunkPlayer.getCurrentPosition());
-                if (cur > 1500) {
-                    chunkPlayer.seekTo(Math.max(0, cur - 10000));
-                    statusView.setText(Ui.t(a, "⏪ -10s · Page " + (pageIndex + 1) + "/" + pageCount,
-                            "⏪ -10s · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
-                    return;
-                }
-            } catch (Throwable ignored) { }
-        }
-        if (chunkIndex - 1 >= 0) {
-            chunkIndex--;
-            playing = true;
-            speakCurrentChunk();
-        } else if (pageIndex > 0) {
-            goToPage(pageIndex - 1, true);
-        }
-    }
-
-    private void cycleSpeed() {
-        speedIdx = (speedIdx + 1) % SPEEDS.length;
-        speedBtn.setText(SPEEDS[speedIdx] + "x");
-        if (chunkPlayer != null && playing) {
-            try { chunkPlayer.setPlaybackParams(chunkPlayer.getPlaybackParams().setSpeed(SPEEDS[speedIdx])); } catch (Throwable ignored) { }
-        }
-    }
-
     private String getLoadedTextAll() {
         StringBuilder sb = new StringBuilder();
         if (pdf != null) {
             for (int i = 0; i < pageCount; i++) {
                 String p = pageTextCache.get(i);
-                if (p != null) {
+                if (p != null && p.trim().length() > 0) {
                     sb.append("=== Page ").append(i + 1).append(" ===\n").append(p).append("\n\n");
                 }
             }
+            if (sb.length() == 0 && liveTranscript.length() > 0) sb.append(liveTranscript);
         } else if (pages != null) {
             for (PageItem it : pages) {
                 if (it.heading.length() > 0) sb.append(it.heading).append("\n");
@@ -1035,17 +1032,8 @@ class DocReader {
         return sb.toString().trim();
     }
 
-    private void stopSpeech() {
-        playToken++;
-        livePendingTurn = false;
-        if (liveReader != null) liveReader.cut(false);
-        stopQaAudio();
-        stopChunkPlayer();
-    }
-
     private void closeLiveReader() {
         liveReady = false;
-        livePendingTurn = false;
         if (liveReader != null) { liveReader.close(); liveReader = null; }
     }
 
@@ -1058,15 +1046,16 @@ class DocReader {
 
     private void close() {
         closed = true;
-        generation++;
+        activeToken++;
         playing = false;
-        stopSpeech();
+        stopFallbackPlayer();
+        stopQaAudio();
         closeLiveReader();
         if (transcriber != null) transcriber.cancel(null);
-        for (File f : chunkWavCache.values()) {
-            try { f.delete(); } catch (Throwable ignored) { }
+        if (currentPdfBmp != null) {
+            try { currentPdfBmp.recycle(); } catch (Throwable ignored) { }
+            currentPdfBmp = null;
         }
-        chunkWavCache.clear();
         closePdf();
     }
 }

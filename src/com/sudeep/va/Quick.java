@@ -497,9 +497,10 @@ public class Quick extends Service {
             typeBtn.setText("...\n" + Ui.t(Quick.this, "Wait", "ಕಾಯಿರಿ"));
             showVoiceCloseBar(Ui.t(Quick.this, "Converting...", "ಪರಿವರ್ತಿಸುತ್ತಿದೆ..."));
         }
-        public void onResult(String text) {
+        public void onResult(final String text) {
             resetTypeBtn();
             hideVoiceCloseBar();
+            updateFgTypes(projection != null, Assist.running != null && Assist.running.isLive(), Assist.running != null && Assist.running.isLive());
             // Always save to ClipboardManager + persistent ClipboardVault
             try {
                 ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
@@ -507,9 +508,13 @@ public class Quick extends Service {
                 prefs.edit().putString("own_text", text.trim()).apply();
                 ClipboardVault.save(Quick.this, "Voice", text);
             } catch (Exception ignored) { }
-            // Also insert directly into focused Edit Box via AccessibilityService (FOCUS_INPUT)
+            // Wait briefly so Android commits clipboard before Accessibility ACTION_PASTE
             if (Assist.running != null) {
-                Assist.running.pasteIntoFocused(text);
+                ui.postDelayed(new Runnable() {
+                    public void run() {
+                        if (Assist.running != null) Assist.running.pasteIntoFocused(text);
+                    }
+                }, 120);
             } else {
                 Ui.toast(Quick.this, Ui.t(Quick.this,
                         "Your text is ready, saved to your clipboard: ",
@@ -519,11 +524,13 @@ public class Quick extends Service {
         public void onError(String message) {
             resetTypeBtn();
             hideVoiceCloseBar();
+            updateFgTypes(projection != null, Assist.running != null && Assist.running.isLive(), Assist.running != null && Assist.running.isLive());
             Ui.toast(Quick.this, Ui.t(Quick.this, "Voice typing: ", "ವಾಯ್ಸ್ ಟೈಪಿಂಗ್: ") + message);
         }
         public void onCancelled() {
             resetTypeBtn();
             hideVoiceCloseBar();
+            updateFgTypes(projection != null, Assist.running != null && Assist.running.isLive(), Assist.running != null && Assist.running.isLive());
         }
     };
 
@@ -539,6 +546,8 @@ public class Quick extends Service {
         } else if (transcriber.isBusy()) {
             transcriber.cancel(voiceListener);
         } else {
+            // Android 14/15/16 REQUIRE FOREGROUND_SERVICE_TYPE_MICROPHONE before mic capture!
+            startFg(projection != null, Assist.running != null && Assist.running.isLive(), true);
             transcriber.start(voiceListener);
         }
     }

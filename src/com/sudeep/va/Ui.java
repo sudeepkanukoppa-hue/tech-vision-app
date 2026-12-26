@@ -843,26 +843,39 @@ class Ui {
                 .put("contents", new JSONArray().put(new JSONObject().put("parts",
                         new JSONArray().put(new JSONObject().put("text", text)))))
                 .put("generationConfig", new JSONObject()
+                        .put("temperature", 1.0)
                         .put("responseModalities", new JSONArray().put("AUDIO"))
                         .put("speechConfig", new JSONObject()
                                 .put("voiceConfig", new JSONObject()
                                         .put("prebuiltVoiceConfig", new JSONObject().put("voiceName", v)))));
-        HttpURLConnection c = (HttpURLConnection) new URL(
-                "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent").openConnection();
-        c.setConnectTimeout(18000);
-        c.setReadTimeout(90000);
-        c.setDoOutput(true);
-        c.setRequestProperty("Content-Type", "application/json");
-        c.setRequestProperty("x-goog-api-key", apiKey);
-        OutputStream o = c.getOutputStream();
-        o.write(body.toString().getBytes("UTF-8"));
-        o.close();
-        if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
-        String resp = new String(Tools.bytes(c.getInputStream()), "UTF-8");
-        String b64 = new JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
-                .getJSONObject("content").getJSONArray("parts").getJSONObject(0)
-                .getJSONObject("inlineData").getString("data");
-        return Base64.decode(b64, Base64.DEFAULT);
+        String[] ttsModels = {"gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-2.5-flash-preview-tts"};
+        Exception last = null;
+        for (String model : ttsModels) {
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(
+                        "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent").openConnection();
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(75000);
+                c.setDoOutput(true);
+                c.setRequestProperty("Content-Type", "application/json");
+                c.setRequestProperty("x-goog-api-key", apiKey);
+                OutputStream o = c.getOutputStream();
+                o.write(body.toString().getBytes("UTF-8"));
+                o.close();
+                if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
+                String resp = new String(Tools.bytes(c.getInputStream()), "UTF-8");
+                String b64 = new JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
+                        .getJSONObject("content").getJSONArray("parts").getJSONObject(0)
+                        .getJSONObject("inlineData").getString("data");
+                return Base64.decode(b64, Base64.DEFAULT);
+            } catch (Exception e) {
+                last = e;
+            } finally {
+                if (c != null) try { c.disconnect(); } catch (Throwable ignored) { }
+            }
+        }
+        throw last != null ? last : new IOException("Voice stream unavailable");
     }
 
     static void writeWavFile(File f, byte[] pcm24kMono16) throws IOException {

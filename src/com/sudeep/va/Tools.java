@@ -96,7 +96,7 @@ class Tools {
         JSONObject fastBody = new JSONObject()
                 .put("contents", new JSONArray().put(new JSONObject().put("parts", parts)))
                 .put("generationConfig", new JSONObject()
-                        .put("temperature", 0.1)
+                        .put("temperature", 0.0)
                         .put("thinkingConfig", new JSONObject().put("thinkingBudget", 0)));
         JSONObject plainBody = new JSONObject()
                 .put("contents", new JSONArray().put(new JSONObject().put("parts", parts)));
@@ -191,7 +191,7 @@ class Tools {
         } }, new Done() { public void with(String s) { result(s); } });
     }
 
-    static final int CURRENT_VERSION = 26;
+    static final int CURRENT_VERSION = 27;
     /** A tiny JSON file the developer hosts, e.g. {"version":17,"version_name":"17.0","notice":"...","apk_url":"..."}. */
     private static final String UPDATE_URL = "https://raw.githubusercontent.com/sudeepkanukoppa-hue/TECH-VISION-PRO/main/version.json";
     void checkForUpdate(final boolean manual) {
@@ -595,10 +595,10 @@ class Tools {
         try {
             Bitmap b = BitmapFactory.decodeByteArray(raw, 0, raw.length);
             if (b == null) return null;
-            float k = Math.min(1f, 1440f / Math.max(b.getWidth(), b.getHeight()));
+            float k = Math.min(1f, 2048f / Math.max(b.getWidth(), b.getHeight()));
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             Bitmap scaled = k < 1f ? Bitmap.createScaledBitmap(b, (int) (b.getWidth() * k), (int) (b.getHeight() * k), true) : b;
-            scaled.compress(Bitmap.CompressFormat.JPEG, 84, out);
+            scaled.compress(Bitmap.CompressFormat.JPEG, 90, out);
             byte[] res = out.toByteArray();
             b.recycle();
             if (scaled != b) scaled.recycle();

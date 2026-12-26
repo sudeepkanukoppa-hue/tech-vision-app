@@ -38,8 +38,16 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Verify bundled traineddata models
+      - name: Upgrade OCR models to tessdata_best for higher Kannada & English accuracy
         run: |
+          mkdir -p assets/tessdata
+          echo "Fetching high-accuracy tessdata_best models (fallback to bundled fast models if unreachable)..."
+          curl -fL --retry 3 -o /tmp/kan_best.traineddata "https://github.com/tesseract-ocr/tessdata_best/raw/main/kan.traineddata" && \
+            [ "$(stat -c%s /tmp/kan_best.traineddata)" -gt 5000000 ] && mv /tmp/kan_best.traineddata assets/tessdata/kan.traineddata || \
+            echo "Keeping bundled kan.traineddata"
+          curl -fL --retry 3 -o /tmp/eng_best.traineddata "https://github.com/tesseract-ocr/tessdata_best/raw/main/eng.traineddata" && \
+            [ "$(stat -c%s /tmp/eng_best.traineddata)" -gt 5000000 ] && mv /tmp/eng_best.traineddata assets/tessdata/eng.traineddata || \
+            echo "Keeping bundled eng.traineddata"
           ls -lh assets/tessdata/
           test -s assets/tessdata/eng.traineddata
           test -s assets/tessdata/kan.traineddata
@@ -79,35 +87,37 @@ jobs:
           unzip -l "$APK" | grep "traineddata"
           echo "=== Bundled native OCR libs ==="
           unzip -l "$APK" | grep -E "libtesseract|libleptonica|libmlkit" || true
-          cp "$APK" TechVision-v26-OfflineOCR.apk
-          ls -lh TechVision-v26-OfflineOCR.apk
-          SHA="$(sha256sum TechVision-v26-OfflineOCR.apk | awk '{print $1}')"
-          SIZE="$(du -h TechVision-v26-OfflineOCR.apk | awk '{print $1}')"
+          cp "$APK" TechVision-v27-OfflineOCR.apk
+          ls -lh TechVision-v27-OfflineOCR.apk
+          SHA="$(sha256sum TechVision-v27-OfflineOCR.apk | awk '{print $1}')"
+          SIZE="$(du -h TechVision-v27-OfflineOCR.apk | awk '{print $1}')"
           echo "APK_SHA256=$SHA" >> "$GITHUB_ENV"
           echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
 
-      - name: Upload TechVision-v26-OfflineOCR.apk artifact
+      - name: Upload TechVision-v27-OfflineOCR.apk artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TechVision-v26-OfflineOCR-APK
-          path: TechVision-v26-OfflineOCR.apk
+          name: TechVision-v27-OfflineOCR-APK
+          path: TechVision-v27-OfflineOCR.apk
           retention-days: 30
 
       - name: Publish direct APK download as GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v26.0-offline-ocr"
+          TAG="v27.0-offline-ocr"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" TechVision-v26-OfflineOCR.apk --clobber
+            gh release upload "$TAG" TechVision-v27-OfflineOCR.apk --clobber
           else
-            gh release create "$TAG" TechVision-v26-OfflineOCR.apk \
-              --title "Tech Vision v26.0 — Full Offline OCR (Tesseract + ML Kit)" \
-              --notes "Full on-device Offline OCR APK signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
+            gh release create "$TAG" TechVision-v27-OfflineOCR.apk \
+              --title "Tech Vision v27.0 — Accurate Offline OCR + Live PDF Reader + Fixed Voice Typer" \
+              --notes "Full v27.0 release signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
 
           - Size: ${APK_SIZE}
           - SHA-256: \`${APK_SHA256}\`
-          - Bundled models: \`eng.traineddata\` (English) + \`kan.traineddata\` (Kannada)
-          - Offline engines: Tesseract4Android 4.9.0 + Google ML Kit Text Recognition" \
+          - Offline OCR upgraded: EXIF rotation + 300-DPI scaling + Bradley adaptive thresholding + tessdata_best (kan/eng) + ML Kit Latin/Devanagari
+          - Online OCR upgraded: 2048px JPEG q=90 + temperature=0.0
+          - Live Documents Reader: Direct PDF page image stream into Live WebSocket with real-time Pause/Play, Rewind (-10s) / Fast-Forward (+10s) PCM buffer, Next/Prev page, Live Mic toggle, Voice Selection, Audio Download, Save to TXT & live transcript
+          - Voice Typer fixed: Android 14/15/16 FOREGROUND_SERVICE_TYPE_MICROPHONE + direct 16kHz AudioRecord PCM->WAV + 16s deadline + 120ms clipboard-sync auto-paste" \
               --latest
           fi

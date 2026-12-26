@@ -14,13 +14,14 @@ import java.net.URL;
 import org.json.*;
 
 /**
- * Fast multilingual voice-to-text transcriber with automatic punctuation.
- * Tech Vision v17 enhancements:
- * - Distinct WhatsApp-style rising Start chime and falling End/Send chime.
- * - Android 10+ (API 29+) Internal Audio Recognition via AudioPlaybackCaptureConfiguration
- *   (captures WhatsApp voice messages / YouTube playback audio mixed with Microphone when
- *   MediaProjection is active!). Gracefully falls back to Mic-only AAC if unavailable.
- * - Plays ready notification chime + announces "Text is ready" when transcription completes.
+ * Fast, rock-solid multilingual Voice-to-Text Transcriber (Tech Vision v27.0):
+ * - Direct native AudioRecord 16kHz 16-bit mono PCM -> WAV capture (eliminates MediaRecorder
+ *   AAC_ADTS prepare lag, OEM header bugs, and short-clip stop crashes!).
+ * - Automatically detects Android 10+ (API 29+) Internal Audio Mix when MediaProjection is active.
+ * - Measures real microphone amplitude so silent/muted captures report cleanly.
+ * - Plays distinct WhatsApp-style Start/End chimes + ready announcement.
+ * - Fast 16-second deadline across gemini-2.5-flash (thinkingBudget=0), gemini-flash-latest,
+ *   and gemini-2.0-flash with automatic HTTP 400 retry.
  */
 class VoiceTranscriber {
     interface Listener {
@@ -32,14 +33,13 @@ class VoiceTranscriber {
     }
 
     private static final int SAMPLE_RATE = 16000;
+    private static final long MAX_PCM_BYTES = SAMPLE_RATE * 2L * 90L; // max 90 seconds (~2.88 MB)
     private final Context rawCtx;
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private MediaRecorder recorder;
     private AudioRecord micRec, internalRec;
     private Thread pcmThread;
-    private ByteArrayOutputStream mixedPcm;
-    private File audioFile;
-    private String currentMime = "audio/aac";
+    private ByteArrayOutputStream pcmOut;
+    private volatile int peakAmp;
     private final Object pcmLock = new Object();
     private volatile boolean recording, starting, busy, cancelled, usingInternalMix;
     private long recordingStartedAt;
@@ -60,7 +60,7 @@ class VoiceTranscriber {
 
     void start(final Listener listener) {
         if (recording || starting || busy) return;
-        Context ctx = ctx();
+        final Context ctx = ctx();
         if (ctx.checkSelfPermission("android.permission.RECORD_AUDIO") != 0) {
             if (listener != null) listener.onError(Ui.t(ctx, "Allow microphone permission first", "ಮೊದಲು ಮೈಕ್ರೋಫೋನ್ ಅನುಮತಿ ನೀಡಿ"));
             return;
@@ -90,72 +90,73 @@ class VoiceTranscriber {
         Context ctx = ctx();
         starting = false;
         usingInternalMix = false;
-        currentMime = "audio/aac";
+        peakAmp = 0;
 
-        // Attempt Android 10+ (API 29+) Microphone + Internal Playback Audio mix when MediaProjection is active!
+        // Try Android 10+ Mic + Internal Playback mix when MediaProjection is active
         if (Build.VERSION.SDK_INT >= 29) {
             MediaProjection proj = Quick.getActiveProjection();
-            if (proj != null && beginMixedPcmCapture(proj, mySession, listener)) {
+            if (proj != null && beginPcmCapture(proj, mySession, listener)) {
                 return;
             }
         }
-
-        // Standard fast Mic-only AAC fallback
-        try {
-            audioFile = new File(ctx.getCacheDir(), "tv_voice_" + mySession + ".aac");
-            if (audioFile.exists()) audioFile.delete();
-            MediaRecorder r = Ui.makeMediaRecorder(ctx);
-            r.setAudioSource(MediaRecorder.AudioSource.MIC);
-            r.setOutputFormat(MediaRecorder.OutputFormat.AAC_ADTS);
-            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
-            r.setAudioSamplingRate(SAMPLE_RATE);
-            r.setAudioEncodingBitRate(24000);
-            r.setMaxDuration(180000);
-            r.setOutputFile(audioFile.getPath());
-            r.prepare();
-            r.start();
-            recorder = r;
-            recordingStartedAt = System.currentTimeMillis();
-            recording = true;
-            if (listener != null) listener.onRecordingStarted();
-        } catch (Throwable e) {
-            releaseAll();
-            recording = false;
-            if (listener != null) listener.onError(Ui.t(ctx, "Mic failed: ", "ಮೈಕ್ ಪ್ರಾರಂಭವಾಗಲಿಲ್ಲ: ") + e.getMessage());
+        // Standard rock-solid Mic-only 16kHz PCM -> WAV capture
+        if (!beginPcmCapture(null, mySession, listener)) {
+            if (listener != null) listener.onError(Ui.t(ctx, "Mic failed to start", "ಮೈಕ್ ಪ್ರಾರಂಭವಾಗಲಿಲ್ಲ"));
         }
     }
 
-    private boolean beginMixedPcmCapture(MediaProjection proj, final int mySession, Listener listener) {
-        if (Build.VERSION.SDK_INT < 29) return false;
+    private boolean beginPcmCapture(MediaProjection proj, final int mySession, Listener listener) {
         AudioRecord iRec = null, mRec = null;
         try {
             int minBuf = Math.max(4096, AudioRecord.getMinBufferSize(
                     SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT));
-            AudioFormat fmt = new AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(SAMPLE_RATE)
-                    .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-                    .build();
 
-            AudioPlaybackCaptureConfiguration capCfg = new AudioPlaybackCaptureConfiguration.Builder(proj)
-                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-                    .addMatchingUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                    .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-                    .addMatchingUsage(AudioAttributes.USAGE_GAME)
-                    .build();
+            if (proj != null && Build.VERSION.SDK_INT >= 29) {
+                try {
+                    AudioFormat fmt = new AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(SAMPLE_RATE)
+                            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                            .build();
+                    AudioPlaybackCaptureConfiguration capCfg = new AudioPlaybackCaptureConfiguration.Builder(proj)
+                            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                            .addMatchingUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                            .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                            .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                            .build();
+                    iRec = new AudioRecord.Builder()
+                            .setAudioPlaybackCaptureConfig(capCfg)
+                            .setAudioFormat(fmt)
+                            .setBufferSizeInBytes(minBuf * 2)
+                            .build();
+                    if (iRec.getState() != AudioRecord.STATE_INITIALIZED) {
+                        try { iRec.release(); } catch (Throwable ignored) { }
+                        iRec = null;
+                    }
+                } catch (Throwable ignored) {
+                    if (iRec != null) try { iRec.release(); } catch (Throwable ig2) { }
+                    iRec = null;
+                }
+            }
 
-            iRec = new AudioRecord.Builder()
-                    .setAudioPlaybackCaptureConfig(capCfg)
-                    .setAudioFormat(fmt)
-                    .setBufferSizeInBytes(minBuf * 2)
-                    .build();
-
-            mRec = new AudioRecord(
-                    MediaRecorder.AudioSource.MIC, SAMPLE_RATE,
-                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf * 2);
-
-            if (iRec.getState() != AudioRecord.STATE_INITIALIZED || mRec.getState() != AudioRecord.STATE_INITIALIZED) {
-                try { iRec.release(); } catch (Throwable ignored) { }
+            // Try VOICE_RECOGNITION first (best clarity for speech-to-text!), fallback to MIC
+            try {
+                mRec = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE,
+                        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf * 2);
+                if (mRec.getState() != AudioRecord.STATE_INITIALIZED) {
+                    mRec.release();
+                    mRec = null;
+                }
+            } catch (Throwable ignored) {
+                if (mRec != null) try { mRec.release(); } catch (Throwable ig2) { }
+                mRec = null;
+            }
+            if (mRec == null) {
+                mRec = new AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE,
+                        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf * 2);
+            }
+            if (mRec.getState() != AudioRecord.STATE_INITIALIZED) {
+                if (iRec != null) try { iRec.release(); } catch (Throwable ignored) { }
                 try { mRec.release(); } catch (Throwable ignored) { }
                 return false;
             }
@@ -163,21 +164,19 @@ class VoiceTranscriber {
             synchronized (pcmLock) {
                 internalRec = iRec;
                 micRec = mRec;
-                mixedPcm = new ByteArrayOutputStream();
-                currentMime = "audio/wav";
-                usingInternalMix = true;
+                pcmOut = new ByteArrayOutputStream(32768);
+                usingInternalMix = (iRec != null);
                 recordingStartedAt = System.currentTimeMillis();
                 recording = true;
-                internalRec.startRecording();
+                if (internalRec != null) internalRec.startRecording();
                 micRec.startRecording();
             }
 
-            pcmThread = new Thread("TV_AudioMix") {
+            pcmThread = new Thread("TV_VoicePcm") {
                 public void run() {
                     short[] mb = new short[1024];
                     short[] ib = new short[1024];
                     byte[] out = new byte[2048];
-                    long maxBytes = SAMPLE_RATE * 2L * 120L; // up to 2 minutes
                     while (recording && !cancelled && mySession == sessionId) {
                         int mn = 0, in = 0;
                         AudioRecord mr, ir;
@@ -199,18 +198,22 @@ class VoiceTranscriber {
                             try { Thread.sleep(10); } catch (InterruptedException ignored) { break; }
                             continue;
                         }
+                        int localPeak = 0;
                         for (int i = 0; i < count; i++) {
                             int mv = i < mn ? mb[i] : 0;
                             int iv = i < in ? ib[i] : 0;
                             int mixed = mv + iv;
                             if (mixed > 32767) mixed = 32767;
                             if (mixed < -32768) mixed = -32768;
+                            int abs = Math.abs(mixed);
+                            if (abs > localPeak) localPeak = abs;
                             out[i * 2] = (byte) (mixed & 0xFF);
                             out[i * 2 + 1] = (byte) ((mixed >> 8) & 0xFF);
                         }
+                        if (localPeak > peakAmp) peakAmp = localPeak;
                         synchronized (pcmLock) {
-                            if (mixedPcm != null && mixedPcm.size() < maxBytes) {
-                                mixedPcm.write(out, 0, count * 2);
+                            if (pcmOut != null && pcmOut.size() < MAX_PCM_BYTES) {
+                                pcmOut.write(out, 0, count * 2);
                             }
                         }
                     }
@@ -241,36 +244,23 @@ class VoiceTranscriber {
 
         final Context ctx = ctx();
         final int mySession = sessionId;
-        final boolean wasMixed = usingInternalMix;
-        final String mime = currentMime;
-        final File target = audioFile;
-        byte[] capturedBytes = null;
-
-        if (wasMixed) {
-            Thread pt = pcmThread;
-            if (pt != null) {
-                try { pt.join(500); } catch (Throwable ignored) { }
-            }
-            synchronized (pcmLock) {
-                if (mixedPcm != null && mixedPcm.size() >= 1600) {
-                    capturedBytes = wrapWav16k(mixedPcm.toByteArray());
-                }
-            }
-            releaseAll();
-        } else {
-            long elapsed = System.currentTimeMillis() - recordingStartedAt;
-            try {
-                if (recorder != null && elapsed >= 180) recorder.stop();
-            } catch (Throwable ignored) { }
-            releaseAll();
-            if (target != null && target.exists() && target.length() >= 700) {
-                try { capturedBytes = Tools.bytes(new FileInputStream(target)); } catch (Throwable ignored) { }
-            }
-            if (target != null) try { target.delete(); } catch (Throwable ignored) { }
+        final int peak = peakAmp;
+        Thread pt = pcmThread;
+        if (pt != null) {
+            try { pt.join(600); } catch (Throwable ignored) { }
         }
+        byte[] rawPcm = null;
+        synchronized (pcmLock) {
+            if (pcmOut != null) rawPcm = pcmOut.toByteArray();
+        }
+        releaseAll();
 
-        if (capturedBytes == null || capturedBytes.length < 700) {
+        if (rawPcm == null || rawPcm.length < 3200) {
             if (listener != null) listener.onError(Ui.t(ctx, "Too short, nothing recorded", "ತುಂಬಾ ಚಿಕ್ಕದಾಗಿದೆ, ರೆಕಾರ್ಡ್ ಆಗಲಿಲ್ಲ"));
+            return;
+        }
+        if (peak < 120) {
+            if (listener != null) listener.onError(Ui.t(ctx, "No voice heard. Check microphone.", "ಧ್ವನಿ ಕೇಳಿಸಲಿಲ್ಲ. ಮೈಕ್ರೋಫೋನ್ ಪರಿಶೀಲಿಸಿ."));
             return;
         }
 
@@ -281,14 +271,14 @@ class VoiceTranscriber {
             return;
         }
 
-        final byte[] payloadAudio = capturedBytes;
+        final byte[] wavBytes = wrapWav16k(rawPcm);
         busy = true;
         if (listener != null) listener.onTranscribing();
         new Thread("TV_Transcribe") {
             public void run() {
                 String out = null, err = null;
                 try {
-                    out = transcribeWithGemini(key, payloadAudio, mime);
+                    out = transcribeWithGemini(key, wavBytes, "audio/wav");
                 } catch (Throwable e) {
                     err = String.valueOf(e.getMessage());
                 }
@@ -302,12 +292,11 @@ class VoiceTranscriber {
                         } else if (result == null || result.trim().length() == 0) {
                             if (listener != null) listener.onError(Ui.t(ctx, "No speech detected", "ಧ್ವನಿ ಕೇಳಿಸಲಿಲ್ಲ"));
                         } else {
-                            // Notify user that text is ready & saved to clipboard!
                             Ui.playOpenChime();
                             Ui.speakAnnouncement(ctx, Ui.t(ctx,
                                     "Your text is ready, saved to your clipboard",
                                     "Your text is ready, saved to your clipboard. ನಿಮ್ಮ ಟೆಕ್ಸ್ಟ್ ಸಿದ್ಧವಾಗಿದೆ, ಕ್ಲಿಪ್‌ಬೋರ್ಡ್‌ನಲ್ಲಿ ಸೇವ್ ಆಗಿದೆ"));
-                            if (listener != null) listener.onResult(result);
+                            if (listener != null) listener.onResult(result.trim());
                         }
                     }
                 });
@@ -322,16 +311,11 @@ class VoiceTranscriber {
         starting = false;
         busy = false;
         releaseAll();
-        if (audioFile != null) { try { audioFile.delete(); } catch (Throwable ignored) { } }
         if (listener != null) listener.onCancelled();
     }
 
     private void releaseAll() {
         synchronized (pcmLock) {
-            if (recorder != null) {
-                try { recorder.release(); } catch (Throwable ignored) { }
-                recorder = null;
-            }
             if (micRec != null) {
                 try { micRec.stop(); } catch (Throwable ignored) { }
                 try { micRec.release(); } catch (Throwable ignored) { }
@@ -343,7 +327,7 @@ class VoiceTranscriber {
                 internalRec = null;
             }
             pcmThread = null;
-            mixedPcm = null;
+            pcmOut = null;
         }
     }
 
@@ -376,7 +360,7 @@ class VoiceTranscriber {
     }
 
     static String transcribeWithGemini(String key, byte[] audio) throws Exception {
-        return transcribeWithGemini(key, audio, "audio/aac");
+        return transcribeWithGemini(key, audio, "audio/wav");
     }
 
     static String transcribeWithGemini(String key, byte[] audio, String mimeType) throws Exception {
@@ -386,7 +370,7 @@ class VoiceTranscriber {
                 + "Output ONLY the exact transcribed text with zero commentary or quotes.";
         JSONArray parts = new JSONArray()
                 .put(new JSONObject().put("inline_data", new JSONObject()
-                        .put("mime_type", mimeType == null ? "audio/aac" : mimeType)
+                        .put("mime_type", mimeType == null ? "audio/wav" : mimeType)
                         .put("data", Base64.encodeToString(audio, Base64.NO_WRAP))))
                 .put(new JSONObject().put("text", prompt));
         JSONObject fastBody = new JSONObject()
@@ -398,15 +382,14 @@ class VoiceTranscriber {
                 .put("contents", new JSONArray().put(new JSONObject().put("parts", parts)))
                 .put("generationConfig", new JSONObject().put("temperature", 0.0));
 
-        // Strict sub-10 second total budget after Stop!
-        final long deadline = System.currentTimeMillis() + 9200L;
+        final long deadline = System.currentTimeMillis() + 16000L;
         Exception last = null;
         String[] models = new String[]{"gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"};
         for (int i = 0; i < models.length; i++) {
             long remaining = deadline - System.currentTimeMillis();
-            if (remaining < 1200L) break;
-            int readTimeout = (int) Math.min(6200L, Math.max(1500L, remaining - 300L));
-            int connTimeout = (int) Math.min(3500L, Math.max(1200L, remaining / 2));
+            if (remaining < 1800L) break;
+            int readTimeout = (int) Math.min(9500L, Math.max(2200L, remaining - 400L));
+            int connTimeout = (int) Math.min(4500L, Math.max(1500L, remaining / 2));
             String model = models[i];
             boolean tryFast = !model.startsWith("gemini-2.0");
             try {
@@ -414,13 +397,12 @@ class VoiceTranscriber {
                 if (res != null && res.length() > 0) return res;
             } catch (Exception e) {
                 last = e;
-                // Retry once without thinkingConfig if the endpoint rejected it with HTTP 400
                 if (tryFast && String.valueOf(e.getMessage()).contains("HTTP 400")) {
                     long rem2 = deadline - System.currentTimeMillis();
-                    if (rem2 >= 1500L) {
+                    if (rem2 >= 2000L) {
                         try {
                             String res2 = postTranscribe(key, model, plainBody.toString(),
-                                    (int) Math.min(2500L, rem2 / 2), (int) Math.min(5000L, rem2 - 200L));
+                                    (int) Math.min(3500L, rem2 / 2), (int) Math.min(7000L, rem2 - 300L));
                             if (res2 != null && res2.length() > 0) return res2;
                         } catch (Exception e2) {
                             last = e2;

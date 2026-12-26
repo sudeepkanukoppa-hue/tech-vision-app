@@ -1,29 +1,38 @@
 package com.sudeep.va;
 
 import android.content.Context;
+import android.content.res.AssetFileDescriptor;
 import android.content.res.AssetManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
 import android.graphics.pdf.PdfRenderer;
+import android.media.ExifInterface;
 import android.os.ParcelFileDescriptor;
 import java.io.*;
 import java.lang.reflect.Method;
 import java.util.*;
 
 /**
- * Reflection-safe On-Device Offline OCR Engine (Tesseract4Android 4.9.0 + Google ML Kit).
- *
- * - Automatically copies bundled traineddata models (eng.traineddata, kan.traineddata,
- *   hin.traineddata if present) from assets/tessdata/ into app-private files/tessdata/
- *   atomically on first launch (safe across app updates!).
- * - Uses Tesseract4Android (com.googlecode.tesseract.android.TessBaseAPI) via reflection
- *   when compiled with Gradle / GitHub Actions.
- * - Falls back to Google ML Kit Text Recognition (Latin / Devanagari) via reflection
- *   when present.
- * - Compiles cleanly with zero external jars under build.sh too!
+ * High-Accuracy On-Device Offline OCR Engine (Tech Vision v27.0):
+ * - EXIF orientation auto-rotation so sideways/upside-down camera photos read accurately.
+ * - Optimal 300-DPI scaling (upscales small photos, renders PDFs up to 2400px crisp white).
+ * - Bradley integral-image adaptive thresholding for Tesseract4Android (removes shadows,
+ *   yellow paper tint, uneven flash, and low-contrast backgrounds).
+ * - Proper LSTM configuration: OEM_LSTM_ONLY (1), PSM_AUTO (3, multi-column aware),
+ *   preserve_interword_spaces=1, user_defined_dpi=300.
+ * - Smart multi-engine routing:
+ *     * English: Google ML Kit Latin + Tesseract eng (no Kannada noise pollution!)
+ *     * Kannada: Tesseract kan+eng (with kan-only retry on low confidence) + ML Kit Latin fallback
+ *     * Hindi:   Google ML Kit Devanagari + Tesseract hin+eng (if bundled)
+ * - Compiles cleanly with zero external jars under build.sh AND links full native engines
+ *   automatically under Gradle / GitHub Actions.
  */
 class LocalTessOcr {
     private static final String[] MODEL_FILES = {"eng.traineddata", "kan.traineddata", "hin.traineddata"};
+    private static final int OEM_LSTM_ONLY = 1;
+    private static final int PSM_AUTO = 3;
+    private static final int PSM_SINGLE_BLOCK = 6;
     private static final Object COPY_LOCK = new Object();
     private static volatile boolean copyAttempted;
 
@@ -71,7 +80,7 @@ class LocalTessOcr {
                     try {
                         in = am.open("tessdata/" + name);
                         fos = new FileOutputStream(tmp);
-                        byte[] buf = new byte[16384];
+                        byte[] buf = new byte[32768];
                         int n;
                         while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
                         fos.flush();
@@ -96,7 +105,7 @@ class LocalTessOcr {
     }
 
     private static long assetSize(AssetManager am, String path) {
-        android.content.res.AssetFileDescriptor afd = null;
+        AssetFileDescriptor afd = null;
         try {
             afd = am.openFd(path);
             return afd.getLength();
@@ -107,7 +116,6 @@ class LocalTessOcr {
         }
     }
 
-    /** Returns true if at least one offline model file exists inside files/tessdata/. */
     static boolean hasBundledModels(Context ctx) {
         if (ctx == null) return false;
         File dir = new File(ctx.getFilesDir(), "tessdata");
@@ -118,7 +126,6 @@ class LocalTessOcr {
         return false;
     }
 
-    /** Returns true if Tesseract4Android native library is linked in this build. */
     static boolean isTesseractAvailable() {
         try {
             Class.forName("com.googlecode.tesseract.android.TessBaseAPI");
@@ -128,7 +135,6 @@ class LocalTessOcr {
         }
     }
 
-    /** Returns true if Google ML Kit Text Recognition is linked in this build. */
     static boolean isMlKitAvailable() {
         try {
             Class.forName("com.google.mlkit.vision.text.TextRecognition");
@@ -142,47 +148,134 @@ class LocalTessOcr {
         return isTesseractAvailable() || isMlKitAvailable();
     }
 
-    /** Recognizes text from raw image bytes using offline Tesseract4Android (kan+eng / hin+eng / eng) or ML Kit. */
+    /** Recognizes text from raw image bytes with EXIF rotation, optimal scaling, and preprocessing. */
     static String recognizeImage(Context ctx, byte[] imageBytes, String langPref) {
         if (ctx == null || imageBytes == null || imageBytes.length == 0 || !isAnyEngineAvailable()) return "";
-        Bitmap bmp = null;
+        Bitmap raw = null;
+        Bitmap oriented = null;
         try {
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
             BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.length, bounds);
             int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
             int sample = 1;
-            while (maxDim / sample > 2000) sample *= 2;
+            while (maxDim / sample > 2600) sample *= 2;
             BitmapFactory.Options opts = new BitmapFactory.Options();
             opts.inSampleSize = sample;
             opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
-            bmp = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.length, opts);
-            if (bmp == null) return "";
-            return recognizeBitmap(ctx, bmp, langPref);
+            raw = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.length, opts);
+            if (raw == null) return "";
+
+            int deg = readExifRotation(imageBytes);
+            oriented = rotateAndScale(raw, deg, 1600, 2400);
+            if (oriented != raw) {
+                raw.recycle();
+                raw = null;
+            }
+            return recognizeBitmap(ctx, oriented, langPref);
         } catch (Throwable e) {
             return "";
         } finally {
-            if (bmp != null) try { bmp.recycle(); } catch (Throwable ignored) { }
+            if (raw != null) try { raw.recycle(); } catch (Throwable ignored) { }
+            if (oriented != null) try { oriented.recycle(); } catch (Throwable ignored) { }
         }
     }
 
-    /** Recognizes text from a Bitmap using offline Tesseract4Android first, then ML Kit fallback. */
+    /** High-accuracy Bitmap recognition combining preprocessed Tesseract4Android + ML Kit. */
     static String recognizeBitmap(Context ctx, Bitmap bmp, String langPref) {
         if (ctx == null || bmp == null) return "";
         ensureModelsSync(ctx);
 
-        if (isTesseractAvailable() && hasBundledModels(ctx)) {
-            String tText = recognizeWithTesseract(ctx, bmp, langPref);
-            if (tText != null && tText.trim().length() > 0) return tText.trim();
+        String pref = langPref == null ? "" : langPref.toLowerCase(Locale.US);
+        boolean wantKan = pref.contains("kannada") || pref.contains("kn");
+        boolean wantHin = pref.contains("hindi") || pref.contains("hi");
+        boolean hasTess = isTesseractAvailable() && hasBundledModels(ctx);
+        boolean hasMl = isMlKitAvailable();
+
+        // 1. ENGLISH mode: ML Kit Latin is super accurate on phone photos, compare with Tesseract eng
+        if (!wantKan && !wantHin) {
+            String mlText = hasMl ? cleanOcrText(recognizeWithMlKit(bmp, "en")) : "";
+            String tText = "";
+            int tConf = 0;
+            if (hasTess && hasModel(ctx, "eng.traineddata")) {
+                Bitmap prep = null;
+                try {
+                    prep = preprocessForTesseract(bmp);
+                    TessResult tr = recognizeWithTesseract(ctx, prep, "eng", PSM_AUTO);
+                    tText = cleanOcrText(tr.text);
+                    tConf = tr.confidence;
+                } finally {
+                    if (prep != null && prep != bmp) try { prep.recycle(); } catch (Throwable ignored) { }
+                }
+            }
+            if (mlText.length() > 0 && tText.length() == 0) return mlText;
+            if (tText.length() > 0 && mlText.length() == 0) return tText;
+            if (tConf >= 82 && tText.length() > mlText.length() * 1.15) return tText;
+            return mlText.length() > 0 ? mlText : tText;
         }
-        if (isMlKitAvailable()) {
-            String mText = recognizeWithMlKit(bmp, langPref);
-            if (mText != null && mText.trim().length() > 0) return mText.trim();
+
+        // 2. HINDI mode: ML Kit Devanagari + Tesseract hin+eng if present
+        if (wantHin) {
+            String mlText = hasMl ? cleanOcrText(recognizeWithMlKit(bmp, "hi")) : "";
+            String tText = "";
+            int tConf = 0;
+            if (hasTess && hasModel(ctx, "hin.traineddata")) {
+                Bitmap prep = null;
+                try {
+                    prep = preprocessForTesseract(bmp);
+                    String langs = hasModel(ctx, "eng.traineddata") ? "hin+eng" : "hin";
+                    TessResult tr = recognizeWithTesseract(ctx, prep, langs, PSM_AUTO);
+                    tText = cleanOcrText(tr.text);
+                    tConf = tr.confidence;
+                } finally {
+                    if (prep != null && prep != bmp) try { prep.recycle(); } catch (Throwable ignored) { }
+                }
+            }
+            if (mlText.length() > 0 && tConf < 78) return mlText;
+            return tText.length() > 0 ? tText : mlText;
+        }
+
+        // 3. KANNADA mode: Preprocessed 300-DPI Tesseract (kan+eng, with kan-only retry + PSM_SINGLE_BLOCK retry)
+        if (hasTess) {
+            Bitmap prep = null;
+            try {
+                prep = preprocessForTesseract(bmp);
+                String primaryLangs = (hasModel(ctx, "kan.traineddata") && hasModel(ctx, "eng.traineddata"))
+                        ? "kan+eng" : (hasModel(ctx, "kan.traineddata") ? "kan" : "eng");
+                TessResult best = recognizeWithTesseract(ctx, prep, primaryLangs, PSM_AUTO);
+
+                // If mixed kan+eng had low confidence, also try pure kan (avoids Latin confusion on Kannada ottaksharas!)
+                if (hasModel(ctx, "kan.traineddata") && best.confidence < 66) {
+                    TessResult kanOnly = recognizeWithTesseract(ctx, prep, "kan", PSM_AUTO);
+                    if (scoreResult(kanOnly) > scoreResult(best)) best = kanOnly;
+                }
+                // If still weak, try single-block mode on original contrast-stretched grayscale
+                if (best.confidence < 58 && countChars(best.text) < 40) {
+                    TessResult blk = recognizeWithTesseract(ctx, prep, primaryLangs, PSM_SINGLE_BLOCK);
+                    if (scoreResult(blk) > scoreResult(best)) best = blk;
+                }
+
+                String cleaned = cleanOcrText(best.text);
+                // If zero Kannada script was found and ML Kit is available, also check ML Kit Latin (for English pages while app is in Kannada!)
+                if (hasMl && !containsKannada(cleaned)) {
+                    String mlEn = cleanOcrText(recognizeWithMlKit(bmp, "en"));
+                    if (mlEn.length() > cleaned.length() * 0.7 && mlEn.length() >= 8) {
+                        return mlEn;
+                    }
+                }
+                if (cleaned.length() > 0) return cleaned;
+            } finally {
+                if (prep != null && prep != bmp) try { prep.recycle(); } catch (Throwable ignored) { }
+            }
+        }
+
+        if (hasMl) {
+            return cleanOcrText(recognizeWithMlKit(bmp, "en"));
         }
         return "";
     }
 
-    /** Renders scanned PDF pages via PdfRenderer and runs offline OCR on each page. */
+    /** Renders scanned PDF pages at ~300 DPI (up to 2400px) and runs offline OCR on each page. */
     static String ocrPdf(Context ctx, byte[] rawPdf, String langPref) {
         if (ctx == null || rawPdf == null || rawPdf.length == 0 || !isAnyEngineAvailable()) return "";
         ensureModelsSync(ctx);
@@ -200,7 +293,9 @@ class LocalTessOcr {
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < count; i++) {
                 PdfRenderer.Page page = renderer.openPage(i);
-                int w = Math.min(1650, Math.max(1000, page.getWidth() * 2));
+                int maxPage = Math.max(page.getWidth(), page.getHeight());
+                float scale = Math.min(4.0f, Math.max(2.2f, 2200f / Math.max(1, maxPage)));
+                int w = Math.min(2400, Math.max(1200, Math.round(page.getWidth() * scale)));
                 int h = Math.round((float) page.getHeight() * w / Math.max(1, page.getWidth()));
                 Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
                 bmp.eraseColor(0xFFFFFFFF);
@@ -224,42 +319,192 @@ class LocalTessOcr {
         }
     }
 
-    private static String pickLanguages(Context ctx, String langPref) {
-        File dir = new File(ctx.getFilesDir(), "tessdata");
-        boolean hasKan = new File(dir, "kan.traineddata").length() > 100000L;
-        boolean hasEng = new File(dir, "eng.traineddata").length() > 100000L;
-        boolean hasHin = new File(dir, "hin.traineddata").length() > 100000L;
-        String pref = langPref == null ? "" : langPref.toLowerCase(Locale.US);
-        if (pref.contains("kannada") || pref.contains("kn")) {
-            if (hasKan && hasEng) return "kan+eng";
-            if (hasKan) return "kan";
-        } else if (pref.contains("hindi") || pref.contains("hi")) {
-            if (hasHin && hasEng) return "hin+eng";
-            if (hasHin) return "hin";
-        }
-        // Mixed fallback: Kannada + English when both exist, else English
-        if (hasKan && hasEng) return "kan+eng";
-        if (hasEng) return "eng";
-        if (hasKan) return "kan";
-        if (hasHin) return "hin";
-        return "eng";
+    private static boolean hasModel(Context ctx, String name) {
+        File f = new File(new File(ctx.getFilesDir(), "tessdata"), name);
+        return f.exists() && f.length() > 100000L;
     }
 
-    private static String recognizeWithTesseract(Context ctx, Bitmap bmp, String langPref) {
+    private static int readExifRotation(byte[] bytes) {
+        try {
+            ExifInterface exif = new ExifInterface(new ByteArrayInputStream(bytes));
+            int o = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+            if (o == ExifInterface.ORIENTATION_ROTATE_90) return 90;
+            if (o == ExifInterface.ORIENTATION_ROTATE_180) return 180;
+            if (o == ExifInterface.ORIENTATION_ROTATE_270) return 270;
+        } catch (Throwable ignored) { }
+        return 0;
+    }
+
+    private static Bitmap rotateAndScale(Bitmap src, int degrees, int minMaxSide, int maxSide) {
+        int w = src.getWidth(), h = src.getHeight();
+        int longest = Math.max(w, h);
+        float scale = 1f;
+        if (longest < minMaxSide && longest > 0) {
+            scale = Math.min(2.2f, (float) minMaxSide / longest);
+        } else if (longest > maxSide) {
+            scale = (float) maxSide / longest;
+        }
+        if (degrees == 0 && Math.abs(scale - 1f) < 0.04f) return src;
+        Matrix m = new Matrix();
+        if (scale != 1f) m.postScale(scale, scale);
+        if (degrees != 0) m.postRotate(degrees);
+        Bitmap out = Bitmap.createBitmap(src, 0, 0, w, h, m, true);
+        return out != null ? out : src;
+    }
+
+    /**
+     * Bradley integral-image adaptive thresholding:
+     * Turns shadowy, yellow, or low-contrast phone photos into crisp black text on pure white paper,
+     * dramatically improving Tesseract LSTM accuracy on Kannada ottaksharas and small English fonts!
+     */
+    private static Bitmap preprocessForTesseract(Bitmap src) {
+        try {
+            int w = src.getWidth(), h = src.getHeight();
+            int total = w * h;
+            if (total <= 0 || total > 6500000) return src;
+            int[] px = new int[total];
+            src.getPixels(px, 0, w, 0, 0, w, h);
+
+            int[] gray = new int[total];
+            int minG = 255, maxG = 0;
+            for (int i = 0; i < total; i++) {
+                int c = px[i];
+                int g = (((c >> 16) & 0xFF) * 299 + ((c >> 8) & 0xFF) * 587 + (c & 0xFF) * 114) / 1000;
+                gray[i] = g;
+                if (g < minG) minG = g;
+                if (g > maxG) maxG = g;
+            }
+            // Mild contrast stretch first
+            int span = Math.max(1, maxG - minG);
+            if (span < 210) {
+                for (int i = 0; i < total; i++) {
+                    gray[i] = ((gray[i] - minG) * 255) / span;
+                }
+            }
+
+            // Build integral image using long[] to avoid overflow
+            long[] integral = new long[total];
+            for (int y = 0; y < h; y++) {
+                long rowSum = 0;
+                int rowOff = y * w;
+                int prevOff = rowOff - w;
+                for (int x = 0; x < w; x++) {
+                    rowSum += gray[rowOff + x];
+                    integral[rowOff + x] = (y == 0) ? rowSum : integral[prevOff + x] + rowSum;
+                }
+            }
+
+            int s = Math.max(16, Math.min(w, h) / 24);
+            int half = s / 2;
+            for (int y = 0; y < h; y++) {
+                int y1 = Math.max(0, y - half);
+                int y2 = Math.min(h - 1, y + half);
+                int rowOff = y * w;
+                for (int x = 0; x < w; x++) {
+                    int x1 = Math.max(0, x - half);
+                    int x2 = Math.min(w - 1, x + half);
+                    int count = (x2 - x1 + 1) * (y2 - y1 + 1);
+                    long sum = integral[y2 * w + x2];
+                    if (y1 > 0) sum -= integral[(y1 - 1) * w + x2];
+                    if (x1 > 0) sum -= integral[y2 * w + (x1 - 1)];
+                    if (y1 > 0 && x1 > 0) sum += integral[(y1 - 1) * w + (x1 - 1)];
+                    // Threshold at 86% of local mean -> crisp black text on pure white
+                    boolean dark = (gray[rowOff + x] * (long) count) < (sum * 86L / 100L);
+                    px[rowOff + x] = dark ? 0xFF000000 : 0xFFFFFFFF;
+                }
+            }
+            Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            out.setPixels(px, 0, w, 0, 0, w, h);
+            return out;
+        } catch (Throwable e) {
+            return src;
+        }
+    }
+
+    private static class TessResult {
+        final String text;
+        final int confidence;
+        TessResult(String text, int confidence) {
+            this.text = text == null ? "" : text;
+            this.confidence = confidence;
+        }
+    }
+
+    private static double scoreResult(TessResult r) {
+        if (r == null) return 0;
+        int len = countChars(r.text);
+        if (len == 0) return 0;
+        return r.confidence * 1.2 + Math.min(len, 600) * 0.08;
+    }
+
+    private static int countChars(String s) {
+        if (s == null) return 0;
+        int n = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (Character.isLetterOrDigit(ch) || (ch >= 0x0C80 && ch <= 0x0CFF) || (ch >= 0x0900 && ch <= 0x097F)) n++;
+        }
+        return n;
+    }
+
+    private static boolean containsKannada(String s) {
+        if (s == null) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch >= 0x0C80 && ch <= 0x0CFF) return true;
+        }
+        return false;
+    }
+
+    private static String cleanOcrText(String raw) {
+        if (raw == null) return "";
+        String[] lines = raw.replace("\r", "").split("\n");
+        StringBuilder sb = new StringBuilder();
+        for (String ln : lines) {
+            String t = ln.trim().replaceAll("[ \\t]{2,}", " ");
+            if (t.length() == 0) {
+                if (sb.length() > 0 && sb.charAt(sb.length() - 1) != '\n') sb.append('\n');
+                continue;
+            }
+            // Skip stray single-symbol border artifacts like "|", "~", "_"
+            if (t.length() == 1 && !Character.isLetterOrDigit(t.charAt(0))) continue;
+            if (t.matches("^[|_~`^\\\\/]+$")) continue;
+            sb.append(t).append('\n');
+        }
+        return sb.toString().replaceAll("\\n{3,}", "\n\n").trim();
+    }
+
+    private static TessResult recognizeWithTesseract(Context ctx, Bitmap bmp, String langs, int psm) {
         Object api = null;
         try {
             Class<?> cls = Class.forName("com.googlecode.tesseract.android.TessBaseAPI");
             api = cls.getDeclaredConstructor().newInstance();
-            Method init = cls.getMethod("init", String.class, String.class);
             String dataPath = ctx.getFilesDir().getAbsolutePath();
-            String langs = pickLanguages(ctx, langPref);
-            Boolean ok = (Boolean) init.invoke(api, dataPath, langs);
-            if (ok == null || !ok) return "";
+            Boolean ok;
+            try {
+                Method init3 = cls.getMethod("init", String.class, String.class, int.class);
+                ok = (Boolean) init3.invoke(api, dataPath, langs, OEM_LSTM_ONLY);
+            } catch (NoSuchMethodException e) {
+                Method init2 = cls.getMethod("init", String.class, String.class);
+                ok = (Boolean) init2.invoke(api, dataPath, langs);
+            }
+            if (ok == null || !ok) return new TessResult("", 0);
+            try { cls.getMethod("setPageSegMode", int.class).invoke(api, psm); } catch (Throwable ignored) { }
+            try {
+                Method sv = cls.getMethod("setVariable", String.class, String.class);
+                sv.invoke(api, "preserve_interword_spaces", "1");
+                sv.invoke(api, "user_defined_dpi", "300");
+            } catch (Throwable ignored) { }
             cls.getMethod("setImage", Bitmap.class).invoke(api, bmp);
             Object res = cls.getMethod("getUTF8Text").invoke(api);
-            return res == null ? "" : String.valueOf(res).trim();
+            int conf = 0;
+            try {
+                Object cObj = cls.getMethod("meanConfidence").invoke(api);
+                if (cObj instanceof Integer) conf = (Integer) cObj;
+            } catch (Throwable ignored) { }
+            return new TessResult(res == null ? "" : String.valueOf(res).trim(), conf);
         } catch (Throwable e) {
-            return "";
+            return new TessResult("", 0);
         } finally {
             if (api != null) {
                 try { api.getClass().getMethod("recycle").invoke(api); } catch (Throwable ignored) { }

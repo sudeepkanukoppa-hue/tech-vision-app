@@ -246,7 +246,7 @@ public class Assist extends AccessibilityService implements Live.Listener {
     boolean pasteIntoFocused(String text) {
         if (text == null || text.length() == 0) return false;
         AccessibilityNodeInfo n = findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-        if (n == null) {
+        if (n == null || !n.isEditable()) {
             // Also scan interactive windows in case active window differs
             try {
                 for (AccessibilityWindowInfo w : getWindows()) {
@@ -263,6 +263,7 @@ public class Assist extends AccessibilityService implements Live.Listener {
                     "ಕ್ಲಿಪ್‌ಬೋರ್ಡ್‌ನಲ್ಲಿ ಸೇವ್ ಆಗಿದೆ. ಪೇಸ್ಟ್ ಮಾಡಲು ಎಡಿಟ್ ಬಾಕ್ಸ್ ಟ್ಯಾಪ್ ಮಾಡಿ."));
             return false;
         }
+        try { n.refresh(); } catch (Throwable ignored) { }
         // Try ACTION_PASTE first so cursor position & existing text are respected
         if (n.performAction(AccessibilityNodeInfo.ACTION_PASTE)) {
             toast(Ui.t(this, "Typed into text box", "ಎಡಿಟ್ ಬಾಕ್ಸ್‌ನಲ್ಲಿ ಟೈಪ್ ಆಗಿದೆ"));
