@@ -27,7 +27,9 @@ class ArticleOverlay {
     private final Db db;
     private LinearLayout root;
     private TextView titleView, statusView, bodyView;
-    private Button playPauseBtn, voiceBtn;
+    private Button playPauseBtn, voiceBtn, togglePlayerBtn;
+    private LinearLayout mediaPlayerBox;
+    private boolean playerVisible;
     private TextToSpeech tts;
     private MediaPlayer mediaPlayer;
     private boolean ttsReady, paused = true, closed, fetching;
@@ -123,37 +125,58 @@ class ArticleOverlay {
         bodyView.setOnTouchListener(st);
         root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Row 1: EXACT ORDER — Next → Pause → Play → Fast-Forward → Rewind → Previous
+        // Collapsible Media Player Toggle Row (starts HIDDEN — text-first experience!)
+        LinearLayout toggleRow = new LinearLayout(ctx);
+        toggleRow.setOrientation(LinearLayout.HORIZONTAL);
+        toggleRow.setPadding(0, Ui.dp(ctx, 6), 0, 0);
+        LinearLayout.LayoutParams tgp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tgp.rightMargin = Ui.dp(ctx, 6);
+
+        togglePlayerBtn = Ui.styledButton(ctx, "🎵 " + Ui.t(ctx, "Show Media Player", "ಮೀಡಿಯಾ ಪ್ಲೇಯರ್ ತೋರಿಸಿ"), 0xFF1E3A5F, 0xFF4FC3F7, new Runnable() {
+            public void run() {
+                playerVisible = !playerVisible;
+                if (mediaPlayerBox != null) mediaPlayerBox.setVisibility(playerVisible ? View.VISIBLE : View.GONE);
+                togglePlayerBtn.setText(playerVisible
+                        ? "🔽 " + Ui.t(ctx, "Hide Media Player", "ಮೀಡಿಯಾ ಪ್ಲೇಯರ್ ಮರೆಮಾಡಿ")
+                        : "🎵 " + Ui.t(ctx, "Show Media Player", "ಮೀಡಿಯಾ ಪ್ಲೇಯರ್ ತೋರಿಸಿ"));
+                togglePlayerBtn.setContentDescription(togglePlayerBtn.getText());
+            }
+        });
+        togglePlayerBtn.setTextSize(12);
+        togglePlayerBtn.setContentDescription(Ui.t(ctx, "Show Media Player", "ಮೀಡಿಯಾ ಪ್ಲೇಯರ್ ತೋರಿಸಿ"));
+        toggleRow.addView(togglePlayerBtn, tgp);
+
+        Button askBtn = Ui.styledButton(ctx, "❓ " + Ui.t(ctx, "Ask", "ಪ್ರಶ್ನೆ"), 0xFFE65100, Color.WHITE, new Runnable() {
+            public void run() { openAskQuestionDialog(); }
+        });
+        askBtn.setTextSize(12);
+        askBtn.setContentDescription(Ui.t(ctx, "Ask a question about this article", "ಈ ಆರ್ಟಿಕಲ್ ಬಗ್ಗೆ ಪ್ರಶ್ನೆ ಕೇಳಿ"));
+        toggleRow.addView(askBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(toggleRow);
+
+        // Collapsible Media Player Box — HIDDEN by default until user taps "Show Media Player"
+        mediaPlayerBox = new LinearLayout(ctx);
+        mediaPlayerBox.setOrientation(LinearLayout.VERTICAL);
+        mediaPlayerBox.setVisibility(View.GONE);
+        mediaPlayerBox.setBackground(Ui.roundStroke(0xFF101927, 0x4429B6F6, 1, 10, ctx));
+        mediaPlayerBox.setPadding(Ui.dp(ctx, 4), Ui.dp(ctx, 6), Ui.dp(ctx, 4), Ui.dp(ctx, 6));
+        LinearLayout.LayoutParams mbp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mbp.topMargin = Ui.dp(ctx, 5);
+
+        // EXACT 7 CONTROLS:
+        //   (1) Previous Page -> (2) Rewind -> (3) Play/Pause -> (4) Fast Forward -> (5) Next Page -> (6) Save to Audio -> (7) Save to Text
         LinearLayout row1 = new LinearLayout(ctx);
         row1.setOrientation(LinearLayout.HORIZONTAL);
-        row1.setPadding(0, Ui.dp(ctx, 8), 0, 0);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, Ui.dp(ctx, 44), 1f);
         bp.setMargins(Ui.dp(ctx, 1), 0, Ui.dp(ctx, 1), 0);
 
-        Button nextB = Ui.styledButton(ctx, "⏭\n" + Ui.t(ctx, "Next", "ಮುಂದೆ"), 0xFF2E7D32, Color.WHITE, new Runnable() {
-            public void run() { nextItem(); }
+        Button prevB = Ui.styledButton(ctx, "⏮\n" + Ui.t(ctx, "Prev", "ಹಿಂದೆ"), 0xFF37474F, Color.WHITE, new Runnable() {
+            public void run() { prevPageOrItem(); }
         });
-        nextB.setTextSize(9); nextB.setPadding(1, 2, 1, 2);
-        row1.addView(nextB, bp);
-
-        Button pauseB = Ui.styledButton(ctx, "⏸\n" + Ui.t(ctx, "Pause", "ವಿರಾಮ"), 0xFFE65100, Color.WHITE, new Runnable() {
-            public void run() { pauseOnly(); }
-        });
-        pauseB.setTextSize(9); pauseB.setPadding(1, 2, 1, 2);
-        row1.addView(pauseB, bp);
-
-        playPauseBtn = Ui.styledButton(ctx, "▶\n" + Ui.t(ctx, "Play", "ಪ್ಲೇ"), 0xFF0277BD, Color.WHITE, new Runnable() {
-            public void run() { playOrResumeOnly(); }
-        });
-        playPauseBtn.setTextSize(9); playPauseBtn.setPadding(1, 2, 1, 2);
-        row1.addView(playPauseBtn, bp);
-
-        Button fwd = Ui.styledButton(ctx, "⏩\nFwd", 0xFF263238, Color.WHITE, new Runnable() {
-            public void run() { forward(); }
-        });
-        fwd.setTextSize(9); fwd.setPadding(1, 2, 1, 2);
-        fwd.setContentDescription(Ui.t(ctx, "Fast-Forward", "ಫಾಸ್ಟ್ ಫಾರ್ವರ್ಡ್"));
-        row1.addView(fwd, bp);
+        prevB.setTextSize(9); prevB.setPadding(1, 2, 1, 2);
+        prevB.setContentDescription(Ui.t(ctx, "Previous Page", "ಹಿಂದಿನ ಪುಟ"));
+        row1.addView(prevB, bp);
 
         Button rew = Ui.styledButton(ctx, "⏪\nRew", 0xFF263238, Color.WHITE, new Runnable() {
             public void run() { rewind(); }
@@ -162,19 +185,47 @@ class ArticleOverlay {
         rew.setContentDescription(Ui.t(ctx, "Rewind", "ರಿವೈಂಡ್"));
         row1.addView(rew, bp);
 
-        Button prevB = Ui.styledButton(ctx, "⏮\n" + Ui.t(ctx, "Prev", "ಹಿಂದೆ"), 0xFF37474F, Color.WHITE, new Runnable() {
-            public void run() { rewind(); }
+        playPauseBtn = Ui.styledButton(ctx, "▶\n" + Ui.t(ctx, "Play", "ಪ್ಲೇ"), 0xFF0277BD, Color.WHITE, new Runnable() {
+            public void run() { playOrResumeOnly(); }
         });
-        prevB.setTextSize(9); prevB.setPadding(1, 2, 1, 2);
-        row1.addView(prevB, bp);
-        root.addView(row1);
+        playPauseBtn.setTextSize(9); playPauseBtn.setPadding(1, 2, 1, 2);
+        playPauseBtn.setContentDescription(Ui.t(ctx, "Play or Pause", "ಪ್ಲೇ ಅಥವಾ ಪಾಸ್"));
+        row1.addView(playPauseBtn, bp);
 
-        // Row 2: Voice Selection, Save to TXT, Download (Audio)
+        Button fwd = Ui.styledButton(ctx, "⏩\nFwd", 0xFF263238, Color.WHITE, new Runnable() {
+            public void run() { forward(); }
+        });
+        fwd.setTextSize(9); fwd.setPadding(1, 2, 1, 2);
+        fwd.setContentDescription(Ui.t(ctx, "Fast Forward", "ಫಾಸ್ಟ್ ಫಾರ್ವರ್ಡ್"));
+        row1.addView(fwd, bp);
+
+        Button nextB = Ui.styledButton(ctx, "⏭\n" + Ui.t(ctx, "Next", "ಮುಂದೆ"), 0xFF2E7D32, Color.WHITE, new Runnable() {
+            public void run() { nextItem(); }
+        });
+        nextB.setTextSize(9); nextB.setPadding(1, 2, 1, 2);
+        nextB.setContentDescription(Ui.t(ctx, "Next Page", "ಮುಂದಿನ ಪುಟ"));
+        row1.addView(nextB, bp);
+        mediaPlayerBox.addView(row1);
+
         LinearLayout row2 = new LinearLayout(ctx);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         row2.setPadding(0, Ui.dp(ctx, 5), 0, 0);
         LinearLayout.LayoutParams r2p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         r2p.setMargins(Ui.dp(ctx, 2), 0, Ui.dp(ctx, 2), 0);
+
+        Button saveAudio = Ui.styledButton(ctx, "⬇ " + Ui.t(ctx, "Audio", "ಆಡಿಯೋ"), 0xFF00695C, Color.WHITE, new Runnable() {
+            public void run() { downloadAudio(); }
+        });
+        saveAudio.setTextSize(11);
+        saveAudio.setContentDescription(Ui.t(ctx, "Save to Audio / Download", "ಆಡಿಯೋ ಸೇವ್ / ಡೌನ್‌ಲೋಡ್"));
+        row2.addView(saveAudio, r2p);
+
+        Button saveTxt = Ui.styledButton(ctx, "📄 " + Ui.t(ctx, "Save TXT", "TXT ಸೇವ್"), 0xFF6A1B9A, Color.WHITE, new Runnable() {
+            public void run() { saveTxt(); }
+        });
+        saveTxt.setTextSize(11);
+        saveTxt.setContentDescription(Ui.t(ctx, "Save to Text / Download Text", "ಟೆಕ್ಸ್ಟ್ ಸೇವ್ / ಡೌನ್‌ಲೋಡ್"));
+        row2.addView(saveTxt, r2p);
 
         voiceBtn = Ui.styledButton(ctx, "🔊 " + shortVoice(), 0xFF4A148C, Color.WHITE, new Runnable() {
             public void run() {
@@ -189,36 +240,14 @@ class ArticleOverlay {
         voiceBtn.setTextSize(11);
         voiceBtn.setContentDescription(Ui.t(ctx, "Select Voice", "ಧ್ವನಿ ಬದಲಿಸಿ"));
         row2.addView(voiceBtn, r2p);
+        mediaPlayerBox.addView(row2);
+        root.addView(mediaPlayerBox, mbp);
 
-        Button saveTxt = Ui.styledButton(ctx, "📄 " + Ui.t(ctx, "Save TXT", "TXT ಸೇವ್"), 0xFF6A1B9A, Color.WHITE, new Runnable() {
-            public void run() { saveTxt(); }
-        });
-        saveTxt.setTextSize(11);
-        row2.addView(saveTxt, r2p);
-
-        Button saveAudio = Ui.styledButton(ctx, "⬇ " + Ui.t(ctx, "Download", "ಡೌನ್‌ಲೋಡ್"), 0xFF00695C, Color.WHITE, new Runnable() {
-            public void run() { downloadAudio(); }
-        });
-        saveAudio.setTextSize(11);
-        saveAudio.setContentDescription(Ui.t(ctx, "Download Audio", "ಆಡಿಯೋ ಡೌನ್‌ಲೋಡ್"));
-        row2.addView(saveAudio, r2p);
-        root.addView(row2);
-
-        // Row 3: Ask Question + Cancel + Close strictly at Bottom Right
+        // Bottom Bar: Cancel + Close strictly at Bottom Right
         LinearLayout row3 = new LinearLayout(ctx);
         row3.setOrientation(LinearLayout.HORIZONTAL);
         row3.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
         row3.setPadding(0, Ui.dp(ctx, 5), 0, 0);
-
-        Button askBtn = Ui.styledButton(ctx, "❓ " + Ui.t(ctx, "Ask", "ಪ್ರಶ್ನೆ"), 0xFFE65100, Color.WHITE, new Runnable() {
-            public void run() { openAskQuestionDialog(); }
-        });
-        askBtn.setTextSize(12);
-        askBtn.setContentDescription(Ui.t(ctx, "Ask a question about this article", "ಈ ಆರ್ಟಿಕಲ್ ಬಗ್ಗೆ ಪ್ರಶ್ನೆ ಕೇಳಿ"));
-        LinearLayout.LayoutParams akp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        akp.rightMargin = Ui.dp(ctx, 8);
-        row3.addView(askBtn, akp);
 
         Button cancel = Ui.styledButton(ctx, Ui.t(ctx, "Cancel", "ರದ್ದು"), 0xFF6D4C41, Color.WHITE, new Runnable() {
             public void run() { cancelCurrent(); }
@@ -278,15 +307,15 @@ class ArticleOverlay {
     private void loadItem(final String item) {
         final int myGen = ++generation;
         fetching = true;
-        paused = false; // Auto-play immediately once ready!
+        paused = true; // NO auto-play! Show analyzed text first until user taps Play.
         stopSpeech();
         chunks.clear();
         chunkIndex = 0;
         currentFullText = "";
         titleView.setText(Ui.t(ctx, "Loading article...", "ಆರ್ಟಿಕಲ್ ಲೋಡ್ ಆಗುತ್ತಿದೆ..."));
-        statusView.setText(Ui.t(ctx, "Fetching fast...", "ವೇಗವಾಗಿ ತರುತ್ತಿದೆ..."));
+        statusView.setText(Ui.t(ctx, "Analyzing fast...", "ವೇಗವಾಗಿ ವಿಶ್ಲೇಷಿಸುತ್ತಿದೆ..."));
         bodyView.setText(item.length() > 300 ? item.substring(0, 300) + "..." : item);
-        playPauseBtn.setText("⏳\n" + Ui.t(ctx, "Load", "ಲೋಡ್"));
+        playPauseBtn.setText("▶\n" + Ui.t(ctx, "Play", "ಪ್ಲೇ"));
 
         final String key = ctx.getSharedPreferences("va", Context.MODE_PRIVATE).getString("key", "");
         final String lang = Ui.lang(ctx);
@@ -303,12 +332,16 @@ class ArticleOverlay {
                             currentFullText = res.text;
                             titleView.setText(currentTitle);
                             bodyView.setText(currentFullText);
+                            bodyView.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED);
                             chunks.clear();
                             chunks.addAll(splitSentences(currentFullText));
                             chunkIndex = 0;
-                            paused = false; // Play IMMEDIATELY in selected voice!
+                            paused = true; // Show text first — play voice ONLY when Play is pressed!
+                            playPauseBtn.setText("▶\n" + Ui.t(ctx, "Play", "ಪ್ಲೇ"));
+                            statusView.setText(Ui.t(ctx,
+                                    "Ready — swipe to read text, or tap Show Media Player to listen.",
+                                    "ಸಿದ್ಧವಾಗಿದೆ — ಓದಲು ಸ್ವೈಪ್ ಮಾಡಿ, ಕೇಳಲು ಮೀಡಿಯಾ ಪ್ಲೇಯರ್ ತೋರಿಸಿ."));
                             playSpecialChime();
-                            speakCurrentChunk();
                         }
                     });
                 } catch (final Throwable e) {
@@ -459,8 +492,11 @@ class ArticleOverlay {
                             chunks.clear();
                             chunks.addAll(splitSentences(ans));
                             chunkIndex = 0;
-                            paused = false;
-                            speakCurrentChunk();
+                            paused = true;
+                            playPauseBtn.setText("▶\n" + Ui.t(ctx, "Play", "ಪ್ಲೇ"));
+                            statusView.setText(Ui.t(ctx,
+                                    "Answer ready — swipe to read or tap Play.",
+                                    "ಉತ್ತರ ಸಿದ್ಧವಾಗಿದೆ — ಓದಲು ಸ್ವೈಪ್ ಮಾಡಿ ಅಥವಾ Play ಒತ್ತಿ."));
                         }
                     });
                 } catch (final Throwable e) {
@@ -630,6 +666,15 @@ class ArticleOverlay {
         paused = false;
         stopSpeech();
         speakCurrentChunk();
+    }
+
+    private void prevPageOrItem() {
+        if (queueRows.size() > 1 && chunkIndex <= 0) {
+            queueIndex = (queueIndex - 1 + queueRows.size()) % queueRows.size();
+            loadItem(queueRows.get(queueIndex).a);
+        } else {
+            rewind();
+        }
     }
 
     private void nextItem() {

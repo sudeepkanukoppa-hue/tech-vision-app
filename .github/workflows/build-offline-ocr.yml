@@ -90,36 +90,41 @@ jobs:
           unzip -l "$APK" | grep "traineddata"
           echo "=== Bundled native OCR libs ==="
           unzip -l "$APK" | grep -E "libtesseract|libleptonica|libmlkit" || true
-          cp "$APK" TechVision-v32-OfflineOCR.apk
-          ls -lh TechVision-v32-OfflineOCR.apk
-          SHA="$(sha256sum TechVision-v32-OfflineOCR.apk | awk '{print $1}')"
-          SIZE="$(du -h TechVision-v32-OfflineOCR.apk | awk '{print $1}')"
+          cp "$APK" TechVision-v33-OfflineOCR.apk
+          ls -lh TechVision-v33-OfflineOCR.apk
+          SHA="$(sha256sum TechVision-v33-OfflineOCR.apk | awk '{print $1}')"
+          SIZE="$(du -h TechVision-v33-OfflineOCR.apk | awk '{print $1}')"
           echo "APK_SHA256=$SHA" >> "$GITHUB_ENV"
           echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
 
-      - name: Upload TechVision-v32-OfflineOCR.apk artifact
+      - name: Upload TechVision-v33-OfflineOCR.apk artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TechVision-v32-OfflineOCR-APK
-          path: TechVision-v32-OfflineOCR.apk
+          name: TechVision-v33-OfflineOCR-APK
+          path: TechVision-v33-OfflineOCR.apk
           retention-days: 30
 
       - name: Publish direct APK download as GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v32.0-offline-ocr"
+          TAG="v33.0-offline-ocr"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" TechVision-v32-OfflineOCR.apk --clobber
+            gh release upload "$TAG" TechVision-v33-OfflineOCR.apk --clobber
           else
-            gh release create "$TAG" TechVision-v32-OfflineOCR.apk \
-              --title "Tech Vision v32.0 — Live Document Reader Language Selector (Read Any Document in Chosen Language)" \
-              --notes "Full v32.0 release signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
+            gh release create "$TAG" TechVision-v33-OfflineOCR.apk \
+              --title "Tech Vision v33.0 — Unified Live & OCR Readers, Text-First Article Player, Fast Walking, Donate/UPI & Clean Home" \
+              --notes "Full v33.0 release signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
 
           - Size: ${APK_SIZE}
           - SHA-256: \`${APK_SHA256}\`
-          - 1. NEW Live Document Reader Language Selector (🌐): Pick Kannada, English, Hindi, Tamil, Telugu, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Urdu, or Original right inside Live Document Reader — defaults to your app language and strictly translates & reads ANY document in the chosen language (including Live speech, fallback OCR/TTS, Offline voice, and Q&A)
-          - 2. Preserved ALL v31.0 upgrades intact: Fast Live Assistant, Article Reader + UploadMusic background music, continuous Voice Typer, Time Announcer, Photo Guider shake/side-tap, Walking Assistant cues, and 3D Speakable Compass
-          - 3. Source code repository (tech-vision-app) confirmed PRIVATE — zero public source download access" \
+          - 1. Live Documents Reader: Language selector FIRST (English, Hindi, Kannada, Telugu, Tamil, Malayalam, ...), exact control order (Prev -> Rewind -> Play/Pause -> Fast Forward -> Next Paragraph -> Next Page), Ask & More Options (Save TXT / Save Audio), visible text on pause for TalkBack/Jieshuo swiping
+          - 2. OCR Documents Reader: Matched layout, language selector, exact control order, Ask Q&A & More Options (Save TXT / Save Audio)
+          - 3. TalkBack & Jieshuo Compatibility: Removed aggressive background foreground-service restart on package update/boot and skipped audio-focus stealing when a screen reader is active
+          - 4. Article Reader: Text-first display (NO auto-play), collapsible Show Media Player with exact 7 controls (Prev -> Rew -> Play/Pause -> Fwd -> Next -> Save Audio -> Save TXT) + crystal-bell chime & Ask
+          - 5. Walking Assistant: Faster loop (220ms) & frame streaming (650ms, 512px), near-instant turn/side-tap flush (60ms), zero stale frames, new Kannada description format with meter distances & safety warning
+          - 6. Donate / Support (UPI 7795805513@ybl) & Check for Update inside Show Navigation
+          - 7. About Page updated with Sudeep K M, Thirthahalli Taluk, Shivamogga District, Karnataka
+          - 8. Clean Home Screen (Settings, About, Help/FAQ, Share, Privacy Policy & Check for Update moved exclusively inside Show Navigation)" \
               --latest
           fi

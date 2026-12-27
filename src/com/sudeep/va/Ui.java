@@ -203,7 +203,25 @@ class Ui {
     }
 
     private static AudioFocusRequest lastFocusReq;
+
+    /** Returns true if TalkBack or Jieshuo (Commentary Screen Reader) is enabled. */
+    static boolean isScreenReaderActive(Context c) {
+        if (c == null) return false;
+        try {
+            String enabled = Settings.Secure.getString(
+                    c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (enabled == null) return false;
+            String low = enabled.toLowerCase(Locale.US);
+            return low.contains("talkback") || low.contains("jieshuo")
+                    || low.contains("talkman") || low.contains("commentary");
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     static void requestSpeechAudioFocus(Context c) {
+        // Never fight TalkBack or Jieshuo for audio focus!
+        if (isScreenReaderActive(c)) return;
         try {
             AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
             if (am == null) return;

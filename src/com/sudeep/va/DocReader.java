@@ -75,24 +75,26 @@ class DocReader {
     private Runnable pageWatchdog;
 
     private static final String[] READ_LANG_LABELS = {
-            "Kannada (ಕನ್ನಡ)", "English", "Hindi (हिन्दी)", "Tamil (தமிழ்)",
-            "Telugu (తెలుగు)", "Malayalam (മലയാളം)", "Marathi (मराठी)",
+            "English", "Hindi (हिन्दी)", "Kannada (ಕನ್ನಡ)", "Telugu (తెలుగు)",
+            "Tamil (தமிழ்)", "Malayalam (മലയാളം)", "Marathi (मराठी)",
             "Bengali (বাংলা)", "Gujarati (ગુજરાતી)", "Punjabi (ਪੰਜਾਬੀ)",
-            "Urdu (اردو)", "Original (ಮೂಲ ಭಾಷೆ)"
+            "Odia (ଓଡ଼ିଆ)", "Urdu (اردو)", "Original (ಮೂಲ ಭಾಷೆ)"
     };
     private static final String[] READ_LANG_VALUES = {
-            "Kannada", "English", "Hindi", "Tamil",
-            "Telugu", "Malayalam", "Marathi",
+            "English", "Hindi", "Kannada", "Telugu",
+            "Tamil", "Malayalam", "Marathi",
             "Bengali", "Gujarati", "Punjabi",
-            "Urdu", "ORIGINAL"
+            "Odia", "Urdu", "ORIGINAL"
     };
     private TextView headerView, statusView, bodyView;
     private ImageView previewImg;
-    private Button speedBtn, voiceBtn, micBtn, langBtn;
+    private Button playPauseBtn;
+    private int paraIndex;
+    private List<String> pageParagraphs = new ArrayList<String>();
 
     private String readingLang() {
         String saved = a.prefs.getString("doc_live_lang", "");
-        if (saved == null || saved.trim().length() == 0) return Ui.lang(a);
+        if (saved == null || saved.trim().length() == 0) return "English";
         return saved.trim();
     }
 
@@ -120,7 +122,7 @@ class DocReader {
                     "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ."));
             return;
         }
-        DocReader r = new DocReader(a, tools, title);
+        final DocReader r = new DocReader(a, tools, title);
         r.sourcePdfUri = uri;
         if (!r.initPdf(uri)) {
             Ui.toast(a, Ui.t(a, "Could not open PDF file", "PDF ಫೈಲ್ ತೆರೆಯಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ"));
@@ -128,7 +130,8 @@ class DocReader {
         }
         r.buildUi(true);
         r.prepareCurrentPageVisual(0);
-        r.initLiveReader();
+        // FIRST option when PDF opens: pick reading language (English, Hindi, Kannada, Telugu, Tamil, Malayalam...)
+        r.promptLanguageOnOpen();
     }
 
     static void openPages(Main a, Tools tools, String title, List<PageItem> items) {
@@ -142,12 +145,12 @@ class DocReader {
                     "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ."));
             return;
         }
-        DocReader r = new DocReader(a, tools, title);
+        final DocReader r = new DocReader(a, tools, title);
         r.pages = items;
         r.pageCount = items.size();
         r.buildUi(false);
         r.showTextPage(0);
-        r.initLiveReader();
+        r.promptLanguageOnOpen();
     }
 
     static void openMediaLive(final Main a, final Tools tools, final String title, final String mime, final byte[] data) {
@@ -167,7 +170,7 @@ class DocReader {
                 Bitmap b = BitmapFactory.decodeByteArray(data, 0, data.length);
                 if (b != null && r.previewImg != null) r.previewImg.setImageBitmap(b);
             } catch (Throwable ignored) { }
-            r.initLiveReader();
+            r.promptLanguageOnOpen();
             return;
         }
         // Audio / Video -> prepare transcript then open live reader
@@ -315,6 +318,9 @@ class DocReader {
         bodyView.setTextColor(Color.WHITE);
         bodyView.setTextSize(16);
         bodyView.setTextIsSelectable(true);
+        bodyView.setFocusable(true);
+        bodyView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        bodyView.setContentDescription(Ui.t(a, "Document text. Pause reading to swipe line by line with screen reader.", "ಡಾಕ್ಯುಮೆಂಟ್ ಟೆಕ್ಸ್ಟ್. ಸ್ವೈಪ್ ಮಾಡಿ ಓದಲು ಪಾಸ್ ಮಾಡಿ."));
         bodyView.setLineSpacing(Ui.dp(a, 4), 1.0f);
         inner.addView(bodyView);
 
@@ -322,50 +328,13 @@ class DocReader {
         content.addView(sv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Bottom Controls Row 1 — EXACT ORDER: Next → Pause → Play → Fast-Forward → Rewind → Previous
+        // Bottom Controls Row 1 — EXACT ORDER:
+        //   1. Previous Page → 2. Rewind → 3. Play/Pause → 4. Fast Forward → 5. Next Paragraph → 6. Next Page
         LinearLayout row1 = new LinearLayout(a);
         row1.setOrientation(LinearLayout.HORIZONTAL);
         row1.setPadding(0, Ui.dp(a, 6), 0, 0);
-        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, Ui.dp(a, 48), 1f);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, Ui.dp(a, 50), 1f);
         cp.setMargins(Ui.dp(a, 1), 0, Ui.dp(a, 1), 0);
-
-        Button nextBtn = Ui.styledButton(a, "⏭\n" + Ui.t(a, "Next", "ಮುಂದೆ"), 0xFF2E7D32, Color.WHITE, new Runnable() {
-            public void run() {
-                if (pageIndex + 1 < pageCount) goToPage(pageIndex + 1, true);
-                else Ui.shortToast(a, Ui.t(a, "Last page", "ಕೊನೆಯ ಪೇಜ್"));
-            }
-        });
-        nextBtn.setTextSize(10); nextBtn.setPadding(2, 2, 2, 2);
-        nextBtn.setContentDescription(Ui.t(a, "Next Page", "ಮುಂದಿನ ಪುಟ"));
-        row1.addView(nextBtn, cp);
-
-        Button pauseBtn = Ui.styledButton(a, "⏸\n" + Ui.t(a, "Pause", "ವಿರಾಮ"), 0xFFE65100, Color.WHITE, new Runnable() {
-            public void run() { pauseReading(); }
-        });
-        pauseBtn.setTextSize(10); pauseBtn.setPadding(2, 2, 2, 2);
-        pauseBtn.setContentDescription(Ui.t(a, "Pause", "ವಿರಾಮ"));
-        row1.addView(pauseBtn, cp);
-
-        Button playBtn = Ui.styledButton(a, "▶\n" + Ui.t(a, "Play", "ಪ್ಲೇ"), 0xFF0288D1, Color.WHITE, new Runnable() {
-            public void run() { resumeReading(); }
-        });
-        playBtn.setTextSize(10); playBtn.setPadding(2, 2, 2, 2);
-        playBtn.setContentDescription(Ui.t(a, "Play", "ಪ್ಲೇ"));
-        row1.addView(playBtn, cp);
-
-        Button fwdBtn = Ui.styledButton(a, "⏩\n+10s", 0xFF263238, Color.WHITE, new Runnable() {
-            public void run() { forward(); }
-        });
-        fwdBtn.setTextSize(10); fwdBtn.setPadding(2, 2, 2, 2);
-        fwdBtn.setContentDescription(Ui.t(a, "Fast-Forward 10 seconds", "10 ಸೆಕೆಂಡ್ ಮುಂದೆ"));
-        row1.addView(fwdBtn, cp);
-
-        Button rewBtn = Ui.styledButton(a, "⏪\n-10s", 0xFF263238, Color.WHITE, new Runnable() {
-            public void run() { rewind(); }
-        });
-        rewBtn.setTextSize(10); rewBtn.setPadding(2, 2, 2, 2);
-        rewBtn.setContentDescription(Ui.t(a, "Rewind 10 seconds", "10 ಸೆಕೆಂಡ್ ಹಿಂದೆ"));
-        row1.addView(rewBtn, cp);
 
         Button prevBtn = Ui.styledButton(a, "⏮\n" + Ui.t(a, "Prev", "ಹಿಂದೆ"), 0xFF37474F, Color.WHITE, new Runnable() {
             public void run() {
@@ -373,85 +342,72 @@ class DocReader {
                 else Ui.shortToast(a, Ui.t(a, "First page", "ಮೊದಲ ಪೇಜ್"));
             }
         });
-        prevBtn.setTextSize(10); prevBtn.setPadding(2, 2, 2, 2);
+        prevBtn.setTextSize(9); prevBtn.setPadding(1, 2, 1, 2);
         prevBtn.setContentDescription(Ui.t(a, "Previous Page", "ಹಿಂದಿನ ಪುಟ"));
         row1.addView(prevBtn, cp);
+
+        Button rewBtn = Ui.styledButton(a, "⏪\n-10s", 0xFF263238, Color.WHITE, new Runnable() {
+            public void run() { rewind(); }
+        });
+        rewBtn.setTextSize(9); rewBtn.setPadding(1, 2, 1, 2);
+        rewBtn.setContentDescription(Ui.t(a, "Rewind", "ಹಿಂದಕ್ಕೆ"));
+        row1.addView(rewBtn, cp);
+
+        playPauseBtn = Ui.styledButton(a, "▶\n" + Ui.t(a, "Play", "ಪ್ಲೇ"), 0xFF0288D1, Color.WHITE, new Runnable() {
+            public void run() {
+                if (playing) pauseReading();
+                else resumeReading();
+            }
+        });
+        playPauseBtn.setTextSize(9); playPauseBtn.setPadding(1, 2, 1, 2);
+        playPauseBtn.setContentDescription(Ui.t(a, "Play or Pause", "ಪ್ಲೇ ಅಥವಾ ಪಾಸ್"));
+        row1.addView(playPauseBtn, cp);
+
+        Button fwdBtn = Ui.styledButton(a, "⏩\n+10s", 0xFF263238, Color.WHITE, new Runnable() {
+            public void run() { forward(); }
+        });
+        fwdBtn.setTextSize(9); fwdBtn.setPadding(1, 2, 1, 2);
+        fwdBtn.setContentDescription(Ui.t(a, "Fast Forward", "ಮುಂದಕ್ಕೆ"));
+        row1.addView(fwdBtn, cp);
+
+        Button nextParaBtn = Ui.styledButton(a, "¶\n" + Ui.t(a, "Para", "ಪ್ಯಾರಾ"), 0xFF00695C, Color.WHITE, new Runnable() {
+            public void run() { nextParagraph(); }
+        });
+        nextParaBtn.setTextSize(9); nextParaBtn.setPadding(1, 2, 1, 2);
+        nextParaBtn.setContentDescription(Ui.t(a, "Next Paragraph", "ಮುಂದಿನ ಪ್ಯಾರಾಗ್ರಾಫ್"));
+        row1.addView(nextParaBtn, cp);
+
+        Button nextBtn = Ui.styledButton(a, "⏭\n" + Ui.t(a, "Next", "ಮುಂದೆ"), 0xFF2E7D32, Color.WHITE, new Runnable() {
+            public void run() {
+                if (pageIndex + 1 < pageCount) goToPage(pageIndex + 1, true);
+                else Ui.shortToast(a, Ui.t(a, "Last page", "ಕೊನೆಯ ಪೇಜ್"));
+            }
+        });
+        nextBtn.setTextSize(9); nextBtn.setPadding(1, 2, 1, 2);
+        nextBtn.setContentDescription(Ui.t(a, "Next Page", "ಮುಂದಿನ ಪುಟ"));
+        row1.addView(nextBtn, cp);
         content.addView(row1);
 
-        // Bottom Controls Row 2: Live Mic, Q&A, Voice Selection, Speed, Save TXT
+        // Bottom Controls Row 2: Ask + More Options (Save TXT / Save Audio / Language / Voice / Speed)
         LinearLayout row2 = new LinearLayout(a);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         row2.setPadding(0, Ui.dp(a, 5), 0, 6);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMargins(Ui.dp(a, 2), 0, Ui.dp(a, 2), 0);
+        lp.setMargins(Ui.dp(a, 3), 0, Ui.dp(a, 3), 0);
 
-        micBtn = Ui.styledButton(a, "🎤 " + Ui.t(a, "Mic Off", "ಮೈಕ್"), 0xFF455A64, Color.WHITE, new Runnable() {
-            public void run() { toggleLiveMic(); }
-        });
-        micBtn.setTextSize(10);
-        micBtn.setContentDescription(Ui.t(a, "Toggle live microphone for questions", "ಲೈವ್ ಪ್ರಶ್ನೆಗೆ ಮೈಕ್ ಆನ್ ಅಥವಾ ಆಫ್ ಮಾಡಿ"));
-        row2.addView(micBtn, lp);
-
-        Button qaBtn = Ui.styledButton(a, "❓ Q&A", 0xFFE65100, Color.WHITE, new Runnable() {
+        Button askBtn = Ui.styledButton(a, "❓ " + Ui.t(a, "Ask", "ಪ್ರಶ್ನೆ ಕೇಳಿ (Ask)"), 0xFFE65100, Color.WHITE, new Runnable() {
             public void run() { openQaDialog(); }
         });
-        qaBtn.setTextSize(10);
-        qaBtn.setContentDescription(Ui.t(a, "Ask question about document", "ಡಾಕ್ಯುಮೆಂಟ್ ಬಗ್ಗೆ ಪ್ರಶ್ನೆ ಕೇಳಿ"));
-        row2.addView(qaBtn, lp);
+        askBtn.setTextSize(12);
+        askBtn.setContentDescription(Ui.t(a, "Ask question about document", "ಡಾಕ್ಯುಮೆಂಟ್ ಬಗ್ಗೆ ಪ್ರಶ್ನೆ ಕೇಳಿ"));
+        row2.addView(askBtn, lp);
 
-        voiceBtn = Ui.styledButton(a, "🗣 " + activeVoice(), 0xFF4A148C, Color.WHITE, new Runnable() {
-            public void run() {
-                Ui.pickVoiceDialog(a, new Runnable() {
-                    public void run() {
-                        voiceBtn.setText("🗣 " + activeVoice());
-                        closeLiveReader();
-                        fallbackMode = false;
-                        initLiveReader();
-                    }
-                });
-            }
+        Button moreBtn = Ui.styledButton(a, "⋮ " + Ui.t(a, "More Options", "ಹೆಚ್ಚಿನ ಆಯ್ಕೆಗಳು"), 0xFF4A148C, Color.WHITE, new Runnable() {
+            public void run() { openMoreOptions(); }
         });
-        voiceBtn.setTextSize(10);
-        voiceBtn.setContentDescription(Ui.t(a, "Voice Selection", "ಧ್ವನಿ ಆಯ್ಕೆ"));
-        row2.addView(voiceBtn, lp);
-
-        langBtn = Ui.styledButton(a, "🌐 " + readingLangShort(), 0xFF1565C0, Color.WHITE, new Runnable() {
-            public void run() { pickReadingLanguage(); }
-        });
-        langBtn.setTextSize(9); langBtn.setPadding(2, 2, 2, 2);
-        langBtn.setContentDescription(Ui.t(a, "Select reading language for Live Document Reader", "ಲೈವ್ ಡಾಕ್ಯುಮೆಂಟ್ ರೀಡರ್ ಭಾಷೆ ಆಯ್ಕೆ"));
-        row2.addView(langBtn, lp);
-
-        speedBtn = Ui.styledButton(a, "1.0x", 0xFF37474F, Color.WHITE, new Runnable() {
-            public void run() { cycleSpeed(); }
-        });
-        speedBtn.setTextSize(9); speedBtn.setPadding(2, 2, 2, 2);
-        row2.addView(speedBtn, lp);
-
-        Button saveAudBtn = Ui.styledButton(a, "🔊 " + Ui.t(a, "Save Audio", "ಆಡಿಯೋ"), 0xFF00695C, Color.WHITE, new Runnable() {
-            public void run() {
-                final String exportTxt = getLoadedTextAll();
-                if (exportTxt.trim().length() == 0) {
-                    Ui.shortToast(a, Ui.t(a, "Nothing to download yet", "ಡೌನ್‌ಲೋಡ್ ಮಾಡಲು ಇನ್ನೂ ಮಾಹಿತಿ ಇಲ್ಲ"));
-                    return;
-                }
-                UploadMusic.show(a, Ui.t(a, "Downloading voice audio, please wait...", "ಆಡಿಯೋ ಡೌನ್‌ಲೋಡ್ ಆಗುತ್ತಿದೆ, ದಯವಿಟ್ಟು ವೇಟ್ ಮಾಡಿ..."));
-                Ui.synthesizeAndSaveAudio(a, exportTxt, docTitle + "_p" + (pageIndex + 1), new Ui.AudioSaveCallback() {
-                    public void onSaved(String fileName) { UploadMusic.stop(); }
-                    public void onError(String message) { UploadMusic.stop(); }
-                });
-            }
-        });
-        saveAudBtn.setTextSize(9); saveAudBtn.setPadding(2, 2, 2, 2);
-        saveAudBtn.setContentDescription(Ui.t(a, "Save to Audio", "ಆಡಿಯೋ ಆಗಿ ಸೇವ್ ಮಾಡಿ"));
-        row2.addView(saveAudBtn, lp);
-
-        Button saveTxtBtn = Ui.styledButton(a, "💾 TXT", 0xFF6A1B9A, Color.WHITE, new Runnable() {
-            public void run() { saveDocumentTxtWithMusic(); }
-        });
-        saveTxtBtn.setTextSize(9); saveTxtBtn.setPadding(2, 2, 2, 2);
-        saveTxtBtn.setContentDescription(Ui.t(a, "Save to TXT File", "TXT ಫೈಲ್ ಸೇವ್ ಮಾಡಿ"));
-        row2.addView(saveTxtBtn, lp);
+        moreBtn.setTextSize(12);
+        moreBtn.setContentDescription(Ui.t(a, "More Options: Save TXT, Save Audio, Language, Voice, Speed", "ಹೆಚ್ಚಿನ ಆಯ್ಕೆಗಳು: TXT ಸೇವ್, ಆಡಿಯೋ ಡೌನ್‌ಲೋಡ್, ಭಾಷೆ, ಧ್ವನಿ"));
+        row2.addView(moreBtn, lp);
         content.addView(row2);
 
         // Close strictly at Bottom Right (Gravity.BOTTOM | Gravity.END)
@@ -464,13 +420,134 @@ class DocReader {
         a.setContentView(root);
     }
 
+    private void updatePlayPauseUi() {
+        if (playPauseBtn == null) return;
+        playPauseBtn.setText(playing ? "⏸\n" + Ui.t(a, "Pause", "ಪಾಸ್") : "▶\n" + Ui.t(a, "Play", "ಪ್ಲೇ"));
+        playPauseBtn.setBackground(Ui.round(playing ? 0xFFE65100 : 0xFF0288D1, 10, a));
+        playPauseBtn.setContentDescription(playing ? Ui.t(a, "Pause", "ಪಾಸ್") : Ui.t(a, "Play", "ಪ್ಲೇ"));
+    }
+
+    private void openMoreOptions() {
+        String[] items = {
+                "💾 " + Ui.t(a, "Save to TXT", "TXT ಫೈಲ್ ಸೇವ್ ಮಾಡಿ"),
+                "🔊 " + Ui.t(a, "Save Audio / Download", "ಆಡಿಯೋ ಸೇವ್ / ಡೌನ್‌ಲೋಡ್"),
+                "🌐 " + Ui.t(a, "Language: " + readingLangShort(), "ಭಾಷೆ: " + readingLangShort()),
+                "🗣 " + Ui.t(a, "Voice: " + activeVoice(), "ಧ್ವನಿ: " + activeVoice()),
+                "⚡ " + Ui.t(a, "Speed: " + SPEEDS[speedIdx] + "x", "ವೇಗ: " + SPEEDS[speedIdx] + "x"),
+                (liveMicOn ? "🔴 " : "🎤 ") + Ui.t(a, "Live Mic: " + (liveMicOn ? "ON" : "OFF"), "ಲೈವ್ ಮೈಕ್: " + (liveMicOn ? "ಆನ್" : "ಆಫ್"))
+        };
+        new AlertDialog.Builder(a)
+                .setTitle(Ui.t(a, "More Options", "ಹೆಚ್ಚಿನ ಆಯ್ಕೆಗಳು"))
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        if (which == 0) {
+                            saveDocumentTxtWithMusic();
+                        } else if (which == 1) {
+                            String exportTxt = getLoadedTextAll();
+                            if (exportTxt.trim().length() == 0) {
+                                Ui.shortToast(a, Ui.t(a, "Nothing to download yet", "ಡೌನ್‌ಲೋಡ್ ಮಾಡಲು ಇನ್ನೂ ಮಾಹಿತಿ ಇಲ್ಲ"));
+                                return;
+                            }
+                            UploadMusic.show(a, Ui.t(a, "Downloading voice audio, please wait...", "ಆಡಿಯೋ ಡೌನ್‌ಲೋಡ್ ಆಗುತ್ತಿದೆ, ದಯವಿಟ್ಟು ವೇಟ್ ಮಾಡಿ..."));
+                            Ui.synthesizeAndSaveAudio(a, exportTxt, docTitle + "_p" + (pageIndex + 1), new Ui.AudioSaveCallback() {
+                                public void onSaved(String fileName) { UploadMusic.stop(); }
+                                public void onError(String message) { UploadMusic.stop(); }
+                            });
+                        } else if (which == 2) {
+                            pickReadingLanguage();
+                        } else if (which == 3) {
+                            Ui.pickVoiceDialog(a, new Runnable() {
+                                public void run() {
+                                    closeLiveReader();
+                                    fallbackMode = false;
+                                    initLiveReader();
+                                }
+                            });
+                        } else if (which == 4) {
+                            cycleSpeed();
+                        } else if (which == 5) {
+                            toggleLiveMic();
+                        }
+                    }
+                })
+                .setNegativeButton(Ui.t(a, "Close", "ಕ್ಲೋಸ್"), null)
+                .show();
+    }
+
+    private void nextParagraph() {
+        String txt = pageTextCache.get(pageIndex);
+        if (txt == null || txt.trim().length() == 0) txt = liveTranscript.toString().trim();
+        if (txt.length() == 0) {
+            if (liveReady && liveReader != null && liveReader.open) {
+                liveReader.sendText("[NEXT PARAGRAPH] Skip to the next paragraph on this page and keep reading in " + readingLang() + ".");
+                statusView.setText(Ui.t(a, "Next paragraph...", "ಮುಂದಿನ ಪ್ಯಾರಾಗ್ರಾಫ್..."));
+            } else if (pageIndex + 1 < pageCount) {
+                goToPage(pageIndex + 1, true);
+            }
+            return;
+        }
+        pageParagraphs = Ui.splitParagraphs(txt);
+        if (pageParagraphs.isEmpty()) return;
+        if (paraIndex + 1 < pageParagraphs.size()) {
+            paraIndex++;
+            String p = pageParagraphs.get(paraIndex);
+            if (bodyView != null) bodyView.setText(p);
+            statusView.setText(Ui.t(a, "Paragraph " + (paraIndex + 1) + "/" + pageParagraphs.size(),
+                    "ಪ್ಯಾರಾಗ್ರಾಫ್ " + (paraIndex + 1) + "/" + pageParagraphs.size()));
+            if (liveReady && liveReader != null && liveReader.open) {
+                liveReader.cut(false);
+                playing = true;
+                updatePlayPauseUi();
+                liveReader.resumePlayback();
+                liveReader.sendText("[NEXT PARAGRAPH] " + readingLangDirective() + " Read this paragraph now:\n\n" + p);
+            } else if (fallbackMode) {
+                fallbackChunks = splitChunks(p);
+                fallbackChunkIdx = 0;
+                playing = true;
+                updatePlayPauseUi();
+                playFallbackChunk();
+            }
+        } else if (pageIndex + 1 < pageCount) {
+            paraIndex = 0;
+            goToPage(pageIndex + 1, true);
+        } else {
+            Ui.shortToast(a, Ui.t(a, "Last paragraph", "ಕೊನೆಯ ಪ್ಯಾರಾಗ್ರಾಫ್"));
+        }
+    }
+
+    private void promptLanguageOnOpen() {
+        String current = readingLang();
+        int checked = 0;
+        for (int i = 0; i < READ_LANG_VALUES.length; i++) {
+            if (READ_LANG_VALUES[i].equalsIgnoreCase(current)) { checked = i; break; }
+        }
+        new AlertDialog.Builder(a)
+                .setTitle(Ui.t(a, "Select Reading Language", "ಓದುವ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ"))
+                .setSingleChoiceItems(READ_LANG_LABELS, checked, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        String chosen = READ_LANG_VALUES[which];
+                        a.prefs.edit().putString("doc_live_lang", chosen).apply();
+                        d.dismiss();
+                        initLiveReader();
+                    }
+                })
+                .setPositiveButton(Ui.t(a, "Start Reading", "ಓದಲು ಶುರು ಮಾಡಿ"), new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        initLiveReader();
+                    }
+                })
+                .setNegativeButton(Ui.t(a, "Close", "ಕ್ಲೋಸ್"), new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        playing = false;
+                        updatePlayPauseUi();
+                    }
+                })
+                .show();
+    }
+
     private void toggleLiveMic() {
         liveMicOn = !liveMicOn;
         if (liveReader != null) liveReader.setMicEnabled(liveMicOn);
-        if (micBtn != null) {
-            micBtn.setBackground(Ui.round(liveMicOn ? 0xFFC62828 : 0xFF455A64, 10, a));
-            micBtn.setText(liveMicOn ? "🔴 " + Ui.t(a, "Mic ON", "ಮೈಕ್ ಆನ್") : "🎤 " + Ui.t(a, "Mic Off", "ಮೈಕ್"));
-        }
         Ui.shortToast(a, liveMicOn
                 ? Ui.t(a, "Live mic ON — ask any question now", "ಲೈವ್ ಮೈಕ್ ಆನ್ — ಈಗ ಪ್ರಶ್ನೆ ಕೇಳಿ")
                 : Ui.t(a, "Live mic muted for clear reading", "ಸ್ಪಷ್ಟ ಓದಿಗೆ ಮೈಕ್ ಮ್ಯೂಟ್ ಮಾಡಲಾಗಿದೆ"));
@@ -488,13 +565,12 @@ class DocReader {
                     public void onClick(DialogInterface d, int which) {
                         String chosen = READ_LANG_VALUES[which];
                         a.prefs.edit().putString("doc_live_lang", chosen).apply();
-                        if (langBtn != null) langBtn.setText("🌐 " + readingLangShort());
                         d.dismiss();
                         Ui.shortToast(a, Ui.t(a,
                                 "Reading language: " + READ_LANG_LABELS[which],
                                 "ಓದುವ ಭಾಷೆ: " + READ_LANG_LABELS[which]));
-                        // Restart live reader cleanly in the newly chosen language!
                         pageTextCache.remove(pageIndex);
+                        paraIndex = 0;
                         closeLiveReader();
                         stopFallbackPlayer();
                         fallbackMode = false;
@@ -529,12 +605,14 @@ class DocReader {
         liveReady = false;
         playing = true;
         fallbackMode = false;
+        updatePlayPauseUi();
         liveReader = new Live(key, rules, "[]", voice, liveMicOn, new Live.Listener() {
             public void ready() {
                 if (closed) return;
                 liveReady = true;
                 stopFallbackPlayer();
                 if (liveReader != null) liveReader.setPlaybackSpeed(SPEEDS[speedIdx]);
+                updatePlayPauseUi();
                 statusView.setText(Ui.t(a,
                         "Live (" + readingLangShort() + " · " + activeVoice() + ") · Page " + (pageIndex + 1) + "/" + pageCount,
                         "ಲೈವ್ (" + readingLangShort() + " · " + activeVoice() + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
@@ -553,6 +631,8 @@ class DocReader {
                 if (closed || !playing || liveReader == null || liveReader.isPaused()) return;
                 String tr = liveTranscript.toString().trim();
                 if (tr.length() > 0) pageTextCache.put(pageIndex, tr);
+                playing = false;
+                updatePlayPauseUi();
                 statusView.setText(Ui.t(a,
                         "Page " + (pageIndex + 1) + "/" + pageCount + " finished. Tap Next for next page.",
                         "ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount + " ಮುಗಿದಿದೆ. ಮುಂದಿನ ಪೇಜ್‌ಗೆ Next ಒತ್ತಿ."));
@@ -563,8 +643,11 @@ class DocReader {
                 liveReader = null;
                 if (!closed && playing) {
                     fallbackMode = true;
+                    updatePlayPauseUi();
                     statusView.setText(Ui.t(a, "Switching to backup voice stream...", "ಬ್ಯಾಕಪ್ ಧ್ವನಿ ಸ್ಟ್ರೀಮ್‌ಗೆ ಬದಲಿಸುತ್ತಿದೆ..."));
                     startFallbackForCurrentPage();
+                } else {
+                    updatePlayPauseUi();
                 }
             }
         });
@@ -794,7 +877,9 @@ class DocReader {
         activeToken++;
         stopFallbackPlayer();
         pageIndex = idx;
+        paraIndex = 0;
         playing = autoPlay;
+        updatePlayPauseUi();
         headerView.setText(docTitle + " (" + (idx + 1) + " / " + pageCount + ")");
         if (liveReader != null) liveReader.cut(false);
 
@@ -817,21 +902,35 @@ class DocReader {
 
     private void pauseReading() {
         playing = false;
+        updatePlayPauseUi();
         if (liveReader != null) liveReader.pausePlayback();
         if (fallbackPlayer != null) {
             try { if (fallbackPlayer.isPlaying()) fallbackPlayer.pause(); } catch (Throwable ignored) { }
         }
-        statusView.setText(Ui.t(a, "Paused · Page " + (pageIndex + 1) + "/" + pageCount,
-                "ವಿರಾಮ · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
+        if (offlineVoice != null) offlineVoice.stop();
+        String cached = pageTextCache.get(pageIndex);
+        if ((cached == null || cached.trim().length() == 0) && liveTranscript.length() > 0) {
+            cached = liveTranscript.toString().trim();
+        }
+        if (bodyView != null && cached != null && cached.trim().length() > 0) {
+            bodyView.setText(cached);
+        }
+        statusView.setText(Ui.t(a, "Paused · Swipe text to read · Page " + (pageIndex + 1) + "/" + pageCount,
+                "ವಿರಾಮ · ಸ್ವೈಪ್ ಮಾಡಿ ಓದಿ · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
     }
 
     private void resumeReading() {
         playing = true;
+        updatePlayPauseUi();
         if (liveReader != null && liveReady && liveReader.open) {
             liveReader.resumePlayback();
+            if (!liveReader.hasReceivedAudio()) {
+                streamCurrentPageToLive();
+                return;
+            }
             statusView.setText(Ui.t(a,
-                    "Live (" + activeVoice() + ") · Page " + (pageIndex + 1) + "/" + pageCount,
-                    "ಲೈವ್ (" + activeVoice() + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
+                    "Live (" + readingLangShort() + " · " + activeVoice() + ") · Page " + (pageIndex + 1) + "/" + pageCount,
+                    "ಲೈವ್ (" + readingLangShort() + " · " + activeVoice() + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
             return;
         }
         if (fallbackPlayer != null) {
@@ -842,6 +941,10 @@ class DocReader {
                         "ಧ್ವನಿ (" + activeVoice() + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
                 return;
             } catch (Throwable ignored) { }
+        }
+        if (fallbackMode) {
+            startFallbackForCurrentPage();
+            return;
         }
         initLiveReader();
     }
@@ -907,7 +1010,7 @@ class DocReader {
     private void cycleSpeed() {
         speedIdx = (speedIdx + 1) % SPEEDS.length;
         float s = SPEEDS[speedIdx];
-        speedBtn.setText(s + "x");
+        Ui.shortToast(a, Ui.t(a, "Speed: ", "ವೇಗ: ") + s + "x");
         if (liveReader != null) liveReader.setPlaybackSpeed(s);
         if (offlineVoice != null) offlineVoice.setRate(s);
         if (fallbackPlayer != null && playing) {

@@ -489,13 +489,6 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         styledBtn(box, t("Document Saver", "ಡಾಕ್ಯುಮೆಂಟ್ ಸೇವರ್"), 0xFFEF6C00, Color.WHITE, 0x88FFB74D, R.drawable.ic_bookmark,
                 new Runnable() { public void run() { savedDocs.open(); } });
 
-        sectionLabel(box, t("HELP, COMMUNITY & SYSTEM", "ಹೆಲ್ಪ್, ಗ್ರೂಪ್ಸ್ & ಸಿಸ್ಟಮ್"));
-        iconItem(box, R.drawable.ic_settings, "Settings", "ಸೆಟ್ಟಿಂಗ್ಸ್", new Runnable() { public void run() { settings(); } });
-        iconItem(box, R.drawable.ic_help, "Help / FAQ", "ಹೆಲ್ಪ್ / ಸಹಾಯ (FAQ)", new Runnable() { public void run() { HelpFaq.open(Main.this); } });
-        iconItem(box, R.drawable.ic_share, "Share App", "ಆ್ಯಪ್ ಶೇರ್ ಮಾಡಿ (Share App)", new Runnable() { public void run() { shareApp(); } });
-        iconItem(box, R.drawable.ic_info, "About & User Guide", "ಆ್ಯಪ್ ಬಗ್ಗೆ & ಯೂಸರ್ ಗೈಡ್", new Runnable() { public void run() { about(); } });
-        iconItem(box, R.drawable.ic_shield, "Privacy Policy", "ಪ್ರೈವಸಿ ಪಾಲಿಸಿ", new Runnable() { public void run() { privacyPolicy(); } });
-        iconItem(box, R.drawable.ic_update, "Check for update", "ಚೆಕ್ ಫಾರ್ ಅಪ್‌ಡೇಟ್", new Runnable() { public void run() { tools.checkForUpdate(true); } });
         styledBtn(box, t("Close App", "ಕ್ಲೋಸ್"), 0xFF3E2723, 0xFFFFCDD2, 0x88EF5350, R.drawable.ic_close,
                 new Runnable() { public void run() { finish(); } });
         page(box);
@@ -648,9 +641,12 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         iconItem(box, R.drawable.ic_help, "Help / FAQ", "ಹೆಲ್ಪ್ / ಸಹಾಯ", new Runnable() { public void run() { HelpFaq.open(Main.this); } });
         iconItem(box, R.drawable.ic_info, "About & User Guide", "ಆ್ಯಪ್ ಬಗ್ಗೆ & ಯೂಸರ್ ಗೈಡ್", new Runnable() { public void run() { about(); } });
         iconItem(box, R.drawable.ic_shield, "Privacy Policy", "ಪ್ರೈವಸಿ ಪಾಲಿಸಿ", new Runnable() { public void run() { privacyPolicy(); } });
+        iconItem(box, R.drawable.ic_update, "Check for update", "ಚೆಕ್ ಫಾರ್ ಅಪ್‌ಡೇಟ್", new Runnable() { public void run() { tools.checkForUpdate(true); } });
         iconItem(box, R.drawable.ic_access, "Permissions Check", "ಅನುಮತಿಗಳ ಪರಿಶೀಲನೆ",
                 new Runnable() { public void run() { prefs.edit().putBoolean("perms_asked_v14", false).apply(); startPermissionWizard(); } });
         iconItem(box, R.drawable.ic_share, "Share App", "ಆ್ಯಪ್ ಶೇರ್ ಮಾಡಿ (Share App)", new Runnable() { public void run() { shareApp(); } });
+        styledBtn(box, t("Donate / Support", "ಡೊನೇಷನ್ / ಬೆಂಬಲ"), 0xFF4A148C, Color.WHITE, 0xFFCE93D8, R.drawable.ic_money,
+                new Runnable() { public void run() { openDonateSupportScreen(); } });
 
         sectionLabel(box, t("JOIN OUR GROUPS", "ನಮ್ಮ ಗ್ರೂಪ್‌ಗಳಿಗೆ ಸೇರಿ"));
         styledBtn(box, "Join Our WhatsApp Group", 0xFF1B5E20, Color.WHITE, 0xFF66BB6A, R.drawable.ic_whatsapp,
@@ -663,6 +659,74 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         styledBtn(box, t("Close", "ಕ್ಲೋಸ್"), 0xFF3E2723, 0xFFFFCDD2, 0x88EF5350, R.drawable.ic_close,
                 new Runnable() { public void run() { home(); } });
         page(box);
+    }
+
+    private void openDonateSupportScreen() {
+        LinearLayout box = column();
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.roundStroke(0xFF121E33, 0xCCCE93D8, 2, 16, this));
+        card.setPadding(Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18));
+
+        TextView head = new TextView(this);
+        head.setText("💜 " + t("Donate / Support Tech Vision", "ಡೊನೇಷನ್ / Tech Vision ಬೆಂಬಲಿಸಿ"));
+        head.setTextColor(0xFFE1BEE7);
+        head.setTextSize(Ui.textScale(this, 20));
+        head.setTypeface(null, Typeface.BOLD);
+        head.setPadding(0, 0, 0, Ui.dp(this, 10));
+        card.addView(head);
+
+        String knMsg = "ಈ Tech Vision ಆ್ಯಪ್ ಅನ್ನು Google Play Store ನಲ್ಲಿ ಪ್ರಕಟಿಸಲು ಮತ್ತು ಮುಂದಿನ ದಿನಗಳಲ್ಲಿ ಇನ್ನಷ್ಟು ಉತ್ತಮ, ವೇಗವಾದ ಹೊಸ ಫೀಚರ್‌ಗಳನ್ನು ಅಂಧ ಹಾಗೂ ಎಲ್ಲಾ ಬಳಕೆದಾರರಿಗೆ ಉಚಿತವಾಗಿ ನೀಡಲು ನಿಮ್ಮ ಸಣ್ಣ ಸಹಾಯ ಮತ್ತು ಬೆಂಬಲ ತುಂಬಾ ಉಪಯುಕ್ತವಾಗಿದೆ. ಧನ್ಯವಾದಗಳು!";
+        String enMsg = "Your kind support helps publish Tech Vision on the Google Play Store and build even better, faster features for blind and everyday users in the future. Thank you!";
+
+        TextView msg = new TextView(this);
+        msg.setText(t(enMsg + "\n\n" + knMsg, knMsg + "\n\n" + enMsg));
+        msg.setTextColor(Color.WHITE);
+        msg.setTextSize(Ui.textScale(this, 16));
+        msg.setLineSpacing(Ui.dp(this, 4), 1.05f);
+        msg.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        msg.setPadding(0, 0, 0, Ui.dp(this, 14));
+        card.addView(msg);
+
+        TextView upiTv = new TextView(this);
+        upiTv.setText("UPI ID: 7795805513@ybl  (Sudeep)");
+        upiTv.setTextColor(0xFFFFD54F);
+        upiTv.setTextSize(Ui.textScale(this, 15));
+        upiTv.setTypeface(null, Typeface.BOLD);
+        upiTv.setTextIsSelectable(true);
+        card.addView(upiTv);
+
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cp.bottomMargin = Ui.dp(this, 14);
+        box.addView(card, cp);
+
+        styledBtn(box, "💜  " + t("Donate Now", "ಈಗಲೇ ಸಹಾಯ ಮಾಡಿ"), 0xFF6A1B9A, Color.WHITE, 0xFFCE93D8,
+                new Runnable() {
+                    public void run() {
+                        try {
+                            Intent intent = new Intent(Intent.ACTION_VIEW,
+                                    Uri.parse("upi://pay?pa=7795805513@ybl&pn=Sudeep&cu=INR"));
+                            startActivity(Intent.createChooser(intent, t("Pay via UPI App", "UPI ಆ್ಯಪ್ ಆಯ್ಕೆಮಾಡಿ")));
+                        } catch (Throwable e) {
+                            ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE))
+                                    .setPrimaryClip(ClipData.newPlainText("upi", "7795805513@ybl"));
+                            say(t("UPI ID copied: 7795805513@ybl", "UPI ID ಕಾಪಿ ಆಗಿದೆ: 7795805513@ybl"));
+                        }
+                    }
+                });
+        styledBtn(box, "📋  " + t("Copy UPI ID", "UPI ID ಕಾಪಿ ಮಾಡಿ"), 0xFF1E3A5F, 0xFF4FC3F7, 0x884FC3F7,
+                new Runnable() {
+                    public void run() {
+                        ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE))
+                                .setPrimaryClip(ClipData.newPlainText("upi", "7795805513@ybl"));
+                        say(t("UPI ID copied: 7795805513@ybl", "UPI ID ಕಾಪಿ ಆಗಿದೆ: 7795805513@ybl"));
+                    }
+                });
+        styledBtn(box, "✕  " + t("Close", "ಕ್ಲೋಸ್"), 0xFF3E2723, 0xFFFFCDD2, 0x88EF5350,
+                new Runnable() { public void run() { navigation(); } });
+        page(box);
+        say(t(enMsg, knMsg));
     }
 
     private void shareApp() {
@@ -771,8 +835,9 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         photoCard.addView(ring);
 
         TextView devName = new TextView(this);
-        devName.setText(t("Tech Vision  ·  v" + Tools.CURRENT_VERSION + ".0\nDeveloper: Sudeep",
-                "Tech Vision (ಟೆಕ್ ವಿಷನ್)  ·  v" + Tools.CURRENT_VERSION + ".0\nಡೆವಲಪರ್: ಸುದೀಪ್"));
+        devName.setText(t(
+                "Tech Vision  ·  v" + Tools.CURRENT_VERSION + ".0\nSudeep K M\nThirthahalli Taluk, Shivamogga District, Karnataka",
+                "Tech Vision (ಟೆಕ್ ವಿಷನ್)  ·  v" + Tools.CURRENT_VERSION + ".0\nಸುದೀಪ್ ಕೆ ಎಂ\nತೀರ್ಥಹಳ್ಳಿ ತಾಲೂಕು, ಶಿವಮೊಗ್ಗ ಜಿಲ್ಲೆ, ಕರ್ನಾಟಕ"));
         devName.setTextColor(0xFF4FC3F7);
         devName.setTextSize(19);
         devName.setTypeface(null, Typeface.BOLD);
@@ -877,6 +942,8 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         "ನೋಟ್ಸ್, ಹಿಸ್ಟರಿ, ಲೇಖನ ಪಟ್ಟಿ ಮತ್ತು ಸೆಟ್ಟಿಂಗ್ಸ್ ನಿಮ್ಮ ಫೋನ್‌ನಲ್ಲೇ ಇರುತ್ತವೆ; ಡೆವಲಪರ್ ಸರ್ವರ್‌ಗೆ ಅಪ್‌ಲೋಡ್ ಆಗುವುದಿಲ್ಲ. ರಿಲೀಸ್ APK ಗೆ R8 ಕೋಡ್ ಸುರಕ್ಷತೆ ಅಳವಡಿಸಲಾಗಿದೆ.";
 
     private static final String ABOUT_EN =
+        "DEVELOPER\n" +
+        "Sudeep K M, Thirthahalli Taluk, Shivamogga District, Karnataka\n\n" +
         "PURPOSE\n" +
         "Tech Vision empowers blind, low-vision, and everyday users with fast visual assistance, voice-controlled phone operation, document reading, ad-free News Articles, voice typing, Quiz Master, and daily smart tools.\n\n" +
         "WALKING SAFETY\n" +
@@ -896,6 +963,8 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         "• Smart Tools: Currency Finder, Speakable Compass, Text to Speech, Voice Translate, Notepad, Voice Recording, Magnifier, Nearby Location Finder, Battery Announcer, Speed Check, Age Calculator, Audio/Video Editor & Player.";
 
     private static final String ABOUT_KN =
+        "ಡೆವಲಪರ್ (Developer)\n" +
+        "ಸುದೀಪ್ ಕೆ ಎಂ, ತೀರ್ಥಹಳ್ಳಿ ತಾಲೂಕು, ಶಿವಮೊಗ್ಗ ಜಿಲ್ಲೆ, ಕರ್ನಾಟಕ\n\n" +
         "ಉದ್ದೇಶ (Purpose)\n" +
         "Tech Vision (ಟೆಕ್ ವಿಷನ್) ಅಂಧರು, ಮಂದದೃಷ್ಟಿಯವರು ಮತ್ತು ಎಲ್ಲಾ ಬಳಕೆದಾರರಿಗೆ ವೇಗದ ದೃಷ್ಟಿ ಸಹಾಯ, ಧ್ವನಿ ನಿಯಂತ್ರಣ, ಡಾಕ್ಯುಮೆಂಟ್ ರೀಡಿಂಗ್, ಆ್ಯಡ್-ಫ್ರೀ ನ್ಯೂಸ್ ಆರ್ಟಿಕಲ್ಸ್, ವಾಯ್ಸ್ ಟೈಪಿಂಗ್, ಕ್ವಿಜ್ ಮಾಸ್ಟರ್ ಮತ್ತು ದೈನಂದಿನ ಸ್ಮಾರ್ಟ್ ಟೂಲ್‌ಗಳನ್ನು ನೀಡುತ್ತದೆ.\n\n" +
         "ವಾಕಿಂಗ್ ಸುರಕ್ಷತೆ\n" +
@@ -1514,13 +1583,13 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                 + "Give a clear, complete description: object name, main colour, readable text, brand, expiry date or condition. "
                 + "For a bank note or coin of any country say currency and value first; if unclear say you are not sure and ask to hold flat. "
                 + "Never guess a value or say a note is genuine."
-                : "You are a precise, calm real-time Walking Guide for a blind person holding the phone camera forward. Speak " + lang() + ". "
-                + "You are receiving a continuous live video stream. Describe the current view completely and accurately: "
-                + "1. First warn about the path/road condition using a careful message (in Kannada: \"ಈ ತರಹದ ಹಾದಿ/ರಸ್ತೆ ಇದೆ, ಸ್ವಲ್ಪ ಜಾಗರೂಕತೆಯಿಂದ (Careful ಆಗಿ) ಹೋಗಿ\"). "
-                + "2. Give accurate distance estimates in meters for EVERY obstacle or object (how many meters ahead, left/right, or close behind if seen on turn). "
-                + "3. Clearly describe what is on the LEFT side and what is on the RIGHT side as well as straight ahead (hazards, vehicle, stairs, kerb, hole, pole, person, animal, wall, opening). "
-                + "Say stop immediately if something is very close (< 1.5 meters). Never say it is safe to cross a road. "
-                + "CRITICAL: Whenever told the user turned or tapped to scan, COMPLETELY FORGET the previous scene and describe ONLY what is in front of the camera right now in full detail.";
+                : "You are an ultra-fast, calm real-time Walking Guide for a blind person holding the phone camera forward. Speak " + lang() + ". "
+                + "ONLY describe the FRESHEST live camera frame received RIGHT NOW. NEVER reuse, repeat, or guess stale details from previous frames or memory! "
+                + "1. Start immediately with the exact opening format (in Kannada: \"ನೀವು ಇರುವ ಪರಿಸರ / ಸ್ಥಳ ಹೀಗಿದೆ... ಈ ಕೆಳಗಿನಂತಿದೆ...\"; in English: \"Your surroundings / location right now are as follows...\"). "
+                + "2. Give fast, accurate distance estimates in meters for every object, wall, vehicle, kerb, stairs, pole, person, hole, or opening straight ahead, LEFT, and RIGHT. "
+                + "3. End every guidance message with a short safety warning (in Kannada: \"ಎಚ್ಚರಿಕೆಯಿಂದ ಇರಿ\"; in English: \"Be careful\"). "
+                + "Say stop immediately if something is closer than 1.5 meters. Never say it is safe to cross a road. "
+                + "CRITICAL: On every turn or side tap, COMPLETELY erase the previous scene and describe ONLY the brand-new camera view right now.";
         lastWalkFrameAt = 0;
         lastTapTriggerAt = 0;
         lastBumpAt = 0;
@@ -1619,11 +1688,11 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
 
     private final Runnable loop = new Runnable() { public void run() {
         if (walk == null || camera == null) return;
-        if (!seeing && waiting && System.currentTimeMillis() - asked > 9000) {
+        if (!seeing && waiting && System.currentTimeMillis() - asked > 7000) {
             waiting = false;
         }
         camera.setOneShotPreviewCallback(new Camera.PreviewCallback() { public void onPreviewFrame(byte[] data, Camera c) { frame(data, c); } });
-        ui.postDelayed(this, 350);
+        ui.postDelayed(this, 220);
     } };
 
     private static int[] grid(byte[] y, int w, int h) {
@@ -1662,17 +1731,17 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
             turnedAt = now;
         }
 
-        // True continuous Gemini Live streaming: push frames smoothly every ~1100ms in background
-        if (now - lastWalkFrameAt > 1100) {
+        // Fast continuous Live streaming: push fresh frames every ~650ms (zero stale cache!)
+        if (now - lastWalkFrameAt > 650) {
             lastWalkFrameAt = now;
             streamLiveFrameAsync(data, size);
         }
 
-        boolean fresh = difference(g, told) > 22;
-        boolean free = walk.quiet() && (!waiting || now - asked > 9000);
+        boolean fresh = difference(g, told) > 20;
+        boolean free = walk.quiet() && (!waiting || now - asked > 7000);
 
         if (turnPending) {
-            if (now - turnedAt < 240) return; // wait briefly until turn settles
+            if (now - turnedAt < 60) return; // near-instant response on turn or side tap
             turnPending = false;
             deepDone = false;
             requestLiveDescription(data, size, true, g, true);
@@ -1685,8 +1754,8 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         if (!deepDone || (seeing && fresh && change < 10)) {
             deepDone = true;
             requestLiveDescription(data, size, true, g, false);
-        } else if (!seeing && (now - asked > 4500) && fresh) {
-            // Re-describe steadily only if the user moved to a noticeably new scene
+        } else if (!seeing && (now - asked > 3200) && fresh) {
+            // Re-describe promptly whenever user moves to a new view
             requestLiveDescription(data, size, false, g, false);
         }
     }
@@ -1697,15 +1766,15 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
             public void run() {
                 try {
                     ByteArrayOutputStream raw = new ByteArrayOutputStream();
-                    new YuvImage(nv21, ImageFormat.NV21, w, h, null).compressToJpeg(new Rect(0, 0, w, h), 55, raw);
+                    new YuvImage(nv21, ImageFormat.NV21, w, h, null).compressToJpeg(new Rect(0, 0, w, h), 52, raw);
                     Bitmap bmp = BitmapFactory.decodeByteArray(raw.toByteArray(), 0, raw.size());
                     Matrix turn = new Matrix();
                     turn.postRotate(90);
-                    float scale = Math.min(1f, 640f / Math.max(bmp.getWidth(), bmp.getHeight()));
+                    float scale = Math.min(1f, 512f / Math.max(bmp.getWidth(), bmp.getHeight()));
                     turn.postScale(scale, scale);
                     Bitmap rot = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), turn, true);
                     ByteArrayOutputStream out = new ByteArrayOutputStream();
-                    rot.compress(Bitmap.CompressFormat.JPEG, seeing ? 72 : 54, out);
+                    rot.compress(Bitmap.CompressFormat.JPEG, seeing ? 68 : 52, out);
                     if (walk != null && walk.open) walk.sendFrame(out.toByteArray());
                     bmp.recycle();
                     if (rot != bmp) rot.recycle();
@@ -1716,6 +1785,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
 
     private void requestLiveDescription(byte[] data, Camera.Size size, boolean full, int[] g, boolean wasTurn) {
         if (walk == null || !walk.open) return;
+        if (wasTurn) walk.cut(false);
         streamLiveFrameAsync(data, size);
         double turned = heading - toldHeading;
         String side = (!wasTurn || Math.abs(turned) <= 0.6) ? "" : (turned > 0 ? "left" : "right");
@@ -1727,12 +1797,15 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         String prompt;
         if (wasTurn) {
             prompt = side.length() > 0
-                    ? "The user turned " + side + ". Forget the old view immediately. Start by saying turned " + side + " in " + lang() + ", then clearly describe what is straight ahead now."
-                    : "The view changed. Forget the old scene and clearly describe what is straight ahead now in " + lang() + ".";
+                    ? "FRESH FRAME ONLY — discard everything earlier! The user turned " + side + ". Speak in " + lang()
+                      + " starting with 'ನೀವು ಇರುವ ಪರಿಸರ / ಸ್ಥಳ ಹೀಗಿದೆ... ಈ ಕೆಳಗಿನಂತಿದೆ...' (translated if not Kannada), give meter distances straight ahead/left/right, and finish with 'ಎಚ್ಚರಿಕೆಯಿಂದ ಇರಿ' (or 'Be careful')."
+                    : "FRESH FRAME ONLY — discard everything earlier! Describe ONLY the new live view right now in " + lang()
+                      + " starting with 'ನೀವು ಇರುವ ಪರಿಸರ / ಸ್ಥಳ ಹೀಗಿದೆ... ಈ ಕೆಳಗಿನಂತಿದೆ...' (translated if not Kannada), give meter distances straight ahead/left/right, and finish with 'ಎಚ್ಚರಿಕೆಯಿಂದ ಇರಿ' (or 'Be careful').";
         } else if (full) {
-            prompt = "Clearly and completely describe what is ahead in the live camera stream right now: start with path type & careful warning, then accurate meter distances (ahead/beside/behind), then clearly state what is on the LEFT, AHEAD, and RIGHT. Do not stop mid-sentence.";
+            prompt = "FRESH LIVE FRAME — ignore older scenes completely! In " + lang()
+                    + ", start with 'ನೀವು ಇರುವ ಪರಿಸರ / ಸ್ಥಳ ಹೀಗಿದೆ... ಈ ಕೆಳಗಿನಂತಿದೆ...' (translated if not Kannada), describe obstacles and accurate meter distances ahead, left, and right, and finish with 'ಎಚ್ಚರಿಕೆಯಿಂದ ಇರಿ' (or 'Be careful').";
         } else {
-            prompt = "Update briefly on any new obstacle, path change, exact meter distance, and left/right side hazard in the live view.";
+            prompt = "FRESH FRAME UPDATE in " + lang() + ": report only new obstacles, exact meter distances, left/right hazards, and end with 'ಎಚ್ಚರಿಕೆಯಿಂದ ಇರಿ' (or 'Be careful').";
         }
         walk.sendText(prompt);
     }
