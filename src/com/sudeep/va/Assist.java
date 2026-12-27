@@ -198,6 +198,7 @@ public class Assist extends AccessibilityService {
         try {
             String host = "generativelanguage.googleapis.com";
             sock = (SSLSocket) SSLSocketFactory.getDefault().createSocket(host, 443);
+            try { sock.setTcpNoDelay(true); } catch (Throwable ignored) { }
             SSLParameters sp = sock.getSSLParameters();
             sp.setEndpointIdentificationAlgorithm("HTTPS");
             sock.setSSLParameters(sp);
@@ -379,8 +380,18 @@ public class Assist extends AccessibilityService {
                                     new Thread("TV_FastLiveShot") {
                                         public void run() {
                                             try {
-                                                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                                                copy.compress(Bitmap.CompressFormat.JPEG, 60, out);
+                                                int bw = copy.getWidth(), bh = copy.getHeight();
+                                                int maxSide = Math.max(bw, bh);
+                                                Bitmap sendBmp = copy;
+                                                if (maxSide > 720) {
+                                                    float sc = 720f / maxSide;
+                                                    sendBmp = Bitmap.createScaledBitmap(copy,
+                                                            Math.max(1, Math.round(bw * sc)),
+                                                            Math.max(1, Math.round(bh * sc)), true);
+                                                }
+                                                ByteArrayOutputStream out = new ByteArrayOutputStream(40960);
+                                                sendBmp.compress(Bitmap.CompressFormat.JPEG, 52, out);
+                                                if (sendBmp != copy) sendBmp.recycle();
                                                 copy.recycle();
                                                 s.outbox.offer("{\"realtimeInput\":{\"video\":{\"mimeType\":\"image/jpeg\",\"data\":\""
                                                         + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP) + "\"}}}");
@@ -405,7 +416,7 @@ public class Assist extends AccessibilityService {
         }
         ui.postDelayed(new Runnable() {
             public void run() { scheduleScreenCapture(s); }
-        }, 3000L);
+        }, 2200L);
     }
 
     private synchronized void wsSend(FastLiveSession s, String text, int opcode) throws IOException {

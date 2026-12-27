@@ -635,7 +635,7 @@ class Scanner implements SensorEventListener, Live.Listener {
         public void run() {
             if (closed || capturing || camera == null) return;
             long now = System.currentTimeMillis();
-            if (now - lastFrameAt > 550) {
+            if (now - lastFrameAt > 390) {
                 lastFrameAt = now;
                 try {
                     camera.setOneShotPreviewCallback(new Camera.PreviewCallback() {
@@ -645,7 +645,7 @@ class Scanner implements SensorEventListener, Live.Listener {
                     });
                 } catch (Exception ignored) { }
             }
-            ui.postDelayed(this, 600);
+            ui.postDelayed(this, 420);
         }
     };
 
@@ -655,24 +655,24 @@ class Scanner implements SensorEventListener, Live.Listener {
             int w = s.width, h = s.height;
             long now = System.currentTimeMillis();
 
-            if (liveReady && live != null && live.open && now - lastLiveFrameAt > 900) {
+            if (liveReady && live != null && live.open && now - lastLiveFrameAt > 650) {
                 lastLiveFrameAt = now;
                 final byte[] nv21 = yData;
                 final int fw = w, fh = h;
                 new Thread() {
                     public void run() {
                         try {
-                            ByteArrayOutputStream raw = new ByteArrayOutputStream();
+                            ByteArrayOutputStream raw = new ByteArrayOutputStream(32768);
                             new YuvImage(nv21, ImageFormat.NV21, fw, fh, null)
-                                    .compressToJpeg(new Rect(0, 0, fw, fh), 55, raw);
+                                    .compressToJpeg(new Rect(0, 0, fw, fh), 48, raw);
                             Bitmap bmp = BitmapFactory.decodeByteArray(raw.toByteArray(), 0, raw.size());
                             Matrix m = new Matrix();
                             m.postRotate(90);
-                            float scale = Math.min(1f, 640f / Math.max(bmp.getWidth(), bmp.getHeight()));
+                            float scale = Math.min(1f, 512f / Math.max(bmp.getWidth(), bmp.getHeight()));
                             m.postScale(scale, scale);
                             Bitmap rot = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
-                            ByteArrayOutputStream out = new ByteArrayOutputStream();
-                            rot.compress(Bitmap.CompressFormat.JPEG, 58, out);
+                            ByteArrayOutputStream out = new ByteArrayOutputStream(24576);
+                            rot.compress(Bitmap.CompressFormat.JPEG, 50, out);
                             if (live != null && live.open) live.sendFrame(out.toByteArray());
                             bmp.recycle();
                             if (rot != bmp) rot.recycle();

@@ -44,6 +44,9 @@ public class VoiceMicActivity extends Activity {
     private final StringBuilder accumulated = new StringBuilder();
     private String lastPartial = "";
     private SpeechRecognizer recognizer;
+    private VoiceTranscriber pcmTranscriber;
+    private VoiceTranscriber.Listener pcmListener;
+    private boolean usingPcmEngine;
     private TextView statusTv;
     private Button stopBtn, langBtn;
     private boolean userStopped;
@@ -102,7 +105,7 @@ public class VoiceMicActivity extends Activity {
             ri.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN");
             ri.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN");
         } else {
-            // AUTO mode: enable native bilingual detection & switching between Kannada, English, and Hindi!
+            // AUTO mode: prioritize Kannada when app lang is Kannada while enabling bilingual detection!
             String primary = "Kannada".equals(appLang) ? "kn-IN" : "Hindi".equals(appLang) ? "hi-IN" : "en-IN";
             String[] allowed = new String[]{"kn-IN", "en-IN", "hi-IN"};
             ArrayList<String> allowedList = new ArrayList<String>();
@@ -219,16 +222,20 @@ public class VoiceMicActivity extends Activity {
         getSharedPreferences("va", Context.MODE_PRIVATE).edit().putString(PREF_VOICE_LANG, nextVal).apply();
         if (langBtn != null) langBtn.setText(MODE_LABELS[next]);
 
-        // Preserve any trailing words spoken so far before restarting recognizer in the new language
         if (lastPartial.length() > 0) {
             appendChunk(lastPartial);
             lastPartial = "";
         }
         String spokenName = "AUTO".equals(nextVal) ? Ui.t(this, "Auto Kannada and English", "ಆಟೋ ಕನ್ನಡ ಮತ್ತು ಇಂಗ್ಲಿಷ್") : nextVal;
         Ui.shortToast(this, Ui.t(this, "Voice language: ", "ವಾಯ್ಸ್ ಭಾಷೆ: ") + spokenName);
-        if (!finished && !userStopped) {
+        if (!finished && !userStopped && !usingPcmEngine) {
             ui.removeCallbacks(restartRunnable);
             destroyRecognizer();
+            ui.postDelayed(restartRunnable, 120);
+        } else if (!finished && !userStopped && usingPcmEngine && !"AUTO".equalsIgnoreCase(nextVal)) {
+            // User explicitly tapped EN / Kannada / Hindi -> switch smoothly without losing capture
+            if (pcmTranscriber != null) pcmTranscriber.cancel(null);
+            usingPcmEngine = false;
             ui.postDelayed(restartRunnable, 120);
         }
     }
@@ -249,8 +256,48 @@ public class VoiceMicActivity extends Activity {
     private void startContinuousSession() {
         if (finished) return;
         userStopped = false;
+        usingPcmEngine = false;
         accumulated.setLength(0);
         lastPartial = "";
+
+        String mode = selectedVoiceMode(this);
+        String apiKey = getSharedPreferences("va", Context.MODE_PRIVATE).getString("key", "").trim();
+        // Primary engine for AUTO bilingual Kannada + English + Kanglish: real native WAV capture -> cloud speech transcription!
+        // Hears ACTUAL audio directly so Kannada ALWAYS comes in Kannada script, English ALWAYS in English letters, and mixed works seamlessly.
+        if ("AUTO".equalsIgnoreCase(mode) && apiKey.length() > 0) {
+            Quick.refreshVoiceButton(true, false);
+            usingPcmEngine = true;
+            if (pcmTranscriber == null) pcmTranscriber = new VoiceTranscriber(this);
+            final Context appCtx = getApplicationContext();
+            pcmListener = new VoiceTranscriber.Listener() {
+                public void onRecordingStarted() {
+                    if (statusTv != null) {
+                        statusTv.setText(Ui.t(VoiceMicActivity.this,
+                                "🎤 Speak Kannada / English... tap Stop",
+                                "🎤 ಕನ್ನಡ / ಇಂಗ್ಲಿಷ್ ಮಾತನಾಡಿ... ನಿಲ್ಲಿಸಿ ಒತ್ತಿ"));
+                    }
+                }
+                public void onTranscribing() { }
+                public void onResult(final String text) {
+                    new Handler(Looper.getMainLooper()).post(new Runnable() {
+                        public void run() { Quick.deliverVoiceResult(text); }
+                    });
+                }
+                public void onError(String message) {
+                    if (!finished && !userStopped) {
+                        usingPcmEngine = false;
+                        beginListenCycle();
+                    } else {
+                        Ui.speakAnnouncement(appCtx, message);
+                        Ui.shortToast(appCtx, message);
+                    }
+                }
+                public void onCancelled() { }
+            };
+            pcmTranscriber.start(pcmListener);
+            return;
+        }
+
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             Ui.toast(this, Ui.t(this, "Voice recognition unavailable on this device", "ಈ ಫೋನ್‌ನಲ್ಲಿ ವಾಯ್ಸ್ ರೆಕಗ್ನಿಷನ್ ಲಭ್ಯವಿಲ್ಲ"));
             closeNow();
@@ -380,6 +427,14 @@ public class VoiceMicActivity extends Activity {
         userStopped = true;
         ui.removeCallbacks(restartRunnable);
         if (stopBtn != null) stopBtn.setEnabled(false);
+
+        if (usingPcmEngine && pcmTranscriber != null) {
+            final VoiceTranscriber t = pcmTranscriber;
+            final VoiceTranscriber.Listener l = pcmListener;
+            closeNow();
+            t.stopAndTranscribe(l);
+            return;
+        }
         Ui.playVoiceEndChime(null);
 
         if (lastPartial.length() > 0) {
@@ -416,8 +471,6 @@ public class VoiceMicActivity extends Activity {
             Ui.shortToast(appCtx, Ui.t(appCtx, "No speech detected", "ಧ್ವನಿ ಕೇಳಿಸಲಿಲ್ಲ"));
             return;
         }
-        // In AUTO mode (when key is set), restore English words that Android transliterated into Kannada script
-        // and add accurate punctuation — falling back silently to raw fullText if offline/slow!
         if ("AUTO".equalsIgnoreCase(mode) && apiKey.length() > 0) {
             new Thread("TV_VoiceScriptFix") {
                 public void run() {
@@ -437,6 +490,7 @@ public class VoiceMicActivity extends Activity {
     private void cancelAndClose() {
         userStopped = true;
         ui.removeCallbacks(restartRunnable);
+        if (pcmTranscriber != null) pcmTranscriber.cancel(null);
         destroyRecognizer();
         closeNow();
     }

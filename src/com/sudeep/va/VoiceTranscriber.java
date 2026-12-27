@@ -496,10 +496,14 @@ class VoiceTranscriber {
     }
 
     static String transcribeWithGemini(String key, byte[] audio, String mimeType) throws Exception {
-        String prompt = "Transcribe accurately ALL speech in this audio in the EXACT language spoken "
-                + "(Kannada in Kannada script, English in English, Hindi in Devanagari, etc., or naturally mixed if both are spoken). "
-                + "Add accurate natural punctuation: commas (,), full stops (.), question marks (?), exclamation marks (!). "
-                + "Output ONLY the exact transcribed text with zero commentary, labels, or surrounding quotes.";
+        String prompt = "You are an expert multilingual Indian speech transcriber (Kannada, English, Hindi, and mixed code-switching / Kanglish).\n"
+                + "Transcribe ALL speech in this audio verbatim:\n"
+                + "- Every KANNADA word MUST be written in proper KANNADA script (ಕನ್ನಡ ಲಿಪಿ) — NEVER write Kannada words in English/Latin letters!\n"
+                + "- Every ENGLISH word/phrase/name (e.g., meeting, phone, good morning, WhatsApp, email, call me, OK, thank you, file, app, update) MUST be written in clean standard ENGLISH letters — NEVER write English words in Kannada script!\n"
+                + "- Every HINDI word MUST be written in proper Devanagari script.\n"
+                + "- In mixed Kannada+English (Kanglish) sentences, preserve EACH word in its own native script naturally (example: 'ನಾನು ನಾಳೆ morning meeting ಗೆ ಬರ್ತೀನಿ, please send the file.').\n"
+                + "- Add accurate natural punctuation: commas (,), full stops (.), question marks (?), exclamation marks (!).\n"
+                + "- Output ONLY the exact transcribed text with zero quotes, labels, or commentary.";
         JSONArray parts = new JSONArray()
                 .put(new JSONObject().put("inline_data", new JSONObject()
                         .put("mime_type", mimeType == null ? "audio/wav" : mimeType)
@@ -547,10 +551,9 @@ class VoiceTranscriber {
     }
 
     /**
-     * Fast post-processor for bilingual Kannada/English voice typing:
-     * Restores English words/sentences that Android's recognizer accidentally wrote in Kannada
-     * script (e.g. "ಗುಡ್ ಮಾರ್ನಿಂಗ್" -> "Good morning") while keeping genuine Kannada words in
-     * Kannada script and adding accurate punctuation. Returns rawText on any error/timeout.
+     * Fast post-processor for bilingual Kannada/English/Kanglish voice typing:
+     * Restores BOTH Romanized Kannada -> Kannada script AND Kannada-script English -> English letters,
+     * while adding accurate punctuation. Returns rawText on any error/timeout.
      */
     static String refineMixedScript(String key, String rawText) {
         if (key == null || key.trim().length() == 0 || rawText == null || rawText.trim().length() == 0) {
@@ -559,11 +562,13 @@ class VoiceTranscriber {
         try {
             String prompt = "You are a bilingual Kannada/English/Hindi speech transcription fixer.\n"
                     + "Rules:\n"
-                    + "1. If a word or sentence is ACTUALLY ENGLISH (even if accidentally written phonetically in Kannada or Devanagari script, "
+                    + "1. If a word or phrase is ACTUALLY ENGLISH (even if accidentally written phonetically in Kannada or Devanagari script, "
                     + "like 'ಗುಡ್ ಮಾರ್ನಿಂಗ್', 'ಹಲೋ ಹೌ ಆರ್ ಯು', 'ಮೀಟಿಂಗ್', 'ವಾಟ್ಸ್‌ಆಪ್', 'ಓಕೆ', 'ಥ್ಯಾಂಕ್ ಯು', 'ಗುಡ್ ನೈಟ್', 'ಕಾಲ್ ಮೀ'), "
                     + "write it in clean standard ENGLISH letters.\n"
-                    + "2. If a word or sentence is ACTUALLY KANNADA, keep it in proper KANNADA script.\n"
-                    + "3. If a word or sentence is ACTUALLY HINDI, keep it in proper Devanagari script.\n"
+                    + "2. If a word or phrase is ACTUALLY KANNADA (even if accidentally written in Romanized English letters, "
+                    + "like 'namaskara', 'hegiddira', 'naanu', 'baruttini', 'chennagide', 'madthini', 'enappa', 'elliddira', 'nimma hesaru'), "
+                    + "write it in proper KANNADA script (e.g., 'ನಮಸ್ಕಾರ', 'ಹೇಗಿದ್ದೀರಾ', 'ನಾನು', 'ಬರುತ್ತೀನಿ', 'ಚೆನ್ನಾಗಿದೆ', 'ಮಾಡ್ತೀನಿ').\n"
+                    + "3. If a word or phrase is ACTUALLY HINDI, keep it in proper Devanagari script.\n"
                     + "4. DO NOT translate the meaning! Keep the exact spoken words — only fix the script and add natural punctuation (.,?!).\n"
                     + "5. Output ONLY the final corrected text with zero quotes, labels, or explanation.\n\n"
                     + "TEXT: " + rawText;

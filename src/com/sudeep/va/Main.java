@@ -53,6 +53,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     private SurfaceTexture texture;
     private boolean seeing, waiting, turnPending, deepDone, deepPlaying, hasGyro;
     private long asked, moved, turnedAt, gyroAt, lastWalkFrameAt, lastTapTriggerAt, lastBumpAt;
+    private final java.util.concurrent.atomic.AtomicBoolean walkFrameBusy = new java.util.concurrent.atomic.AtomicBoolean(false);
     private double heading, toldHeading;
     private int[] before, told;
     private int permStep = -1;
@@ -285,6 +286,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     @Override protected void onActivityResult(int code, int result, Intent data) {
         if (code == 7 && result == RESULT_OK && data != null && data.getData() != null) tools.picked(data.getData());
         if (code == Ui.REQ_SAVE_TXT && result == RESULT_OK && data != null && data.getData() != null) Ui.onSafResult(this, data.getData());
+        if (code == Tools.REQ_PICK_LOCAL_APK && result == RESULT_OK && data != null && data.getData() != null) tools.installLocalApk(data.getData());
         if (code == MediaEditor.REQ_PICK_MEDIA) mediaEditor.onActivityResult(result, data);
     }
     private void handle(Intent i) {
@@ -999,6 +1001,16 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                 new Runnable() { public void run() { quickSettings(); } });
         iconItem(box, R.drawable.ic_volume, "Voice: " + voice(), "ಧ್ವನಿ: " + voice(),
                 new Runnable() { public void run() { voices(); } });
+        iconItem(box, R.drawable.ic_book,
+                "Live Documents Reader Language: " + DocReader.readingLangDisplay(this),
+                "ಲೈವ್ ಡಾಕ್ಯುಮೆಂಟ್ಸ್ ರೀಡರ್ ಭಾಷೆ: " + DocReader.readingLangDisplay(this),
+                new Runnable() {
+                    public void run() {
+                        DocReader.pickLanguageFromSettings(Main.this, new Runnable() {
+                            public void run() { settings(); }
+                        });
+                    }
+                });
         if (Quick.getActiveProjection() != null) {
             iconItem(box, R.drawable.ic_close, "Stop Active Screen Share", "ಸ್ಕ್ರೀನ್ ಶೇರ್ ನಿಲ್ಲಿಸಿ",
                     new Runnable() { public void run() { Quick.stopScreenShare(); say(t("Screen share stopped", "ಸ್ಕ್ರೀನ್ ಶೇರ್ ನಿಂತಿದೆ")); settings(); } });
@@ -1761,24 +1773,28 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     }
 
     private void streamLiveFrameAsync(final byte[] nv21, final Camera.Size size) {
+        if (!walkFrameBusy.compareAndSet(false, true)) return;
         final int w = size.width, h = size.height;
-        new Thread() {
+        new Thread("TV_WalkFrame") {
             public void run() {
                 try {
-                    ByteArrayOutputStream raw = new ByteArrayOutputStream();
-                    new YuvImage(nv21, ImageFormat.NV21, w, h, null).compressToJpeg(new Rect(0, 0, w, h), 52, raw);
+                    ByteArrayOutputStream raw = new ByteArrayOutputStream(32768);
+                    new YuvImage(nv21, ImageFormat.NV21, w, h, null).compressToJpeg(new Rect(0, 0, w, h), 48, raw);
                     Bitmap bmp = BitmapFactory.decodeByteArray(raw.toByteArray(), 0, raw.size());
                     Matrix turn = new Matrix();
                     turn.postRotate(90);
                     float scale = Math.min(1f, 512f / Math.max(bmp.getWidth(), bmp.getHeight()));
                     turn.postScale(scale, scale);
                     Bitmap rot = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), turn, true);
-                    ByteArrayOutputStream out = new ByteArrayOutputStream();
-                    rot.compress(Bitmap.CompressFormat.JPEG, seeing ? 68 : 52, out);
+                    ByteArrayOutputStream out = new ByteArrayOutputStream(24576);
+                    rot.compress(Bitmap.CompressFormat.JPEG, seeing ? 64 : 48, out);
                     if (walk != null && walk.open) walk.sendFrame(out.toByteArray());
                     bmp.recycle();
                     if (rot != bmp) rot.recycle();
-                } catch (Throwable ignored) { }
+                } catch (Throwable ignored) {
+                } finally {
+                    walkFrameBusy.set(false);
+                }
             }
         }.start();
     }

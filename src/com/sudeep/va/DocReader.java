@@ -115,6 +115,48 @@ class DocReader {
                 + ". Do NOT switch back to the document's source language — speak 100% in " + v + " accurately!";
     }
 
+    static String readingLangDisplay(Main a) {
+        String saved = a.prefs.getString("doc_live_lang", "");
+        if (saved == null || saved.trim().length() == 0) return "English";
+        for (int i = 0; i < READ_LANG_VALUES.length; i++) {
+            if (READ_LANG_VALUES[i].equalsIgnoreCase(saved.trim())) return READ_LANG_LABELS[i];
+        }
+        return saved.trim();
+    }
+
+    static void pickLanguageFromSettings(final Main a, final Runnable onPicked) {
+        String current = a.prefs.getString("doc_live_lang", "English");
+        int checked = 0;
+        for (int i = 0; i < READ_LANG_VALUES.length; i++) {
+            if (READ_LANG_VALUES[i].equalsIgnoreCase(current)) { checked = i; break; }
+        }
+        new AlertDialog.Builder(a)
+                .setTitle(Ui.t(a, "Live Documents Reader Language", "ಲೈವ್ ಡಾಕ್ಯುಮೆಂಟ್ಸ್ ರೀಡರ್ ಭಾಷೆ"))
+                .setSingleChoiceItems(READ_LANG_LABELS, checked, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        a.prefs.edit()
+                                .putString("doc_live_lang", READ_LANG_VALUES[which])
+                                .putBoolean("doc_live_lang_chosen", true)
+                                .apply();
+                        d.dismiss();
+                        Ui.shortToast(a, Ui.t(a,
+                                "Live reader language: " + READ_LANG_LABELS[which],
+                                "ಲೈವ್ ರೀಡರ್ ಭಾಷೆ: " + READ_LANG_LABELS[which]));
+                        if (onPicked != null) onPicked.run();
+                    }
+                })
+                .setNegativeButton(Ui.t(a, "Close", "ಕ್ಲೋಸ್"), null)
+                .show();
+    }
+
+    private void startOrPromptFirstTime() {
+        if (a.prefs.getBoolean("doc_live_lang_chosen", false)) {
+            initLiveReader();
+        } else {
+            promptLanguageOnOpen();
+        }
+    }
+
     static void openPdf(Main a, Tools tools, Uri uri, String title) {
         if (a.prefs.getString("key", "").trim().length() == 0) {
             Ui.toast(a, Ui.t(a,
@@ -130,8 +172,8 @@ class DocReader {
         }
         r.buildUi(true);
         r.prepareCurrentPageVisual(0);
-        // FIRST option when PDF opens: pick reading language (English, Hindi, Kannada, Telugu, Tamil, Malayalam...)
-        r.promptLanguageOnOpen();
+        // Ask language ONLY on first use; afterwards start reading immediately!
+        r.startOrPromptFirstTime();
     }
 
     static void openPages(Main a, Tools tools, String title, List<PageItem> items) {
@@ -150,7 +192,7 @@ class DocReader {
         r.pageCount = items.size();
         r.buildUi(false);
         r.showTextPage(0);
-        r.promptLanguageOnOpen();
+        r.startOrPromptFirstTime();
     }
 
     static void openMediaLive(final Main a, final Tools tools, final String title, final String mime, final byte[] data) {
@@ -170,7 +212,7 @@ class DocReader {
                 Bitmap b = BitmapFactory.decodeByteArray(data, 0, data.length);
                 if (b != null && r.previewImg != null) r.previewImg.setImageBitmap(b);
             } catch (Throwable ignored) { }
-            r.promptLanguageOnOpen();
+            r.startOrPromptFirstTime();
             return;
         }
         // Audio / Video -> prepare transcript then open live reader
@@ -522,17 +564,24 @@ class DocReader {
             if (READ_LANG_VALUES[i].equalsIgnoreCase(current)) { checked = i; break; }
         }
         new AlertDialog.Builder(a)
-                .setTitle(Ui.t(a, "Select Reading Language", "ಓದುವ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ"))
+                .setTitle(Ui.t(a, "Select Reading Language (One-time)", "ಓದುವ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ (ಒಂದು ಬಾರಿ)"))
                 .setSingleChoiceItems(READ_LANG_LABELS, checked, new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int which) {
                         String chosen = READ_LANG_VALUES[which];
-                        a.prefs.edit().putString("doc_live_lang", chosen).apply();
+                        a.prefs.edit()
+                                .putString("doc_live_lang", chosen)
+                                .putBoolean("doc_live_lang_chosen", true)
+                                .apply();
                         d.dismiss();
                         initLiveReader();
                     }
                 })
                 .setPositiveButton(Ui.t(a, "Start Reading", "ಓದಲು ಶುರು ಮಾಡಿ"), new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
+                        a.prefs.edit()
+                                .putString("doc_live_lang", readingLang())
+                                .putBoolean("doc_live_lang_chosen", true)
+                                .apply();
                         initLiveReader();
                     }
                 })
@@ -564,7 +613,10 @@ class DocReader {
                 .setSingleChoiceItems(READ_LANG_LABELS, checked, new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int which) {
                         String chosen = READ_LANG_VALUES[which];
-                        a.prefs.edit().putString("doc_live_lang", chosen).apply();
+                        a.prefs.edit()
+                                .putString("doc_live_lang", chosen)
+                                .putBoolean("doc_live_lang_chosen", true)
+                                .apply();
                         d.dismiss();
                         Ui.shortToast(a, Ui.t(a,
                                 "Reading language: " + READ_LANG_LABELS[which],
@@ -713,16 +765,24 @@ class DocReader {
         pageWatchdog = new Runnable() {
             public void run() {
                 if (closed || !playing || tok != activeToken || idx != pageIndex) return;
-                if (liveReader != null && liveReader.open && liveReader.hasReceivedAudio()) return;
-                if (liveTranscript.length() > 0 || rawPrefixBuf.length() > 0) return;
-                // Live took >8s with zero audio -> switch automatically to reliable backup voice!
+                long now = System.currentTimeMillis();
+                boolean audioActive = (liveReader != null && liveReader.open && liveReader.hasReceivedAudio()
+                        && (now - liveReader.lastAudioAt() < 5500L));
+                if (audioActive) {
+                    // Re-check periodically while reading so mid-page audio stalls never leave the screen silent!
+                    ui.postDelayed(this, 3500L);
+                    return;
+                }
+                // Live took >4.5s with no audio (even if text appeared on screen!) -> switch seamlessly to voiced backup queue!
+                String tr = liveTranscript.toString().trim();
+                if (tr.length() > 0) pageTextCache.put(idx, tr);
                 fallbackMode = true;
                 closeLiveReader();
                 statusView.setText(Ui.t(a, "Reading document...", "ಡಾಕ್ಯುಮೆಂಟ್ ಓದುತ್ತಿದೆ..."));
                 startFallbackForCurrentPage();
             }
         };
-        ui.postDelayed(pageWatchdog, 8000L);
+        ui.postDelayed(pageWatchdog, 4500L);
     }
 
     /** Directly shares the rendered PDF page image (auto-skipping blank pages & empty top margins) into Live! */
@@ -902,6 +962,7 @@ class DocReader {
 
     private void pauseReading() {
         playing = false;
+        cancelWatchdog();
         updatePlayPauseUi();
         if (liveReader != null) liveReader.pausePlayback();
         if (fallbackPlayer != null) {
@@ -928,6 +989,7 @@ class DocReader {
                 streamCurrentPageToLive();
                 return;
             }
+            armWatchdog(activeToken, pageIndex);
             statusView.setText(Ui.t(a,
                     "Live (" + readingLangShort() + " · " + activeVoice() + ") · Page " + (pageIndex + 1) + "/" + pageCount,
                     "ಲೈವ್ (" + readingLangShort() + " · " + activeVoice() + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));

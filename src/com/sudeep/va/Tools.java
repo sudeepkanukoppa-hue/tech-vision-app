@@ -191,11 +191,15 @@ class Tools {
         } }, new Done() { public void with(String s) { result(s); } });
     }
 
-    static final int CURRENT_VERSION = 34;
-    /** A tiny JSON file the developer hosts, e.g. {"version":17,"version_name":"17.0","notice":"...","apk_url":"..."}. */
+    static final int CURRENT_VERSION = 35;
+    static final int REQ_PICK_LOCAL_APK = 77;
+    private static final String UPDATE_CHANNEL_ID = "tv_updates";
+    private static final int UPDATE_NOTIF_ID = 7735;
+    /** A tiny JSON file the developer hosts, e.g. {"version":35,"version_name":"35.0","notice":"...","apk_url":"..."}. */
     private static final String UPDATE_URL = "https://raw.githubusercontent.com/sudeepkanukoppa-hue/TECH-VISION-PRO/main/version.json";
+
     void checkForUpdate(final boolean manual) {
-        new Thread() { public void run() {
+        new Thread("TV_UpdateCheck") { public void run() {
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL(UPDATE_URL).openConnection();
                 c.setConnectTimeout(10000);
@@ -208,16 +212,156 @@ class Tools {
                 final String apkUrl = j.optString("apk_url", "");
                 ui.post(new Runnable() { public void run() {
                     if (latest > CURRENT_VERSION) {
-                        Intent i = new Intent(a, ForceUpdate.class)
-                                .putExtra("notice", notice)
-                                .putExtra("apk_url", apkUrl)
-                                .putExtra("version_name", verName)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_HISTORY);
-                        a.startActivity(i);
-                    } else if (manual) say(Ui.t(a, "You already have the latest version (v" + CURRENT_VERSION + ")", "ನಿಮ್ಮಲ್ಲಿ ಈಗಾಗಲೇ ಲೇಟೆಸ್ಟ್ ಆವೃತ್ತಿ ಇದೆ (v" + CURRENT_VERSION + ")"));
+                        showUpdateNotification(verName, notice, apkUrl);
+                        showInAppUpdateDialog(verName, notice, apkUrl);
+                    } else if (manual) {
+                        say(Ui.t(a, "You already have the latest version (v" + CURRENT_VERSION + ")",
+                                "ನಿಮ್ಮಲ್ಲಿ ಈಗಾಗಲೇ ಲೇಟೆಸ್ಟ್ ಆವೃತ್ತಿ ಇದೆ (v" + CURRENT_VERSION + ")"));
+                    }
                 } });
-            } catch (final Exception e) { if (manual) ui.post(new Runnable() { public void run() { say("Could not check for updates: " + e.getMessage()); } }); }
+            } catch (final Exception e) {
+                if (manual) ui.post(new Runnable() { public void run() { say("Could not check for updates: " + e.getMessage()); } });
+            }
         } }.start();
+    }
+
+    private void showUpdateNotification(String verName, String notice, String apkUrl) {
+        try {
+            android.app.NotificationManager nm = (android.app.NotificationManager)
+                    a.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            if (Build.VERSION.SDK_INT >= 26) {
+                android.app.NotificationChannel ch = new android.app.NotificationChannel(
+                        UPDATE_CHANNEL_ID,
+                        Ui.t(a, "Tech Vision Updates", "Tech Vision ಅಪ್‌ಡೇಟ್ಸ್"),
+                        android.app.NotificationManager.IMPORTANCE_HIGH);
+                ch.setDescription(Ui.t(a, "Alerts when a new Tech Vision update is available",
+                        "ಹೊಸ Tech Vision ಅಪ್‌ಡೇಟ್ ಬಂದಾಗ ತಿಳಿಸುತ್ತದೆ"));
+                nm.createNotificationChannel(ch);
+            }
+            Intent openIntent = new Intent(a, ForceUpdate.class)
+                    .putExtra("notice", notice)
+                    .putExtra("apk_url", apkUrl)
+                    .putExtra("version_name", verName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_HISTORY);
+            int piFlags = android.app.PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= 23) piFlags |= android.app.PendingIntent.FLAG_IMMUTABLE;
+            android.app.PendingIntent pi = android.app.PendingIntent.getActivity(a, UPDATE_NOTIF_ID, openIntent, piFlags);
+
+            android.app.Notification.Builder nb = Build.VERSION.SDK_INT >= 26
+                    ? new android.app.Notification.Builder(a, UPDATE_CHANNEL_ID)
+                    : new android.app.Notification.Builder(a);
+            String title = Ui.t(a, "Tech Vision v" + verName + " available", "Tech Vision ಹೊಸ ಅಪ್‌ಡೇಟ್ v" + verName + " ಲಭ್ಯವಿದೆ");
+            String body = (notice != null && notice.trim().length() > 0)
+                    ? notice.trim()
+                    : Ui.t(a, "Tap to download and install the update.", "ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ ಅಪ್‌ಡೇಟ್ ಮಾಡಲು ಟ್ಯಾಪ್ ಮಾಡಿ.");
+            nb.setSmallIcon(R.drawable.ic_launcher)
+                    .setContentTitle(title)
+                    .setContentText(body)
+                    .setAutoCancel(true)
+                    .setContentIntent(pi);
+            nm.notify(UPDATE_NOTIF_ID, nb.build());
+        } catch (Throwable ignored) { }
+    }
+
+    private void showInAppUpdateDialog(final String verName, final String notice, final String apkUrl) {
+        try {
+            if (a.isFinishing()) return;
+            String msg = (notice != null && notice.trim().length() > 0)
+                    ? notice.trim() + "\n\n"
+                    : "";
+            msg += Ui.t(a,
+                    "A new version of Tech Vision (v" + verName + ") is ready! You can download directly or install an APK saved in internal storage.",
+                    "Tech Vision ನ ಹೊಸ ಆವೃತ್ತಿ (v" + verName + ") ಸಿದ್ಧವಾಗಿದೆ! ನೇರವಾಗಿ ಡೌನ್‌ಲೋಡ್ ಮಾಡಬಹುದು ಅಥವಾ ಇಂಟರ್ನಲ್ ಸ್ಟೋರೇಜ್‌ನಲ್ಲಿರುವ APK ಆಯ್ಕೆಮಾಡಿ ಅಪ್‌ಡೇಟ್ ಮಾಡಬಹುದು.");
+            new AlertDialog.Builder(a)
+                    .setTitle("🆕 " + Ui.t(a, "Update Available: v" + verName, "ಹೊಸ ಅಪ್‌ಡೇಟ್ ಲಭ್ಯವಿದೆ: v" + verName))
+                    .setMessage(msg)
+                    .setPositiveButton("⬇ " + Ui.t(a, "Update Now", "ಈಗಲೇ ಅಪ್‌ಡೇಟ್ ಮಾಡಿ"), new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) {
+                            Intent i = new Intent(a, ForceUpdate.class)
+                                    .putExtra("notice", notice)
+                                    .putExtra("apk_url", apkUrl)
+                                    .putExtra("version_name", verName)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_HISTORY);
+                            a.startActivity(i);
+                        }
+                    })
+                    .setNeutralButton("📁 " + Ui.t(a, "From Storage", "ಸ್ಟೋರೇಜ್‌ನಿಂದ"), new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) {
+                            try {
+                                Intent pickApk = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                                        .addCategory(Intent.CATEGORY_OPENABLE)
+                                        .setType("application/vnd.android.package-archive");
+                                a.startActivityForResult(pickApk, REQ_PICK_LOCAL_APK);
+                            } catch (Throwable e) {
+                                say(Ui.t(a, "Could not open file picker: ", "ಫೈಲ್ ಪಿಕ್ಕರ್ ತೆರೆಯಲಾಗಲಿಲ್ಲ: ") + e.getMessage());
+                            }
+                        }
+                    })
+                    .setNegativeButton(Ui.t(a, "Later", "ನಂತರ"), null)
+                    .show();
+            Ui.speakAnnouncement(a, Ui.t(a,
+                    "New Tech Vision update version " + verName + " is available.",
+                    "Tech Vision ಹೊಸ ಅಪ್‌ಡೇಟ್ ಆವೃತ್ತಿ " + verName + " ಲಭ್ಯವಿದೆ."));
+        } catch (Throwable ignored) { }
+    }
+
+    void installLocalApk(final Uri uri) {
+        if (uri == null) return;
+        say(Ui.t(a, "Preparing update package...", "ಅಪ್‌ಡೇಟ್ ಫೈಲ್ ಸಿದ್ಧಪಡಿಸಲಾಗುತ್ತಿದೆ..."));
+        new Thread("TV_LocalApk") {
+            public void run() {
+                String err = null;
+                File out = null;
+                try {
+                    File dir = new File(a.getFilesDir(), "updates");
+                    if (!dir.exists()) dir.mkdirs();
+                    out = new File(dir, "update.apk");
+                    if (out.exists()) out.delete();
+                    InputStream in = a.getContentResolver().openInputStream(uri);
+                    if (in == null) throw new IOException("Cannot read selected file");
+                    OutputStream os = new BufferedOutputStream(new FileOutputStream(out));
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                    os.flush(); os.close(); in.close();
+                    if (out.length() < 50L * 1024L) {
+                        out.delete();
+                        throw new IOException("Invalid APK file");
+                    }
+                } catch (Throwable e) {
+                    err = String.valueOf(e.getMessage());
+                }
+                final String fail = err;
+                final File apk = out;
+                ui.post(new Runnable() {
+                    public void run() {
+                        if (fail != null || apk == null) {
+                            say(Ui.t(a, "Could not install APK: ", "APK ಇನ್‌ಸ್ಟಾಲ್ ಮಾಡಲಾಗಲಿಲ್ಲ: ") + fail);
+                            return;
+                        }
+                        if (Build.VERSION.SDK_INT >= 26 && !a.getPackageManager().canRequestPackageInstalls()) {
+                            say(Ui.t(a, "Allow Install unknown apps for Tech Vision, then select the APK again.",
+                                    "Tech Vision ಗೆ Install unknown apps ಅನುಮತಿ ನೀಡಿ, ನಂತರ APK ಮತ್ತೆ ಆಯ್ಕೆಮಾಡಿ."));
+                            try {
+                                a.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                        Uri.parse("package:" + a.getPackageName())));
+                            } catch (Throwable ignored) { }
+                            return;
+                        }
+                        try {
+                            Uri fileUri = Uri.parse("content://com.sudeep.va.fileprovider/" + apk.getName());
+                            Intent installIntent = new Intent(Intent.ACTION_VIEW)
+                                    .setDataAndType(fileUri, "application/vnd.android.package-archive")
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            a.startActivity(installIntent);
+                        } catch (Throwable e) {
+                            say(Ui.t(a, "Installer error: ", "ಇನ್‌ಸ್ಟಾಲರ್ ದೋಷ: ") + e.getMessage());
+                        }
+                    }
+                });
+            }
+        }.start();
     }
 
     /** Result window: opens OcrView with Save TXT, Save Audio (selected voice), Voice pick, Ask, Play, and Bottom-Right Close. */

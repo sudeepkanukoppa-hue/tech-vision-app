@@ -117,6 +117,25 @@ public class ForceUpdate extends Activity {
         card.addView(goBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)));
 
+        Button localBtn = Ui.styledButton(this, "📁 " + Ui.t(this, "Install APK from Storage", "ಸ್ಟೋರೇಜ್‌ನಿಂದ APK ಇನ್‌ಸ್ಟಾಲ್ ಮಾಡಿ"),
+                0xFF1E3A5F, 0xFF4FC3F7, new Runnable() {
+                    public void run() {
+                        try {
+                            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                                    .addCategory(Intent.CATEGORY_OPENABLE)
+                                    .setType("application/vnd.android.package-archive");
+                            startActivityForResult(pick, 9101);
+                        } catch (Throwable e) {
+                            status.setText(Ui.t(ForceUpdate.this, "Picker error: ", "ಫೈಲ್ ಪಿಕ್ಕರ್ ದೋಷ: ") + e.getMessage());
+                        }
+                    }
+                });
+        localBtn.setTextSize(14);
+        LinearLayout.LayoutParams lbp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lbp.topMargin = Ui.dp(this, 10);
+        card.addView(localBtn, lbp);
+
         box.addView(card, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(box);
@@ -124,6 +143,51 @@ public class ForceUpdate extends Activity {
         Ui.speakAnnouncement(this, Ui.t(this,
                 "A new required update of Tech Vision is available. Please tap Download and Update Now.",
                 "Tech Vision ನ ಹೊಸ ಅಪ್‌ಡೇಟ್ ಬಂದಿದೆ. ಮುಂದುವರೆಯಲು ದಯವಿಟ್ಟು ಅಪ್‌ಡೇಟ್ ಬಟನ್ ಒತ್ತಿ."));
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == 9101 && res == RESULT_OK && data != null && data.getData() != null) {
+            final Uri uri = data.getData();
+            status.setText(Ui.t(this, "Copying APK from storage...", "ಸ್ಟೋರೇಜ್‌ನಿಂದ APK ಕಾಪಿ ಮಾಡಲಾಗುತ್ತಿದೆ..."));
+            new Thread("TV_FU_Local") {
+                public void run() {
+                    String err = null;
+                    File out = null;
+                    try {
+                        File dir = new File(getFilesDir(), "updates");
+                        if (!dir.exists()) dir.mkdirs();
+                        out = new File(dir, "update.apk");
+                        if (out.exists()) out.delete();
+                        InputStream in = getContentResolver().openInputStream(uri);
+                        if (in == null) throw new IOException("Cannot open selected APK");
+                        OutputStream os = new BufferedOutputStream(new FileOutputStream(out));
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                        os.flush(); os.close(); in.close();
+                        if (out.length() < MIN_VALID_APK_BYTES) {
+                            out.delete();
+                            throw new IOException("Invalid APK file");
+                        }
+                    } catch (Throwable e) {
+                        err = String.valueOf(e.getMessage());
+                    }
+                    final String fail = err;
+                    final File apk = out;
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            if (fail != null || apk == null) {
+                                status.setText(Ui.t(ForceUpdate.this, "APK error: ", "APK ದೋಷ: ") + fail);
+                                return;
+                            }
+                            downloadedApk = apk;
+                            install(apk);
+                        }
+                    });
+                }
+            }.start();
+        }
     }
 
     @Override protected void onResume() {

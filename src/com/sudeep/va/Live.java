@@ -57,11 +57,12 @@ class Live {
     private final String voice;
     private volatile String activeModel = "";
     private volatile boolean muted, flush, paused, audioThreadsStarted, gotAudio, serverTurnComplete, turnNotified;
-    private volatile long mutedAt, serverTurnDoneAt;
+    private volatile long mutedAt, serverTurnDoneAt, lastAudioAt;
     private volatile float playbackSpeed = 1.0f;
     volatile boolean micEnabled = true;
 
     boolean hasReceivedAudio() { return gotAudio; }
+    long lastAudioAt() { return lastAudioAt; }
 
     // Rolling PCM buffer for real-time Pause / Play / Rewind (-10s) / Fast-Forward (+10s)
     private final Object pcmLock = new Object();
@@ -145,10 +146,8 @@ class Live {
 
     /** Stops the current sentence and clears buffered PCM (used on page change / barge-in). */
     void cut(boolean answerPending) {
-        if (answerPending || !quiet()) {
-            muted = answerPending;
-            mutedAt = System.currentTimeMillis();
-        }
+        muted = answerPending;
+        if (answerPending) mutedAt = System.currentTimeMillis();
         synchronized (pcmLock) {
             history = new byte[0];
             historyWritePos = 0;
@@ -283,6 +282,7 @@ class Live {
     private boolean receiveOnce(String key, String model, String instruction, String tools) throws Exception {
         String host = "generativelanguage.googleapis.com";
         socket = (SSLSocket) SSLSocketFactory.getDefault().createSocket(host, 443);
+        try { socket.setTcpNoDelay(true); } catch (Throwable ignored) { }
         SSLParameters p = socket.getSSLParameters();
         p.setEndpointIdentificationAlgorithm("HTTPS");
         socket.setSSLParameters(p);
@@ -408,7 +408,8 @@ class Live {
                 byte[] pcm = Base64.decode(audio.getString("data"), Base64.DEFAULT);
                 if (pcm != null && pcm.length > 0) {
                     gotAudio = true;
-                    playUntil = Math.max(System.currentTimeMillis(), playUntil) + pcm.length / 48;
+                    lastAudioAt = System.currentTimeMillis();
+                    playUntil = Math.max(lastAudioAt, playUntil) + pcm.length / 48;
                     appendPcm(pcm);
                 }
             }
@@ -518,6 +519,9 @@ class Live {
                         }
                         if (got > 0) {
                             if (!flush && !paused && open) {
+                                try {
+                                    if (track.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) track.play();
+                                } catch (Throwable ignored) { }
                                 track.write(chunk, 0, got);
                             }
                             continue;
