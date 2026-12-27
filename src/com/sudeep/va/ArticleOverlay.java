@@ -204,11 +204,21 @@ class ArticleOverlay {
         row2.addView(saveAudio, r2p);
         root.addView(row2);
 
-        // Row 3: Cancel + Close strictly at Bottom Right
+        // Row 3: Ask Question + Cancel + Close strictly at Bottom Right
         LinearLayout row3 = new LinearLayout(ctx);
         row3.setOrientation(LinearLayout.HORIZONTAL);
         row3.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
         row3.setPadding(0, Ui.dp(ctx, 5), 0, 0);
+
+        Button askBtn = Ui.styledButton(ctx, "❓ " + Ui.t(ctx, "Ask", "ಪ್ರಶ್ನೆ"), 0xFFE65100, Color.WHITE, new Runnable() {
+            public void run() { openAskQuestionDialog(); }
+        });
+        askBtn.setTextSize(12);
+        askBtn.setContentDescription(Ui.t(ctx, "Ask a question about this article", "ಈ ಆರ್ಟಿಕಲ್ ಬಗ್ಗೆ ಪ್ರಶ್ನೆ ಕೇಳಿ"));
+        LinearLayout.LayoutParams akp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        akp.rightMargin = Ui.dp(ctx, 8);
+        row3.addView(askBtn, akp);
 
         Button cancel = Ui.styledButton(ctx, Ui.t(ctx, "Cancel", "ರದ್ದು"), 0xFF6D4C41, Color.WHITE, new Runnable() {
             public void run() { cancelCurrent(); }
@@ -297,7 +307,7 @@ class ArticleOverlay {
                             chunks.addAll(splitSentences(currentFullText));
                             chunkIndex = 0;
                             paused = false; // Play IMMEDIATELY in selected voice!
-                            Ui.playOpenChime();
+                            playSpecialChime();
                             speakCurrentChunk();
                         }
                     });
@@ -309,6 +319,155 @@ class ArticleOverlay {
                             paused = true;
                             playPauseBtn.setText("▶\n" + Ui.t(ctx, "Play", "ಪ್ಲೇ"));
                             statusView.setText(Ui.t(ctx, "Failed: ", "ವಿಫಲವಾಗಿದೆ: ") + e.getMessage());
+                        }
+                    });
+                }
+            }
+        }.start();
+    }
+
+    // ---- Synthesized sound effects matching user's Article Reader script ----
+    private void playSynthWav(final String fileName, final double[][] notes, final double totalSec, final double echoDelay, final double echoGain) {
+        new Thread("TV_ArtSynth") {
+            public void run() {
+                try {
+                    File f = new File(ctx.getCacheDir(), fileName);
+                    if (!(f.exists() && f.length() > 100)) {
+                        int sr = 24000;
+                        int total = (int) Math.floor(sr * totalSec);
+                        double[] buf = new double[total];
+                        for (double[] n : notes) {
+                            double f0 = n[0], f1 = n[1], st = n[2], len = n[3], decay = n[4];
+                            boolean bell = n[5] > 0.5;
+                            int s0 = (int) Math.floor(st * sr);
+                            int cnt = (int) Math.floor(len * sr);
+                            for (int k = 0; k < cnt; k++) {
+                                int idx = s0 + k;
+                                if (idx < total) {
+                                    double t = (double) k / sr;
+                                    double phase = 2.0 * Math.PI * (f0 * t + (f1 - f0) * t * t / (2.0 * len));
+                                    double env = Math.min(1.0, t / 0.004) * Math.exp(-t * decay);
+                                    double w = Math.sin(phase);
+                                    if (bell) {
+                                        w += 0.45 * Math.sin(phase * 2.76) * Math.exp(-t * 4.0)
+                                                + 0.20 * Math.sin(phase * 0.5) * Math.exp(-t * 3.0);
+                                    }
+                                    buf[idx] += w * env * 0.28;
+                                }
+                            }
+                        }
+                        if (echoDelay > 0) {
+                            int d = (int) Math.floor(sr * echoDelay);
+                            for (int i = d; i < total; i++) buf[i] += echoGain * buf[i - d];
+                        }
+                        byte[] pcm = new byte[total * 2];
+                        for (int i = 0; i < total; i++) {
+                            double v = Math.max(-1.0, Math.min(1.0, buf[i]));
+                            int s = (int) Math.floor(v * 32767.0);
+                            pcm[i * 2] = (byte) (s & 0xFF);
+                            pcm[i * 2 + 1] = (byte) ((s >> 8) & 0xFF);
+                        }
+                        Ui.writeWavFile(f, pcm);
+                    }
+                    final MediaPlayer mp = new MediaPlayer();
+                    mp.setDataSource(f.getPath());
+                    mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                        public void onCompletion(MediaPlayer m) { try { m.release(); } catch (Throwable ignored) { } }
+                    });
+                    mp.prepare();
+                    mp.start();
+                } catch (Throwable ignored) { }
+            }
+        }.start();
+    }
+
+    private void playSpecialChime() {
+        playSynthWav("tv_art_chime_v2.wav", new double[][]{
+                {1046.5, 1046.5, 0.00, 0.80, 5.0, 1},
+                {1318.5, 1318.5, 0.11, 0.80, 5.0, 1},
+                {1568.0, 1568.0, 0.22, 0.80, 5.0, 1},
+                {2093.0, 2093.0, 0.36, 1.10, 5.0, 1}
+        }, 1.5, 0.16, 0.35);
+    }
+
+    private void playAskSound() {
+        playSynthWav("tv_art_ask_v2.wav", new double[][]{
+                {988.0, 988.0, 0.00, 0.10, 20.0, 0},
+                {1319.0, 1319.0, 0.08, 0.14, 16.0, 0}
+        }, 0.35, 0.0, 0.0);
+    }
+
+    private void playSendSound() {
+        playSynthWav("tv_art_send_v2.wav", new double[][]{
+                {500.0, 1800.0, 0.00, 0.17, 5.0, 0},
+                {1568.0, 1568.0, 0.16, 0.14, 22.0, 1}
+        }, 0.45, 0.0, 0.0);
+    }
+
+    private void openAskQuestionDialog() {
+        if (currentFullText == null || currentFullText.trim().length() == 0) {
+            Ui.toast(ctx, Ui.t(ctx, "No article loaded yet", "ಇನ್ನೂ ಆರ್ಟಿಕಲ್ ಲೋಡ್ ಆಗಿಲ್ಲ"));
+            return;
+        }
+        pauseOnly();
+        playAskSound();
+        try {
+            final EditText et = new EditText(ctx);
+            et.setHint(Ui.t(ctx, "Type your question about this article", "ಈ ಆರ್ಟಿಕಲ್ ಬಗ್ಗೆ ನಿಮ್ಮ ಪ್ರಶ್ನೆ ಟೈಪ್ ಮಾಡಿ"));
+            et.setContentDescription(Ui.t(ctx, "Question input field", "ಪ್ರಶ್ನೆ ಇನ್ಪುಟ್ ಬಾಕ್ಸ್"));
+            android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(ctx)
+                    .setTitle(Ui.t(ctx, "Ask About This Article", "ಆರ್ಟಿಕಲ್ ಬಗ್ಗೆ ಪ್ರಶ್ನೆ ಕೇಳಿ"))
+                    .setView(et)
+                    .setPositiveButton(Ui.t(ctx, "Send", "ಕಳುಹಿಸಿ"), new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) {
+                            String q = et.getText().toString().trim();
+                            if (q.length() == 0) return;
+                            playSendSound();
+                            runArticleQuestion(q);
+                        }
+                    })
+                    .setNegativeButton(Ui.t(ctx, "Cancel", "ರದ್ದು"), null)
+                    .create();
+            if (dlg.getWindow() != null) {
+                dlg.getWindow().setType(Build.VERSION.SDK_INT >= 26
+                        ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                        : WindowManager.LayoutParams.TYPE_PHONE);
+            }
+            dlg.show();
+        } catch (Throwable e) {
+            Ui.toast(ctx, Ui.t(ctx, "Could not open question box", "ಪ್ರಶ್ನೆ ಬಾಕ್ಸ್ ತೆರೆಯಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ"));
+        }
+    }
+
+    private void runArticleQuestion(final String question) {
+        final int myGen = ++generation;
+        final String baseText = currentFullText;
+        final String key = ctx.getSharedPreferences("va", Context.MODE_PRIVATE).getString("key", "");
+        final String lang = Ui.lang(ctx);
+        statusView.setText(Ui.t(ctx, "Thinking...", "ಆಲೋಚಿಸುತ್ತಿದೆ..."));
+        new Thread("TV_ArtQA") {
+            public void run() {
+                try {
+                    final String ans = ArticleFetcher.askAboutArticle(baseText, question, key, lang);
+                    ui.post(new Runnable() {
+                        public void run() {
+                            if (closed || myGen != generation) return;
+                            playSpecialChime();
+                            currentFullText = ans;
+                            titleView.setText(Ui.t(ctx, "Answer", "ಉತ್ತರ"));
+                            bodyView.setText(ans);
+                            chunks.clear();
+                            chunks.addAll(splitSentences(ans));
+                            chunkIndex = 0;
+                            paused = false;
+                            speakCurrentChunk();
+                        }
+                    });
+                } catch (final Throwable e) {
+                    ui.post(new Runnable() {
+                        public void run() {
+                            if (closed || myGen != generation) return;
+                            statusView.setText(Ui.t(ctx, "Error: ", "ದೋಷ: ") + e.getMessage());
                         }
                     });
                 }

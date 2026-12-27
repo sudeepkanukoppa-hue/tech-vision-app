@@ -90,40 +90,41 @@ jobs:
           unzip -l "$APK" | grep "traineddata"
           echo "=== Bundled native OCR libs ==="
           unzip -l "$APK" | grep -E "libtesseract|libleptonica|libmlkit" || true
-          cp "$APK" TechVision-v30-OfflineOCR.apk
-          ls -lh TechVision-v30-OfflineOCR.apk
-          SHA="$(sha256sum TechVision-v30-OfflineOCR.apk | awk '{print $1}')"
-          SIZE="$(du -h TechVision-v30-OfflineOCR.apk | awk '{print $1}')"
+          cp "$APK" TechVision-v31-OfflineOCR.apk
+          ls -lh TechVision-v31-OfflineOCR.apk
+          SHA="$(sha256sum TechVision-v31-OfflineOCR.apk | awk '{print $1}')"
+          SIZE="$(du -h TechVision-v31-OfflineOCR.apk | awk '{print $1}')"
           echo "APK_SHA256=$SHA" >> "$GITHUB_ENV"
           echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
 
-      - name: Upload TechVision-v30-OfflineOCR.apk artifact
+      - name: Upload TechVision-v31-OfflineOCR.apk artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TechVision-v30-OfflineOCR-APK
-          path: TechVision-v30-OfflineOCR.apk
+          name: TechVision-v31-OfflineOCR-APK
+          path: TechVision-v31-OfflineOCR.apk
           retention-days: 30
 
       - name: Publish direct APK download as GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v30.0-offline-ocr"
+          TAG="v31.0-offline-ocr"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" TechVision-v30-OfflineOCR.apk --clobber
+            gh release upload "$TAG" TechVision-v31-OfflineOCR.apk --clobber
           else
-            gh release create "$TAG" TechVision-v30-OfflineOCR.apk \
-              --title "Tech Vision v30.0 — Continuous Voice Typer, Time Announcer, Photo Guider, Walking & Compass Fixes" \
-              --notes "Full v30.0 release signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
+            gh release create "$TAG" TechVision-v31-OfflineOCR.apk \
+              --title "Tech Vision v31.0 — Fast Live Assistant, Continuous Voice Typer, Time Announcer, Photo Guider, Walking & Compass" \
+              --notes "Full v31.0 release signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
 
           - Size: ${APK_SIZE}
           - SHA-256: \`${APK_SHA256}\`
-          - 1. Single-Mode Continuous Voice Typer: Built-in SpeechRecognizer runs continuously until Stop is tapped, reads aloud ALL written text FIRST, then announces Saved to clipboard
-          - 2. Live Document / PDF Reader: Expanded Kannada/English blank-preamble filter, faster 8s watchdog, clear Save Audio + Save TXT + Play/Pause/FF/Rewind/Next/Prev Page controls
-          - 3. NEW Time Announcer in Smart Tools: Interval (15m-6h), Language (Kannada/English/Hindi), Chime ON/OFF & Sound Type (Bell, Soft Tone, Double Beep, Digital Tick), survives reboots/updates
-          - 4. Photo Guider: Shake or side-edge tap continues live framing guidance without speaking + exact Kannada phrasing + Capture Photo button
-          - 5. Walking Assistant: Added careful road/path warning, explicit Left/Right descriptions & accurate meter distance guidance
-          - 6. Speakable Compass: Exact 3D world-frame forward vector (works flat, angled & upright) + True-North GeomagneticField declination + SENSOR_DELAY_GAME + calibration notice
-          - 7. Preserved exact package name (com.sudeep.va), Assist service, res/xml/assist.xml, CN=Sudeep signing key, and Article Reader / background music intact" \
+          - 1. Fast Live Assistant (exact port of user's Jieshuo Lua script): models/gemini-4-live, zero-popup AccessibilityService.takeScreenshot() every 3s, direct low-latency AudioTrack.write, 6 streamlined tools, 1500ms settle, soft chimes (523/784 & 659/440), 1800Hz tick, red 120x64dp bottom-right Close button
+          - 2. Single-Mode Continuous Voice Typer: Built-in SpeechRecognizer runs continuously until Stop, reads aloud ALL written text FIRST, then announces Saved to clipboard
+          - 3. Live Document / PDF Reader: Expanded Kannada/English blank-preamble filter, faster 8s watchdog, clear Save Audio + Save TXT + Play/Pause/FF/Rewind/Next/Prev Page controls
+          - 4. NEW Time Announcer in Smart Tools: Interval (15m-6h), Language (Kannada/English/Hindi), Chime ON/OFF & Sound Type (Bell, Soft Tone, Double Beep, Digital Tick), survives reboots/updates
+          - 5. Photo Guider: Shake or side-edge tap continues live framing guidance without speaking + exact Kannada phrasing + Capture Photo button
+          - 6. Walking Assistant: Careful road/path warning, explicit Left/Right descriptions & accurate meter distance guidance
+          - 7. Speakable Compass: Exact 3D world-frame forward vector (works flat, angled & upright) + True-North GeomagneticField declination + SENSOR_DELAY_GAME + calibration notice
+          - 8. Preserved com.sudeep.va, Assist service, res/xml/assist.xml, CN=Sudeep keystore, Article Reader & background music intact" \
               --latest
           fi
