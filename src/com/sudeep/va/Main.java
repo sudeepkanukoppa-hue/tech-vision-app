@@ -35,6 +35,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     private final Knowledge knowledge = new Knowledge(this, tools);
     private final NearbyFinder nearbyFinder = new NearbyFinder(this);
     private final BatteryAnnouncer batteryAnnouncer = new BatteryAnnouncer(this);
+    private final TimeAnnouncer timeAnnouncer = new TimeAnnouncer(this);
     private final SpeedMeter speedMeter = new SpeedMeter(this);
     private final AgeCalculator ageCalculator = new AgeCalculator(this);
     private final AudioFilePlayer audioFilePlayer = new AudioFilePlayer(this);
@@ -528,6 +529,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         iconItem(content, R.drawable.ic_cleaner, "File Cleaner (Cache Clean)", "ಫೈಲ್ ಕ್ಲೀನರ್ (ಕ್ಯಾಶ್ ಕ್ಲೀನ್)", new Runnable() { public void run() { runFileCleaner(); } });
         iconItem(content, R.drawable.ic_location, "Nearby Location Finder", "ನಿಯರ್‌ಬೈ ಲೊಕೇಶನ್ ಫೈಂಡರ್", new Runnable() { public void run() { nearbyFinder.open(); } });
         iconItem(content, R.drawable.ic_battery, "Battery Announcer", "ಬ್ಯಾಟರಿ ಅನೌನ್ಸರ್", new Runnable() { public void run() { batteryAnnouncer.open(); } });
+        iconItem(content, R.drawable.ic_volume, "Time Announcer", "ಟೈಮ್ ಅನೌನ್ಸರ್", new Runnable() { public void run() { timeAnnouncer.open(); } });
         iconItem(content, R.drawable.ic_speed, "Check Internet Speed", "ಇಂಟರ್ನೆಟ್ ಸ್ಪೀಡ್ ಚೆಕ್", new Runnable() { public void run() { speedMeter.open(); } });
         iconItem(content, R.drawable.ic_info, "Age Calculator", "ಏಜ್ ಕ್ಯಾಲ್ಕುಲೇಟರ್", new Runnable() { public void run() { ageCalculator.open(); } });
         iconItem(content, R.drawable.ic_music, "Audio Player", "ಆಡಿಯೋ ಪ್ಲೇಯರ್", new Runnable() { public void run() { audioFilePlayer.open(); } });
@@ -1514,8 +1516,10 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                 + "Never guess a value or say a note is genuine."
                 : "You are a precise, calm real-time Walking Guide for a blind person holding the phone camera forward. Speak " + lang() + ". "
                 + "You are receiving a continuous live video stream. Describe the current view completely and accurately: "
-                + "hazards and distance first (vehicle, stairs, kerb, hole, pole, person, animal), then left/ahead/right path and openings. "
-                + "Say stop immediately if something is very close. Never say it is safe to cross a road. "
+                + "1. First warn about the path/road condition using a careful message (in Kannada: \"ಈ ತರಹದ ಹಾದಿ/ರಸ್ತೆ ಇದೆ, ಸ್ವಲ್ಪ ಜಾಗರೂಕತೆಯಿಂದ (Careful ಆಗಿ) ಹೋಗಿ\"). "
+                + "2. Give accurate distance estimates in meters for EVERY obstacle or object (how many meters ahead, left/right, or close behind if seen on turn). "
+                + "3. Clearly describe what is on the LEFT side and what is on the RIGHT side as well as straight ahead (hazards, vehicle, stairs, kerb, hole, pole, person, animal, wall, opening). "
+                + "Say stop immediately if something is very close (< 1.5 meters). Never say it is safe to cross a road. "
                 + "CRITICAL: Whenever told the user turned or tapped to scan, COMPLETELY FORGET the previous scene and describe ONLY what is in front of the camera right now in full detail.";
         lastWalkFrameAt = 0;
         lastTapTriggerAt = 0;
@@ -1726,9 +1730,9 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                     ? "The user turned " + side + ". Forget the old view immediately. Start by saying turned " + side + " in " + lang() + ", then clearly describe what is straight ahead now."
                     : "The view changed. Forget the old scene and clearly describe what is straight ahead now in " + lang() + ".";
         } else if (full) {
-            prompt = "Clearly and completely describe what is ahead in the live camera stream right now (hazards and distance first, then left, ahead, right). Do not stop mid-sentence.";
+            prompt = "Clearly and completely describe what is ahead in the live camera stream right now: start with path type & careful warning, then accurate meter distances (ahead/beside/behind), then clearly state what is on the LEFT, AHEAD, and RIGHT. Do not stop mid-sentence.";
         } else {
-            prompt = "Update briefly on any new obstacle, path change, or hazard straight ahead in the live view.";
+            prompt = "Update briefly on any new obstacle, path change, exact meter distance, and left/right side hazard in the live view.";
         }
         walk.sendText(prompt);
     }

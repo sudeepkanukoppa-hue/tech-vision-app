@@ -90,36 +90,40 @@ jobs:
           unzip -l "$APK" | grep "traineddata"
           echo "=== Bundled native OCR libs ==="
           unzip -l "$APK" | grep -E "libtesseract|libleptonica|libmlkit" || true
-          cp "$APK" TechVision-v29-OfflineOCR.apk
-          ls -lh TechVision-v29-OfflineOCR.apk
-          SHA="$(sha256sum TechVision-v29-OfflineOCR.apk | awk '{print $1}')"
-          SIZE="$(du -h TechVision-v29-OfflineOCR.apk | awk '{print $1}')"
+          cp "$APK" TechVision-v30-OfflineOCR.apk
+          ls -lh TechVision-v30-OfflineOCR.apk
+          SHA="$(sha256sum TechVision-v30-OfflineOCR.apk | awk '{print $1}')"
+          SIZE="$(du -h TechVision-v30-OfflineOCR.apk | awk '{print $1}')"
           echo "APK_SHA256=$SHA" >> "$GITHUB_ENV"
           echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
 
-      - name: Upload TechVision-v29-OfflineOCR.apk artifact
+      - name: Upload TechVision-v30-OfflineOCR.apk artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TechVision-v29-OfflineOCR-APK
-          path: TechVision-v29-OfflineOCR.apk
+          name: TechVision-v30-OfflineOCR-APK
+          path: TechVision-v30-OfflineOCR.apk
           retention-days: 30
 
       - name: Publish direct APK download as GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v29.0-offline-ocr"
+          TAG="v30.0-offline-ocr"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" TechVision-v29-OfflineOCR.apk --clobber
+            gh release upload "$TAG" TechVision-v30-OfflineOCR.apk --clobber
           else
-            gh release create "$TAG" TechVision-v29-OfflineOCR.apk \
-              --title "Tech Vision v29.0 — Fix Accessibility Re-bind, Foreground Voice Typer & Live DocReader" \
-              --notes "Full v29.0 release signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
+            gh release create "$TAG" TechVision-v30-OfflineOCR.apk \
+              --title "Tech Vision v30.0 — Continuous Voice Typer, Time Announcer, Photo Guider, Walking & Compass Fixes" \
+              --notes "Full v30.0 release signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
 
           - Size: ${APK_SIZE}
           - SHA-256: \`${APK_SHA256}\`
-          - 1. Accessibility Persistence Fixed: Assist.onUnbind returns true + onRebind() + Quick/Main check Ui.isAccessibilityEnabled() before opening Settings (no more false Accessibility prompts after updates!)
-          - 2. Voice Typer Fixed (Android 12-17+): New translucent foreground VoiceMicActivity grants real top-foreground mic access from any app (WhatsApp/Chrome/etc.), keeps Activity context for SpeechRecognizer, adds backup recognizer retry & concise HTTP status reporting, and auto-pastes after returning focus to EditText
-          - 3. Live Document Reader Fixed: Prioritizes stable native-audio live model with atomic clientContent image+prompt turn (eliminates race condition & 'nothing is visible'), double-frame sync on streaming-only models, chunk-boundary preamble filter, 1150px crisp JPEG, lazy mic open, 12s watchdog + LocalTessOcr + OfflineVoiceEngine fallback" \
+          - 1. Single-Mode Continuous Voice Typer: Built-in SpeechRecognizer runs continuously until Stop is tapped, reads aloud ALL written text FIRST, then announces Saved to clipboard
+          - 2. Live Document / PDF Reader: Expanded Kannada/English blank-preamble filter, faster 8s watchdog, clear Save Audio + Save TXT + Play/Pause/FF/Rewind/Next/Prev Page controls
+          - 3. NEW Time Announcer in Smart Tools: Interval (15m-6h), Language (Kannada/English/Hindi), Chime ON/OFF & Sound Type (Bell, Soft Tone, Double Beep, Digital Tick), survives reboots/updates
+          - 4. Photo Guider: Shake or side-edge tap continues live framing guidance without speaking + exact Kannada phrasing + Capture Photo button
+          - 5. Walking Assistant: Added careful road/path warning, explicit Left/Right descriptions & accurate meter distance guidance
+          - 6. Speakable Compass: Exact 3D world-frame forward vector (works flat, angled & upright) + True-North GeomagneticField declination + SENSOR_DELAY_GAME + calibration notice
+          - 7. Preserved exact package name (com.sudeep.va), Assist service, res/xml/assist.xml, CN=Sudeep signing key, and Article Reader / background music intact" \
               --latest
           fi

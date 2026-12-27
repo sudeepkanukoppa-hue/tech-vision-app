@@ -101,8 +101,20 @@ class Scanner implements SensorEventListener, Live.Listener {
             }
         });
         preview.setOnTouchListener(new View.OnTouchListener() {
+            float downX, downY; long downAt;
             public boolean onTouch(View v, MotionEvent ev) {
                 if (scaleDetector != null) scaleDetector.onTouchEvent(ev);
+                if (ev.getAction() == MotionEvent.ACTION_DOWN) {
+                    downX = ev.getX(); downY = ev.getY(); downAt = System.currentTimeMillis();
+                } else if (ev.getAction() == MotionEvent.ACTION_UP) {
+                    long dt = System.currentTimeMillis() - downAt;
+                    float dist = Math.abs(ev.getX() - downX) + Math.abs(ev.getY() - downY);
+                    int pw = Math.max(1, v.getWidth());
+                    // Side-edge tap repeats / continues live guidance without speaking!
+                    if (dt < 380 && dist < Ui.dp(a, 24) && (ev.getX() < pw * 0.24f || ev.getX() > pw * 0.76f)) {
+                        requestFreshGuidance("side tap");
+                    }
+                }
                 return true;
             }
         });
@@ -287,12 +299,12 @@ class Scanner implements SensorEventListener, Live.Listener {
                 + "NEVER mention Gemini, API keys, or internal technologies. NEVER auto-capture the photo. "
                 + "Analyze the live camera video frames every few seconds and guide the user clearly using exact phrases like: "
                 + (Ui.isKn(a)
-                    ? "\"ಮೇಲೆ / ಅಪ್ ಇದೆ\", \"ಕೆಳಗೆ ತಿರುಗಿಸಿ\", \"ಎಡಕ್ಕೆ ಸರಿಸಿ\", \"ಬಲಕ್ಕೆ ಸರಿಸಿ\", \"ದೂರ ಇದೆ, ಸ್ವಲ್ಪ ಹತ್ರ ತನ್ನಿ / ಜೂಮ್ ಮಾಡಿ\", \"ಇಲ್ಲಿ ಸರಿಯಾಗಿ ಬೆಳಕಿಲ್ಲ\". "
-                    : "\"It is too high\", \"Tilt down slightly\", \"Move slightly left\", \"Move slightly right\", \"Too far, move closer or zoom in\", \"Lighting is low here\". ")
+                    ? "\"ವ್ಯಕ್ತಿ ಕಾಣಿಸುತ್ತಿಲ್ಲ, ಮುಂದೆ ಹೋಗಿ\", \"ಹಿಂದೆ ಹೋಗಿ\", \"ಮೇಲೆ / ಅಪ್ ಇದೆ\", \"ಕೆಳಗೆ ತಿರುಗಿಸಿ\", \"ಎಡಕ್ಕೆ ಸರಿಸಿ\", \"ಬಲಕ್ಕೆ ಸರಿಸಿ\", \"ಇಲ್ಲಿ ಸರಿಯಾಗಿ ಬೆಳಕಿಲ್ಲ\". "
+                    : "\"Person not visible, move forward\", \"Move back\", \"It is too high\", \"Tilt down slightly\", \"Move slightly left\", \"Move slightly right\", \"Lighting is low here\". ")
                 + "When the ENTIRE " + subj + " fits cleanly, straight, and sharply inside the frame, call mark_ready and say: "
                 + (Ui.isKn(a)
-                    ? "\"ಈಗ ಕ್ಲಿಯರ್ ಆಗಿ / ನೇರವಾಗಿ ಕಾಣಿಸ್ತಾ ಇದೆ, ಫೋಟೋದಲ್ಲಿ ಸರಿಯಾಗಿ ಕಾಣುತ್ತೆ, ಇವಾಗ ಫೋಟೋ ತೆಗಿಬಹುದು\"."
-                    : "\"It is clear and straight now, the photo looks great, you can capture the photo now.\"");
+                    ? "\"ಈಗ ಕರೆಕ್ಟ್ ಆಗಿ ಕಾಣಿಸುತ್ತಿದ್ದಾರೆ, ಫೋಟೋ ತೆಗೆಯಬಹುದು\"."
+                    : "\"Framed correctly now, you can take the photo.\"");
         live = new Live(key, rules, LIVE_TOOLS, Ui.selectedVoice(a), hasMic, this);
     }
 
@@ -463,15 +475,52 @@ class Scanner implements SensorEventListener, Live.Listener {
         if (!liveReady) speakBackendVoice(a.getApplicationContext(), msg, false);
     }
 
+    private long lastShakeAt;
+
+    private void requestFreshGuidance(String reason) {
+        long now = System.currentTimeMillis();
+        if (closed || capturing || now - lastShakeAt < 1800) return;
+        lastShakeAt = now;
+        Ui.pulseVibrate(a, 45);
+        if (liveReady && live != null && live.open) {
+            String subj = targetSubject.length() == 0 ? "person, object, or document" : targetSubject;
+            live.sendText(Ui.isKn(a)
+                    ? "ಈಗ ಕ್ಯಾಮೆರಾ ಫ್ರೇಮ್ ಪರಿಶೀಲಿಸಿ " + subj + " ಬಗ್ಗೆ ತಕ್ಷಣ ಮಾರ್ಗದರ್ಶನ ನೀಡಿ (ಮುಂದೆ ಹೋಗಿ, ಹಿಂದೆ ಹೋಗಿ, ಎಡಕ್ಕೆ/ಬಲಕ್ಕೆ, ಅಥವಾ ಈಗ ಕರೆಕ್ಟ್ ಆಗಿ ಕಾಣಿಸುತ್ತಿದ್ದಾರೆ, ಫೋಟೋ ತೆಗೆಯಬಹುದು)."
+                    : "Check the current camera frame right now and continue guiding framing for the " + subj + " immediately.");
+        } else {
+            lastSpokenAt = 0;
+            String fallbackMsg = Ui.t(a,
+                    "Hold steady — guiding you now. Tap Capture Photo when ready.",
+                    "ಸ್ಥಿರವಾಗಿ ಹಿಡಿಯಿರಿ — ಗೈಡ್ ಮಾಡುತ್ತಿದ್ದೇನೆ. ಸರಿಯಾದಾಗ ಫೋಟೋ ಕ್ಯಾಪ್ಚರ್ ಒತ್ತಿ.");
+            speak(fallbackMsg, true);
+        }
+    }
+
     private void registerLightSensor() {
         sensors = (SensorManager) a.getSystemService(Context.SENSOR_SERVICE);
         if (sensors == null) return;
         Sensor light = sensors.getDefaultSensor(Sensor.TYPE_LIGHT);
         if (light != null) sensors.registerListener(this, light, SensorManager.SENSOR_DELAY_NORMAL);
+        Sensor lin = sensors.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION);
+        if (lin != null) sensors.registerListener(this, lin, SensorManager.SENSOR_DELAY_UI);
+        else {
+            Sensor acc = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            if (acc != null) sensors.registerListener(this, acc, SensorManager.SENSOR_DELAY_UI);
+        }
     }
 
     public void onSensorChanged(SensorEvent e) {
-        if (closed || e.sensor.getType() != Sensor.TYPE_LIGHT) return;
+        if (closed) return;
+        int type = e.sensor.getType();
+        if (type == Sensor.TYPE_LINEAR_ACCELERATION || type == Sensor.TYPE_ACCELEROMETER) {
+            double mag = Math.sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]);
+            double linear = type == Sensor.TYPE_LINEAR_ACCELERATION ? mag : Math.abs(mag - 9.81);
+            if (linear > 11.0) {
+                requestFreshGuidance("shake");
+            }
+            return;
+        }
+        if (type != Sensor.TYPE_LIGHT) return;
         float lux = e.values[0];
         long now = System.currentTimeMillis();
         if (lux < DARK_AUTO_TORCH_LUX && !torchOn && camera != null) {

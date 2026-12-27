@@ -27,6 +27,8 @@ public class PackageReplacedReceiver extends BroadcastReceiver {
             SharedPreferences prefs = app.getSharedPreferences("va", Context.MODE_PRIVATE);
             // Warm up bundled offline OCR models after every update
             LocalTessOcr.ensureModelsAsync(app);
+            // Keep Time Announcer alarm active across updates and restarts
+            TimeAnnouncer.scheduleNext(app);
 
             // Restore floating left-edge overlay automatically if overlay permission is granted
             boolean overlayEnabled = prefs.getBoolean("quick_on", true);

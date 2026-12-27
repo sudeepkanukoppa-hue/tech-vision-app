@@ -291,6 +291,126 @@ class Ui {
         });
     }
 
+    static void speakAnnouncementWithLocale(final Context c, final String message, final Locale targetLocale) {
+        if (c == null || message == null || message.trim().length() == 0) return;
+        final Context appCtx = c.getApplicationContext();
+        MAIN.post(new Runnable() {
+            public void run() {
+                try {
+                    if (oneShotTts != null) {
+                        try { oneShotTts.stop(); oneShotTts.shutdown(); } catch (Throwable ignored) { }
+                        oneShotTts = null;
+                    }
+                    final TextToSpeech[] holder = new TextToSpeech[1];
+                    holder[0] = new TextToSpeech(appCtx, new TextToSpeech.OnInitListener() {
+                        public void onInit(int status) {
+                            TextToSpeech tts = holder[0];
+                            if (tts == null || status != TextToSpeech.SUCCESS) return;
+                            try {
+                                applyLoudSpeechAttributes(tts);
+                                requestSpeechAudioFocus(appCtx);
+                                tts.setLanguage(targetLocale != null ? targetLocale : locale(appCtx));
+                                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                                    public void onStart(String id) { }
+                                    public void onError(String id) {
+                                        abandonAudioFocus(appCtx);
+                                        try { tts.shutdown(); } catch (Throwable ignored) { }
+                                        if (oneShotTts == tts) oneShotTts = null;
+                                    }
+                                    public void onDone(String id) {
+                                        abandonAudioFocus(appCtx);
+                                        try { tts.shutdown(); } catch (Throwable ignored) { }
+                                        if (oneShotTts == tts) oneShotTts = null;
+                                    }
+                                });
+                                tts.speak(message, TextToSpeech.QUEUE_FLUSH, loudTtsParams(), "tv_loc_" + System.currentTimeMillis());
+                            } catch (Throwable ignored) {
+                                abandonAudioFocus(appCtx);
+                                try { tts.shutdown(); } catch (Throwable ignored2) { }
+                            }
+                        }
+                    });
+                    oneShotTts = holder[0];
+                } catch (Throwable ignored) { }
+            }
+        });
+    }
+
+    /** Speaks firstText completely, then speaks secondText (and optional chime) right after it finishes. */
+    static void speakAnnouncementSequence(final Context c, final String firstText, final String secondText, final boolean chimeBeforeSecond) {
+        if (c == null) return;
+        final String aText = firstText == null ? "" : firstText.trim();
+        final String bText = secondText == null ? "" : secondText.trim();
+        if (aText.length() == 0) {
+            if (bText.length() > 0) {
+                if (chimeBeforeSecond) playClipboardSavedChime();
+                speakAnnouncement(c, bText);
+            }
+            return;
+        }
+        final Context appCtx = c.getApplicationContext();
+        MAIN.post(new Runnable() {
+            public void run() {
+                try {
+                    if (oneShotTts != null) {
+                        try { oneShotTts.stop(); oneShotTts.shutdown(); } catch (Throwable ignored) { }
+                        oneShotTts = null;
+                    }
+                    final TextToSpeech[] holder = new TextToSpeech[1];
+                    final String id1 = "tv_seq1_" + System.currentTimeMillis();
+                    final String id2 = "tv_seq2_" + System.currentTimeMillis();
+                    holder[0] = new TextToSpeech(appCtx, new TextToSpeech.OnInitListener() {
+                        public void onInit(int status) {
+                            TextToSpeech tts = holder[0];
+                            if (tts == null || status != TextToSpeech.SUCCESS) return;
+                            try {
+                                applyLoudSpeechAttributes(tts);
+                                requestSpeechAudioFocus(appCtx);
+                                tts.setLanguage(OfflineVoiceEngine.detectLocale(aText, lang(appCtx)));
+                                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                                    public void onStart(String id) { }
+                                    public void onError(String id) {
+                                        if (id2.equals(id) || bText.length() == 0) {
+                                            abandonAudioFocus(appCtx);
+                                            try { tts.shutdown(); } catch (Throwable ignored) { }
+                                            if (oneShotTts == tts) oneShotTts = null;
+                                        }
+                                    }
+                                    public void onDone(String id) {
+                                        if (id1.equals(id) && bText.length() > 0) {
+                                            if (chimeBeforeSecond) playClipboardSavedChime();
+                                            MAIN.post(new Runnable() {
+                                                public void run() {
+                                                    try {
+                                                        tts.setLanguage(locale(appCtx));
+                                                        tts.speak(bText, TextToSpeech.QUEUE_FLUSH, loudTtsParams(), id2);
+                                                    } catch (Throwable ignored) {
+                                                        abandonAudioFocus(appCtx);
+                                                        try { tts.shutdown(); } catch (Throwable ignored2) { }
+                                                        if (oneShotTts == tts) oneShotTts = null;
+                                                    }
+                                                }
+                                            });
+                                        } else {
+                                            abandonAudioFocus(appCtx);
+                                            try { tts.shutdown(); } catch (Throwable ignored) { }
+                                            if (oneShotTts == tts) oneShotTts = null;
+                                        }
+                                    }
+                                });
+                                tts.speak(aText, TextToSpeech.QUEUE_FLUSH, loudTtsParams(), id1);
+                            } catch (Throwable ignored) {
+                                abandonAudioFocus(appCtx);
+                                try { tts.shutdown(); } catch (Throwable ignored2) { }
+                            }
+                        }
+                    });
+                    oneShotTts = holder[0];
+                } catch (Throwable ignored) { }
+            }
+        });
+    }
+
     static List<String> splitParagraphs(String text) {
         List<String> out = new ArrayList<String>();
         if (text == null) return out;

@@ -17,6 +17,7 @@
 -keep public class com.sudeep.va.VoiceMicActivity { *; }
 -keep public class com.sudeep.va.ApkProvider { *; }
 -keep public class com.sudeep.va.PackageReplacedReceiver { *; }
+-keep public class com.sudeep.va.TimeAnnouncerReceiver { *; }
 
 # Keep Android resource IDs referenced cleanly
 -keepclassmembers class **.R$* {

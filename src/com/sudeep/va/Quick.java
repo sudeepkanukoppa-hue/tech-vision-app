@@ -583,29 +583,18 @@ public class Quick extends Service {
                     q.prefs.edit().putString("own_text", clean).apply();
                     ClipboardVault.save(q, "Voice", clean);
                 } catch (Exception ignored) { }
+                final String savedMsg = Ui.t(q, "Saved to clipboard", "ಕ್ಲಿಪ್‌ಬೋರ್ಡ್‌ನಲ್ಲಿ ಸೇವ್ ಆಗಿದೆ");
                 // Wait 280ms so VoiceMicActivity finishes and focus returns cleanly to underlying EditText!
                 if (Assist.running != null) {
                     q.ui.postDelayed(new Runnable() {
                         public void run() {
                             boolean pasted = Assist.running != null && Assist.running.pasteIntoFocused(clean);
-                            if (pasted) {
-                                Ui.playOpenChime();
-                            } else {
-                                Ui.playClipboardSavedChime();
-                                Ui.speakAnnouncement(q, Ui.t(q,
-                                        "Saved to clipboard",
-                                        "ಕ್ಲಿಪ್‌ಬೋರ್ಡ್‌ನಲ್ಲಿ ಸೇವ್ ಆಗಿದೆ"));
-                            }
+                            Ui.speakAnnouncementSequence(q, clean, savedMsg, !pasted);
                         }
                     }, 280);
                 } else {
-                    Ui.playClipboardSavedChime();
-                    Ui.speakAnnouncement(q, Ui.t(q,
-                            "Saved to clipboard",
-                            "ಕ್ಲಿಪ್‌ಬೋರ್ಡ್‌ನಲ್ಲಿ ಸೇವ್ ಆಗಿದೆ"));
-                    Ui.toast(q, Ui.t(q,
-                            "Saved to clipboard: ",
-                            "ಕ್ಲಿಪ್‌ಬೋರ್ಡ್‌ನಲ್ಲಿ ಸೇವ್ ಆಗಿದೆ: ") + clean);
+                    Ui.speakAnnouncementSequence(q, clean, savedMsg, true);
+                    Ui.toast(q, savedMsg + ": " + clean);
                 }
             }
         });

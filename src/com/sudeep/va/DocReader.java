@@ -386,7 +386,7 @@ class DocReader {
         speedBtn.setTextSize(9); speedBtn.setPadding(2, 2, 2, 2);
         row2.addView(speedBtn, lp);
 
-        Button saveAudBtn = Ui.styledButton(a, "🔊 " + Ui.t(a, "Aud", "ಆಡಿಯೋ"), 0xFF00695C, Color.WHITE, new Runnable() {
+        Button saveAudBtn = Ui.styledButton(a, "🔊 " + Ui.t(a, "Save Audio", "ಆಡಿಯೋ"), 0xFF00695C, Color.WHITE, new Runnable() {
             public void run() {
                 final String exportTxt = getLoadedTextAll();
                 if (exportTxt.trim().length() == 0) {
@@ -401,7 +401,7 @@ class DocReader {
             }
         });
         saveAudBtn.setTextSize(9); saveAudBtn.setPadding(2, 2, 2, 2);
-        saveAudBtn.setContentDescription(Ui.t(a, "Download Audio", "ಆಡಿಯೋ ಡೌನ್‌ಲೋಡ್"));
+        saveAudBtn.setContentDescription(Ui.t(a, "Save to Audio", "ಆಡಿಯೋ ಆಗಿ ಸೇವ್ ಮಾಡಿ"));
         row2.addView(saveAudBtn, lp);
 
         Button saveTxtBtn = Ui.styledButton(a, "💾 TXT", 0xFF6A1B9A, Color.WHITE, new Runnable() {
@@ -502,9 +502,12 @@ class DocReader {
                     String soFar = rawPrefixBuf.toString();
                     String lower = soFar.toLowerCase(Locale.US);
                     if (soFar.contains("ಏನು ಕಾಣಿಸ್ತಾ ಇಲ್ಲ") || soFar.contains("ಏನೂ ಕಾಣಿಸುತ್ತಿಲ್ಲ")
+                            || soFar.contains("ಏನು ಕಾಣಿಸುತ್ತಿಲ್ಲ") || soFar.contains("ಏನೂ ಕಾಣಿಸ್ತಾ ಇಲ್ಲ")
+                            || soFar.contains("ಕಾಣಿಸುತ್ತಿಲ್ಲ") || soFar.contains("ಕಾಣಿಸ್ತಾ ಇಲ್ಲ")
                             || soFar.contains("ಖಾಲಿ ಪುಟ")
                             || lower.contains("nothing is visible") || lower.contains("cannot see anything")
-                            || lower.contains("blank page") || lower.contains("empty page")) {
+                            || lower.contains("can't see anything") || lower.contains("blank page")
+                            || lower.contains("empty page") || lower.contains("nothing visible")) {
                         // Drop accidental preamble sentence until punctuation or newline
                         int cut = -1;
                         for (int k = 0; k < soFar.length(); k++) {
@@ -555,14 +558,14 @@ class DocReader {
                 if (closed || !playing || tok != activeToken || idx != pageIndex) return;
                 if (liveReader != null && liveReader.open && liveReader.hasReceivedAudio()) return;
                 if (liveTranscript.length() > 0 || rawPrefixBuf.length() > 0) return;
-                // Live took >12s with zero audio -> switch automatically to reliable backup voice!
+                // Live took >8s with zero audio -> switch automatically to reliable backup voice!
                 fallbackMode = true;
                 closeLiveReader();
-                statusView.setText(Ui.t(a, "Switching to backup voice stream...", "ಬ್ಯಾಕಪ್ ಧ್ವನಿ ಸ್ಟ್ರೀಮ್‌ಗೆ ಬದಲಿಸುತ್ತಿದೆ..."));
+                statusView.setText(Ui.t(a, "Reading document...", "ಡಾಕ್ಯುಮೆಂಟ್ ಓದುತ್ತಿದೆ..."));
                 startFallbackForCurrentPage();
             }
         };
-        ui.postDelayed(pageWatchdog, 12000L);
+        ui.postDelayed(pageWatchdog, 8000L);
     }
 
     /** Directly shares the rendered PDF page image (auto-skipping blank pages & empty top margins) into Live! */
