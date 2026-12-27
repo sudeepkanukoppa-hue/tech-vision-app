@@ -313,15 +313,7 @@ class VoiceTranscriber {
                         public void onPartialResults(Bundle partialResults) { }
                         public void onEvent(int eventType, Bundle params) { }
                     });
-                    String langPref = Ui.lang(app);
-                    String bcp = "Kannada".equals(langPref) ? "kn-IN" : "Hindi".equals(langPref) ? "hi-IN" : "en-IN";
-                    Intent ri = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-                    ri.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-                    ri.putExtra(RecognizerIntent.EXTRA_LANGUAGE, bcp);
-                    ri.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, bcp);
-                    ri.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, app.getPackageName());
-                    ri.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L);
-                    ri.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+                    Intent ri = VoiceMicActivity.buildSpeechIntent(app, app.getPackageName());
                     recording = true;
                     srFallback.startListening(ri);
                     if (listener != null) listener.onRecordingStarted();
@@ -552,6 +544,39 @@ class VoiceTranscriber {
             }
         }
         throw last != null ? last : new IOException("No speech recognised");
+    }
+
+    /**
+     * Fast post-processor for bilingual Kannada/English voice typing:
+     * Restores English words/sentences that Android's recognizer accidentally wrote in Kannada
+     * script (e.g. "ಗುಡ್ ಮಾರ್ನಿಂಗ್" -> "Good morning") while keeping genuine Kannada words in
+     * Kannada script and adding accurate punctuation. Returns rawText on any error/timeout.
+     */
+    static String refineMixedScript(String key, String rawText) {
+        if (key == null || key.trim().length() == 0 || rawText == null || rawText.trim().length() == 0) {
+            return rawText;
+        }
+        try {
+            String prompt = "You are a bilingual Kannada/English/Hindi speech transcription fixer.\n"
+                    + "Rules:\n"
+                    + "1. If a word or sentence is ACTUALLY ENGLISH (even if accidentally written phonetically in Kannada or Devanagari script, "
+                    + "like 'ಗುಡ್ ಮಾರ್ನಿಂಗ್', 'ಹಲೋ ಹೌ ಆರ್ ಯು', 'ಮೀಟಿಂಗ್', 'ವಾಟ್ಸ್‌ಆಪ್', 'ಓಕೆ', 'ಥ್ಯಾಂಕ್ ಯು', 'ಗುಡ್ ನೈಟ್', 'ಕಾಲ್ ಮೀ'), "
+                    + "write it in clean standard ENGLISH letters.\n"
+                    + "2. If a word or sentence is ACTUALLY KANNADA, keep it in proper KANNADA script.\n"
+                    + "3. If a word or sentence is ACTUALLY HINDI, keep it in proper Devanagari script.\n"
+                    + "4. DO NOT translate the meaning! Keep the exact spoken words — only fix the script and add natural punctuation (.,?!).\n"
+                    + "5. Output ONLY the final corrected text with zero quotes, labels, or explanation.\n\n"
+                    + "TEXT: " + rawText;
+            JSONArray parts = new JSONArray().put(new JSONObject().put("text", prompt));
+            JSONObject fastBody = new JSONObject()
+                    .put("contents", new JSONArray().put(new JSONObject().put("parts", parts)))
+                    .put("generationConfig", new JSONObject()
+                            .put("temperature", 0.0)
+                            .put("thinkingConfig", new JSONObject().put("thinkingBudget", 0)));
+            String res = postTranscribe(key, "gemini-2.5-flash", fastBody.toString(), 2000, 3500);
+            if (res != null && res.trim().length() > 0) return res.trim();
+        } catch (Throwable ignored) { }
+        return rawText;
     }
 
     private static String postTranscribe(String key, String model, String payload, int connMs, int readMs) throws Exception {

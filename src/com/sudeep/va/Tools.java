@@ -191,7 +191,7 @@ class Tools {
         } }, new Done() { public void with(String s) { result(s); } });
     }
 
-    static final int CURRENT_VERSION = 33;
+    static final int CURRENT_VERSION = 34;
     /** A tiny JSON file the developer hosts, e.g. {"version":17,"version_name":"17.0","notice":"...","apk_url":"..."}. */
     private static final String UPDATE_URL = "https://raw.githubusercontent.com/sudeepkanukoppa-hue/TECH-VISION-PRO/main/version.json";
     void checkForUpdate(final boolean manual) {
