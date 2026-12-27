@@ -74,9 +74,44 @@ class DocReader {
     private int fallbackChunkIdx;
     private Runnable pageWatchdog;
 
+    private static final String[] READ_LANG_LABELS = {
+            "Kannada (ಕನ್ನಡ)", "English", "Hindi (हिन्दी)", "Tamil (தமிழ்)",
+            "Telugu (తెలుగు)", "Malayalam (മലയാളം)", "Marathi (मराठी)",
+            "Bengali (বাংলা)", "Gujarati (ગુજરાતી)", "Punjabi (ਪੰਜਾਬੀ)",
+            "Urdu (اردو)", "Original (ಮೂಲ ಭಾಷೆ)"
+    };
+    private static final String[] READ_LANG_VALUES = {
+            "Kannada", "English", "Hindi", "Tamil",
+            "Telugu", "Malayalam", "Marathi",
+            "Bengali", "Gujarati", "Punjabi",
+            "Urdu", "ORIGINAL"
+    };
     private TextView headerView, statusView, bodyView;
     private ImageView previewImg;
-    private Button speedBtn, voiceBtn, micBtn;
+    private Button speedBtn, voiceBtn, micBtn, langBtn;
+
+    private String readingLang() {
+        String saved = a.prefs.getString("doc_live_lang", "");
+        if (saved == null || saved.trim().length() == 0) return Ui.lang(a);
+        return saved.trim();
+    }
+
+    private String readingLangShort() {
+        String v = readingLang();
+        if ("ORIGINAL".equals(v)) return Ui.t(a, "Orig", "ಮೂಲ");
+        if (v.length() > 6) return v.substring(0, 6);
+        return v;
+    }
+
+    private String readingLangDirective() {
+        String v = readingLang();
+        if ("ORIGINAL".equals(v)) {
+            return "Read ALL text verbatim in the document's own original language without translating.";
+        }
+        return "CRITICAL LANGUAGE RULE: Regardless of what language the document is written in, "
+                + "faithfully TRANSLATE and read ALL content strictly in " + v
+                + ". Do NOT switch back to the document's source language — speak 100% in " + v + " accurately!";
+    }
 
     static void openPdf(Main a, Tools tools, Uri uri, String title) {
         if (a.prefs.getString("key", "").trim().length() == 0) {
@@ -380,6 +415,13 @@ class DocReader {
         voiceBtn.setContentDescription(Ui.t(a, "Voice Selection", "ಧ್ವನಿ ಆಯ್ಕೆ"));
         row2.addView(voiceBtn, lp);
 
+        langBtn = Ui.styledButton(a, "🌐 " + readingLangShort(), 0xFF1565C0, Color.WHITE, new Runnable() {
+            public void run() { pickReadingLanguage(); }
+        });
+        langBtn.setTextSize(9); langBtn.setPadding(2, 2, 2, 2);
+        langBtn.setContentDescription(Ui.t(a, "Select reading language for Live Document Reader", "ಲೈವ್ ಡಾಕ್ಯುಮೆಂಟ್ ರೀಡರ್ ಭಾಷೆ ಆಯ್ಕೆ"));
+        row2.addView(langBtn, lp);
+
         speedBtn = Ui.styledButton(a, "1.0x", 0xFF37474F, Color.WHITE, new Runnable() {
             public void run() { cycleSpeed(); }
         });
@@ -434,6 +476,35 @@ class DocReader {
                 : Ui.t(a, "Live mic muted for clear reading", "ಸ್ಪಷ್ಟ ಓದಿಗೆ ಮೈಕ್ ಮ್ಯೂಟ್ ಮಾಡಲಾಗಿದೆ"));
     }
 
+    private void pickReadingLanguage() {
+        String current = readingLang();
+        int checked = 0;
+        for (int i = 0; i < READ_LANG_VALUES.length; i++) {
+            if (READ_LANG_VALUES[i].equalsIgnoreCase(current)) { checked = i; break; }
+        }
+        new AlertDialog.Builder(a)
+                .setTitle(Ui.t(a, "Live Reading Language", "ಲೈವ್ ರೀಡಿಂಗ್ ಭಾಷೆ ಆಯ್ಕೆ"))
+                .setSingleChoiceItems(READ_LANG_LABELS, checked, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        String chosen = READ_LANG_VALUES[which];
+                        a.prefs.edit().putString("doc_live_lang", chosen).apply();
+                        if (langBtn != null) langBtn.setText("🌐 " + readingLangShort());
+                        d.dismiss();
+                        Ui.shortToast(a, Ui.t(a,
+                                "Reading language: " + READ_LANG_LABELS[which],
+                                "ಓದುವ ಭಾಷೆ: " + READ_LANG_LABELS[which]));
+                        // Restart live reader cleanly in the newly chosen language!
+                        pageTextCache.remove(pageIndex);
+                        closeLiveReader();
+                        stopFallbackPlayer();
+                        fallbackMode = false;
+                        initLiveReader();
+                    }
+                })
+                .setNegativeButton(Ui.t(a, "Close", "ಕ್ಲೋಸ್"), null)
+                .show();
+    }
+
     private void initLiveReader() {
         String key = a.prefs.getString("key", "").trim();
         if (key.length() == 0) {
@@ -441,16 +512,19 @@ class DocReader {
             return;
         }
         String voice = activeVoice();
-        String rules = "You are Tech Vision Live Document Reader for a blind listener. Speak in " + Ui.lang(a) + ". "
+        String targetLang = readingLang();
+        String speakLang = "ORIGINAL".equals(targetLang) ? "the document's original language" : targetLang;
+        String rules = "You are Tech Vision Live Document Reader for a blind listener. "
+                + readingLangDirective() + " "
                 + "STRICT RULE: Read and explain ONLY the document page image or text sent to you. "
                 + "NEVER mention phone screens, menus, buttons, notifications, screen sharing, Gemini, API keys, or any other app. "
                 + "CRITICAL: NEVER say 'I cannot see anything', 'nothing is visible', 'blank page', 'empty screen', 'ಏನು ಕಾಣಿಸ್ತಾ ಇಲ್ಲ', or 'ಖಾಲಿ ಪುಟ'. "
                 + "If the top of the page has empty space, margins, borders, or decoration, SILENTLY skip straight down to the first visible readable heading, paragraph, or line and begin reading it immediately! "
-                + "When you receive a document page image, read ALL visible text on that page verbatim from top to bottom without skipping headings, numbers, tables, or footnotes. "
+                + "When you receive a document page image, read ALL visible content from top to bottom in " + speakLang + " without skipping headings, numbers, tables, or footnotes. "
                 + "If the page has TWO columns or split boxes, read Column 1 (Left) completely top to bottom first, then Column 2 (Right) completely. "
                 + "When you receive control tags like [FAST FORWARD], skip ahead about one paragraph and keep reading smoothly. "
                 + "When you receive [PAUSE], stop speaking quietly. When you receive [PLAY], continue reading from where you stopped. "
-                + "If the user speaks a question, pause reading immediately and answer clearly based strictly on the document.";
+                + "If the user speaks a question, pause reading immediately and answer clearly based strictly on the document in " + speakLang + ".";
 
         liveReady = false;
         playing = true;
@@ -462,8 +536,8 @@ class DocReader {
                 stopFallbackPlayer();
                 if (liveReader != null) liveReader.setPlaybackSpeed(SPEEDS[speedIdx]);
                 statusView.setText(Ui.t(a,
-                        "Live (" + activeVoice() + ") · Page " + (pageIndex + 1) + "/" + pageCount,
-                        "ಲೈವ್ (" + activeVoice() + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
+                        "Live (" + readingLangShort() + " · " + activeVoice() + ") · Page " + (pageIndex + 1) + "/" + pageCount,
+                        "ಲೈವ್ (" + readingLangShort() + " · " + activeVoice() + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
                 streamCurrentPageToLive();
             }
             public void heard() {
@@ -578,22 +652,27 @@ class DocReader {
         liveReader.resumePlayback();
         playing = true;
         final int tok = ++activeToken;
+        String targetLang = readingLang();
+        String langInstruction = readingLangDirective();
 
         if (pdf != null) {
             if (currentPdfJpeg == null) prepareCurrentPageVisual(pageIndex);
             String prompt = "[PAGE " + (pageIndex + 1) + " OF " + pageCount + "] "
-                    + "Jump directly to the first visible readable heading, paragraph, or line on this page and read ALL text verbatim from top to bottom in its original language. "
+                    + langInstruction + " "
+                    + "Jump directly to the first visible readable heading, paragraph, or line on this page and read ALL text from top to bottom. "
                     + "DO NOT say that the page is blank, empty, or that nothing is visible — silently skip empty space and read the first real text immediately! "
                     + "If there are two columns or separate sections, read left completely then right completely.";
             statusView.setText(Ui.t(a,
-                    "Live reading (" + activeVoice() + ") · Page " + (pageIndex + 1) + "/" + pageCount,
-                    "ಲೈವ್ ಓದುತ್ತಿದೆ (" + activeVoice() + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
+                    "Live reading (" + readingLangShort() + " · " + activeVoice() + ") · Page " + (pageIndex + 1) + "/" + pageCount,
+                    "ಲೈವ್ ಓದುತ್ತಿದೆ (" + readingLangShort() + " · " + activeVoice() + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
             liveReader.sendImageAndPrompt(currentPdfJpeg, prompt);
             armWatchdog(tok, pageIndex);
         } else if (directMediaData != null && directMediaMime != null && directMediaMime.startsWith("image/")) {
-            String prompt = Ui.dualColumnVisionPrompt(Ui.lang(a),
-                    "Jump directly to the first readable text and read ALL visible content clearly without saying nothing is visible.");
-            statusView.setText(Ui.t(a, "Live reading (" + activeVoice() + ")", "ಲೈವ್ ಓದುತ್ತಿದೆ (" + activeVoice() + ")"));
+            String langForPrompt = "ORIGINAL".equals(targetLang) ? Ui.lang(a) : targetLang;
+            String prompt = Ui.dualColumnVisionPrompt(langForPrompt,
+                    langInstruction + " Jump directly to the first readable text and read ALL visible content clearly without saying nothing is visible.");
+            statusView.setText(Ui.t(a, "Live reading (" + readingLangShort() + " · " + activeVoice() + ")",
+                    "ಲೈವ್ ಓದುತ್ತಿದೆ (" + readingLangShort() + " · " + activeVoice() + ")"));
             liveReader.sendImageAndPrompt(directMediaData, prompt);
             armWatchdog(tok, pageIndex);
         } else if (pages != null && pageIndex < pages.size()) {
@@ -603,9 +682,10 @@ class DocReader {
             liveTranscript.append(full);
             prefixChecked = true;
             statusView.setText(Ui.t(a,
-                    "Live reading (" + activeVoice() + ") · Page " + (pageIndex + 1) + "/" + pageCount,
-                    "ಲೈವ್ ಓದುತ್ತಿದೆ (" + activeVoice() + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
-            liveReader.sendText("[PAGE " + (pageIndex + 1) + " OF " + pageCount + "] Read this text aloud clearly and verbatim:\n\n" + full);
+                    "Live reading (" + readingLangShort() + " · " + activeVoice() + ") · Page " + (pageIndex + 1) + "/" + pageCount,
+                    "ಲೈವ್ ಓದುತ್ತಿದೆ (" + readingLangShort() + " · " + activeVoice() + ") · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
+            liveReader.sendText("[PAGE " + (pageIndex + 1) + " OF " + pageCount + "] "
+                    + langInstruction + " Read this content aloud clearly and completely:\n\n" + full);
             armWatchdog(tok, pageIndex);
         }
     }
@@ -855,8 +935,10 @@ class DocReader {
                 String extracted = null;
                 String cloudErr = null;
                 try {
-                    String prompt = Ui.dualColumnVisionPrompt(Ui.lang(a),
-                            "Extract ALL visible text from PDF page " + (idx + 1) + " of " + pageCount + " accurately.");
+                    String targetLang = readingLang();
+                    String langForOcr = "ORIGINAL".equals(targetLang) ? Ui.lang(a) : targetLang;
+                    String prompt = Ui.dualColumnVisionPrompt(langForOcr,
+                            readingLangDirective() + " Extract ALL visible content from PDF page " + (idx + 1) + " of " + pageCount + " accurately.");
                     JSONArray parts = new JSONArray()
                             .put(new JSONObject().put("inline_data", new JSONObject()
                                     .put("mime_type", mime)
@@ -948,7 +1030,8 @@ class DocReader {
                             statusView.setText(Ui.t(a,
                                     "Offline voice · Page " + (pageIndex + 1) + "/" + pageCount,
                                     "ಆಫ್‌ಲೈನ್ ಧ್ವನಿ · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
-                            offlineVoice.speak(text, Ui.lang(a), new OfflineVoiceEngine.Callback() {
+                            String offLang = "ORIGINAL".equals(readingLang()) ? Ui.lang(a) : readingLang();
+                            offlineVoice.speak(text, offLang, new OfflineVoiceEngine.Callback() {
                                 public void onStart() { }
                                 public void onDone() {
                                     if (closed || tok != activeToken || !playing) return;
@@ -1120,16 +1203,17 @@ class DocReader {
     }
 
     private void answerQuestion(final String question) {
+        final String targetLang = readingLang();
+        final String lang = "ORIGINAL".equals(targetLang) ? Ui.lang(a) : targetLang;
         if (liveReady && liveReader != null && liveReader.open) {
             playing = true;
             liveReader.resumePlayback();
             statusView.setText(Ui.t(a, "Answering live...", "ಲೈವ್ ಉತ್ತರ ನೀಡುತ್ತಿದೆ..."));
-            liveReader.sendText("QUESTION: " + question + " — Answer concisely and accurately based strictly on this document in " + Ui.lang(a) + ".");
+            liveReader.sendText("QUESTION: " + question + " — Answer concisely and accurately based strictly on this document in " + lang + ".");
             return;
         }
         final String fullText = getLoadedTextAll();
         statusView.setText(Ui.t(a, "Analyzing document for your answer...", "ಡಾಕ್ಯುಮೆಂಟ್ ವಿಶ್ಲೇಷಿಸಿ ಉತ್ತರ ಹುಡುಕುತ್ತಿದೆ..."));
-        final String lang = Ui.lang(a);
         new Thread("TV_DocQA") {
             public void run() {
                 String ans = null, err = null;
