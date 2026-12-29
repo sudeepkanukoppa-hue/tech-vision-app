@@ -20,19 +20,24 @@ final class LicenseManager {
     static final String PREF_LICENSE_EXPIRY = "license_expiry";
     static final String PREF_DEVICE_ID = "license_device_id";
 
+    static final String MSG_INVALID_LICENSE_KN = "ದಯವಿಟ್ಟು ಮಾನ್ಯವಾದ ಲೈಸೆನ್ಸ್ ಕೀ ಎಂಟ್ರಿ ಮಾಡಿ";
+    static final String MSG_INVALID_LICENSE_EN = "Please enter a valid license key";
+
     private LicenseManager() {}
 
     static boolean hasOwnApiKey(Context context) {
-        return context.getSharedPreferences("va", Context.MODE_PRIVATE)
-                .getString("key", "").trim().length() > 0;
+        return false; // BYOK removed — all AI requests route strictly via Cloudflare Worker license proxy
     }
 
     static boolean hasProAccess(Context context) {
-        return hasOwnApiKey(context) || isActivatedLocally(context);
+        return isActivatedLocally(context);
     }
 
     static boolean requireProAccess(Context context) {
         if (hasProAccess(context)) return true;
+        String msg = Ui.t(context, MSG_INVALID_LICENSE_EN, MSG_INVALID_LICENSE_KN);
+        try { Ui.toast(context, msg); } catch (Throwable ignored) { }
+        try { Ui.speakAnnouncement(context, msg); } catch (Throwable ignored) { }
         Intent intent = new Intent(context, ActivationActivity.class);
         if (!(context instanceof android.app.Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         context.startActivity(intent);

@@ -99,7 +99,9 @@ class NearbyFinder {
     private ArrayAdapter<String> adapter;
     private Spinner modeSpinner;
     private Button alertButton;
+    private EditText navEdit;
     private boolean active;
+    static final int REQ_VOICE_NAV = 1009;
 
     // Lazy constructor — never call Context methods before open()
     NearbyFinder(Main main) {
@@ -135,6 +137,42 @@ class NearbyFinder {
         statusText.setTextColor(0xFFCFD8DC);
         statusText.setPadding(Ui.dp(a, 4), Ui.dp(a, 2), Ui.dp(a, 4), Ui.dp(a, 6));
         content.addView(statusText);
+
+        // Google Maps Search & Voice Turn-by-Turn Navigation Guide
+        LinearLayout navRow = new LinearLayout(a);
+        navRow.setOrientation(LinearLayout.HORIZONTAL);
+        navRow.setGravity(Gravity.CENTER_VERTICAL);
+        navRow.setPadding(0, 0, 0, Ui.dp(a, 6));
+
+        navEdit = new EditText(a);
+        navEdit.setSingleLine(true);
+        navEdit.setHint(Ui.t(a, "Where to go? (Search place)", "ಎಲ್ಲಿಗೆ ಹೋಗಬೇಕು? (ಸ್ಥಳ ಹುಡುಕಿ)"));
+        navEdit.setHintTextColor(0xFF90A4AE);
+        navEdit.setTextColor(Color.WHITE);
+        navEdit.setTextSize(14);
+        navEdit.setBackground(Ui.roundStroke(0xFF1A2636, 0xFF4FC3F7, 1, 8, a));
+        navEdit.setPadding(Ui.dp(a, 10), Ui.dp(a, 8), Ui.dp(a, 10), Ui.dp(a, 8));
+        navEdit.setContentDescription(Ui.t(a, "Type destination for Google Maps navigation", "Google Maps ನ್ಯಾವಿಗೇಶನ್‌ಗಾಗಿ ಸ್ಥಳ ಟೈಪ್ ಮಾಡಿ"));
+        navRow.addView(navEdit, new LinearLayout.LayoutParams(0, Ui.dp(a, 44), 1f));
+
+        Button voiceNavBtn = Ui.styledButton(a, "🎤", 0xFF00838F, Color.WHITE, new Runnable() {
+            public void run() { startVoiceNavSearch(); }
+        });
+        voiceNavBtn.setTextSize(16);
+        voiceNavBtn.setContentDescription(Ui.t(a, "Voice search destination", "ಧ್ವನಿಯ ಮೂಲಕ ಸ್ಥಳ ಹುಡುಕಿ"));
+        LinearLayout.LayoutParams vnp = new LinearLayout.LayoutParams(Ui.dp(a, 48), Ui.dp(a, 44));
+        vnp.leftMargin = Ui.dp(a, 4);
+        navRow.addView(voiceNavBtn, vnp);
+
+        Button goMapsBtn = Ui.styledButton(a, "🧭 " + Ui.t(a, "Go", "ನಡೆ"), 0xFF2E7D32, Color.WHITE, new Runnable() {
+            public void run() { launchGoogleMapsNavigation(navEdit.getText().toString().trim()); }
+        });
+        goMapsBtn.setTextSize(13);
+        goMapsBtn.setContentDescription(Ui.t(a, "Start Google Maps voice navigation", "Google Maps ವಾಯ್ಸ್ ನ್ಯಾವಿಗೇಶನ್ ಪ್ರಾರಂಭಿಸಿ"));
+        LinearLayout.LayoutParams gmp = new LinearLayout.LayoutParams(Ui.dp(a, 78), Ui.dp(a, 44));
+        gmp.leftMargin = Ui.dp(a, 4);
+        navRow.addView(goMapsBtn, gmp);
+        content.addView(navRow);
 
         // 4-Category Dropdown (Spinner)
         LinearLayout modeRow = new LinearLayout(a);
@@ -179,11 +217,21 @@ class NearbyFinder {
                 applyFilterAndSort();
                 updateList();
                 updateAlertButton();
-                if (proximityMonitoring) {
-                    String catName = modeTitle(selectedMode);
-                    showStatus(Ui.t(a, "Monitoring proximity alerts: " + catName,
-                            "ಸಾಮೀಪ್ಯ ಎಚ್ಚರಿಕೆ ಚಾಲನೆಯಲ್ಲಿದೆ: " + catName));
-                    Ui.speakAnnouncement(a, Ui.t(a, "Filter: " + catName, "ವಿಭಾಗ: " + catName));
+                String catName = modeTitle(selectedMode);
+                speakSound("alert");
+                if (!visiblePlaces.isEmpty()) {
+                    Place top = visiblePlaces.get(0);
+                    String msg = Ui.t(a,
+                            catName + ": " + visiblePlaces.size() + " found. Nearest is " + top.name + ", " + formatDistance(top.distance),
+                            catName + ": " + visiblePlaces.size() + " ಸಿಕ್ಕಿವೆ. ಹತ್ತಿರದ ಸ್ಥಳ " + top.name + ", " + formatDistance(top.distance));
+                    showStatus(msg);
+                    Ui.speakAnnouncement(a, msg);
+                } else {
+                    String msg = Ui.t(a,
+                            "Selected " + catName + ". Tap Refresh or Start Proximity Alerts.",
+                            catName + " ಆಯ್ಕೆಮಾಡಲಾಗಿದೆ. Refresh ಅಥವಾ ದೂರದ ಎಚ್ಚರಿಕೆ ಒತ್ತಿ.");
+                    showStatus(msg);
+                    Ui.speakAnnouncement(a, msg);
                 }
                 if (hasLat && !searching) {
                     checkProximityAlerts();
@@ -1024,7 +1072,59 @@ class NearbyFinder {
     }
 
     private void openPlace(Place p) {
-        openMapsUri(p.lat, p.lon);
+        launchGoogleMapsNavigation(p.lat + "," + p.lon);
+    }
+
+    private void startVoiceNavSearch() {
+        try {
+            Intent intent = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            String langPref = a.prefs.getString("lang", "English");
+            String locale = "Kannada".equals(langPref) ? "kn-IN"
+                    : "Hindi".equals(langPref) ? "hi-IN" : "en-IN";
+            intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, locale);
+            intent.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT,
+                    Ui.t(a, "Speak destination name", "ಹೋಗಬೇಕಾದ ಸ್ಥಳದ ಹೆಸರು ಹೇಳಿ"));
+            a.startActivityForResult(intent, REQ_VOICE_NAV);
+        } catch (Throwable e) {
+            Ui.toast(a, Ui.t(a, "Voice search unavailable on this device", "ಈ ಫೋನ್‌ನಲ್ಲಿ ವಾಯ್ಸ್ ಸರ್ಚ್ ಲಭ್ಯವಿಲ್ಲ"));
+        }
+    }
+
+    void onVoiceResult(int resultCode, Intent data) {
+        if (!active || resultCode != android.app.Activity.RESULT_OK || data == null) return;
+        ArrayList<String> matches = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+        if (matches != null && !matches.isEmpty()) {
+            String dest = matches.get(0).trim();
+            if (navEdit != null) navEdit.setText(dest);
+            launchGoogleMapsNavigation(dest);
+        }
+    }
+
+    private void launchGoogleMapsNavigation(String destination) {
+        String q = destination == null ? "" : destination.trim();
+        if (q.length() == 0) {
+            String msg = Ui.t(a, "Enter or speak a destination first", "ಮೊದಲು ಸ್ಥಳವನ್ನು ಟೈಪ್ ಮಾಡಿ ಅಥವಾ ಮಾತನಾಡಿ");
+            Toast.makeText(a, msg, Toast.LENGTH_SHORT).show();
+            Ui.speakAnnouncement(a, msg);
+            return;
+        }
+        Ui.speakAnnouncement(a, Ui.t(a, "Starting Google Maps navigation to " + q,
+                q + " ಗೆ Google Maps ನ್ಯಾವಿಗೇಶನ್ ಪ್ರಾರಂಭವಾಗುತ್ತಿದೆ"));
+        try {
+            Uri navUri = Uri.parse("google.navigation:q=" + Uri.encode(q));
+            Intent mapIntent = new Intent(Intent.ACTION_VIEW, navUri);
+            mapIntent.setPackage("com.google.android.apps.maps");
+            a.startActivity(mapIntent);
+        } catch (Throwable e) {
+            try {
+                Uri webUri = Uri.parse("https://www.google.com/maps/dir/?api=1&destination=" + Uri.encode(q));
+                a.startActivity(new Intent(Intent.ACTION_VIEW, webUri));
+            } catch (Throwable ex) {
+                Toast.makeText(a, Ui.t(a, "No maps app available", "ಮ್ಯಾಪ್ಸ್ ಆ್ಯಪ್ ಲಭ್ಯವಿಲ್ಲ"), Toast.LENGTH_SHORT).show();
+            }
+        }
     }
 
     private void openMapsUri(double lat, double lon) {

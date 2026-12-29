@@ -58,15 +58,30 @@ public class ActivationActivity extends Activity {
         findViewById(R.id.activateButton).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { activate(); }
         });
+        if (LicenseManager.isActivatedLocally(this)) {
+            String exp = getSharedPreferences("va", MODE_PRIVATE)
+                    .getString(LicenseManager.PREF_LICENSE_EXPIRY, "");
+            status.setText(Ui.t(this,
+                    "Active license valid until " + exp,
+                    "ಸಕ್ರಿಯ ಲೈಸೆನ್ಸ್ ಅವಧಿ: " + exp + " ರವರೆಗೆ"));
+        } else {
+            status.setText(Ui.t(this,
+                    LicenseManager.MSG_INVALID_LICENSE_EN,
+                    LicenseManager.MSG_INVALID_LICENSE_KN));
+        }
+        codeInput.setHint(Ui.t(this, "License Key / Activation Code (e.g. TV-PRO-1001)", "ಲೈಸೆನ್ಸ್ ಕೀ / ಆ್ಯಕ್ಟಿವೇಷನ್ ಕೋಡ್"));
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        codeInput.requestFocus();
     }
 
     private void activate() {
         final String code = codeInput.getText().toString().trim().toUpperCase(Locale.US);
         if (code.length() == 0) {
-            status.setText("Please enter an activation code.");
+            showStatus(LicenseManager.MSG_INVALID_LICENSE_KN);
+            Ui.speakAnnouncement(this, LicenseManager.MSG_INVALID_LICENSE_KN);
             return;
         }
-        status.setText("Verifying activation code...");
+        showStatus(Ui.t(this, "Verifying license key...", "ಲೈಸೆನ್ಸ್ ಕೀ ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ..."));
 
         new Thread("TV_Activation") {
             public void run() {
@@ -78,20 +93,34 @@ public class ActivationActivity extends Activity {
                     JSONObject result = postJson(LicenseManager.CLOUDFLARE_WORKER_URL + "/activate", body);
                     String expiry = result.optString("expiry_date", "");
                     if (!result.optBoolean("active", false) || !isValidExpiry(expiry)) {
-                        showStatus("Activation could not be verified. Please try again.");
+                        showStatus(LicenseManager.MSG_INVALID_LICENSE_KN);
+                        runOnUiThread(new Runnable() {
+                            public void run() {
+                                Ui.speakAnnouncement(ActivationActivity.this, LicenseManager.MSG_INVALID_LICENSE_KN);
+                            }
+                        });
                         return;
                     }
 
                     LicenseManager.saveActivation(ActivationActivity.this, code, expiry);
                     runOnUiThread(new Runnable() {
                         public void run() {
-                            status.setText("Activation successful.");
-                            Toast.makeText(ActivationActivity.this, "Tech Vision activated", Toast.LENGTH_LONG).show();
+                            String okMsg = Ui.t(ActivationActivity.this,
+                                    "License activated successfully!",
+                                    "ಲೈಸೆನ್ಸ್ ಯಶಸ್ವಿಯಾಗಿ ಆ್ಯಕ್ಟಿವೇಟ್ ಆಗಿದೆ!");
+                            status.setText(okMsg);
+                            Toast.makeText(ActivationActivity.this, okMsg, Toast.LENGTH_LONG).show();
+                            Ui.speakAnnouncement(ActivationActivity.this, okMsg);
                             finish();
                         }
                     });
                 } catch (Exception e) {
-                    showStatus("Activation could not be completed. Check your internet connection.");
+                    showStatus(LicenseManager.MSG_INVALID_LICENSE_KN);
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            Ui.speakAnnouncement(ActivationActivity.this, LicenseManager.MSG_INVALID_LICENSE_KN);
+                        }
+                    });
                 }
             }
         }.start();

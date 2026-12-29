@@ -114,16 +114,68 @@ public class Assist extends AccessibilityService {
         }
     }
 
+    static final String PREF_LIVE_STYLE = "live_style";
+    static final int STYLE_NORMAL = 0;
+    static final int STYLE_HUMAN = 1;
+    static final int STYLE_TEACHER = 2;
+    static final int STYLE_STORY = 3;
+    static final int STYLE_SUMMARY = 4;
+
+    static String[] styleLabels(Context ctx) {
+        return new String[] {
+                Ui.t(ctx, "Normal / Direct", "Normal / Direct (ಸಾಮಾನ್ಯ ಮತ್ತು ನೇರ ಉತ್ತರ)"),
+                Ui.t(ctx, "Human Explanation", "Human Explanation (ಮನುಷ್ಯರಂತೆ ಸಹಜ ವಿವರಣೆ)"),
+                Ui.t(ctx, "Teacher Mode", "Teacher Mode (ಶಿಕ್ಷಕರಂತೆ ಪಾಠ ಮಾಡುವ ರೀತಿ)"),
+                Ui.t(ctx, "Story Style", "Story Style (ಕಥೆ ಹೇಳುವ ಶೈಲಿ)"),
+                Ui.t(ctx, "Short & Bullet Summary", "Short & Bullet Summary (ಸಂಕ್ಷಿಪ್ತ ಸಾರಾಂಶ)")
+        };
+    }
+
+    static int styleIndex(Context ctx) {
+        int idx = ctx.getSharedPreferences("va", MODE_PRIVATE).getInt(PREF_LIVE_STYLE, STYLE_NORMAL);
+        return (idx < 0 || idx > STYLE_SUMMARY) ? STYLE_NORMAL : idx;
+    }
+
+    static void setStyleIndex(Context ctx, int idx) {
+        int clamped = (idx < 0 || idx > STYLE_SUMMARY) ? STYLE_NORMAL : idx;
+        ctx.getSharedPreferences("va", MODE_PRIVATE).edit().putInt(PREF_LIVE_STYLE, clamped).apply();
+    }
+
+    static String styleLabelCurrent(Context ctx) {
+        return styleLabels(ctx)[styleIndex(ctx)];
+    }
+
+    static String styleDirective(Context ctx, String language) {
+        switch (styleIndex(ctx)) {
+            case STYLE_HUMAN:
+                return "READING & EXPLANATION STYLE: Human Explanation. Speak warmly and naturally in " + language
+                        + " like a close friend explaining things simply in everyday conversation without robotic words.";
+            case STYLE_TEACHER:
+                return "READING & EXPLANATION STYLE: Teacher Mode. Teach step by step in " + language
+                        + " like a patient teacher with simple real-life examples so the listener understands clearly.";
+            case STYLE_STORY:
+                return "READING & EXPLANATION STYLE: Story Style. Narrate and explain in " + language
+                        + " like an engaging, vivid storyteller so listening is enjoyable and memorable.";
+            case STYLE_SUMMARY:
+                return "READING & EXPLANATION STYLE: Short & Bullet Summary. Respond strictly in " + language
+                        + " with only the crisp main points and key takeaways (short bullet-style points).";
+            default:
+                return "READING & EXPLANATION STYLE: Normal / Direct. Give clear, short, direct answers in " + language
+                        + " with zero unnecessary filler or intro phrases.";
+        }
+    }
+
     void start(String rawKey, String language, String voice) {
         stop();
-        if (!LicenseManager.hasProAccess(this)) {
-            Ui.speakAnnouncement(this, Ui.t(this,
-                    "Please activate Tech Vision or complete setup in Settings first.",
-                    "ದಯವಿಟ್ಟು ಮೊದಲು Tech Vision ಆ್ಯಕ್ಟಿವೇಟ್ ಮಾಡಿ ಅಥವಾ ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ."));
+        if (!LicenseManager.isActivatedLocally(this)) {
+            String msg = Ui.t(this, LicenseManager.MSG_INVALID_LICENSE_EN, LicenseManager.MSG_INVALID_LICENSE_KN);
+            Ui.toast(this, msg);
+            Ui.speakAnnouncement(this, msg);
+            try {
+                startActivity(new Intent(this, ActivationActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Throwable ignored) { }
             return;
         }
-        String firstKey = (rawKey == null || rawKey.trim().length() == 0)
-                ? "" : rawKey.trim().split("[,\\s]+")[0];
         if (checkSelfPermission("android.permission.RECORD_AUDIO") != 0) {
             Ui.speakAnnouncement(this, Ui.t(this,
                     "Allow microphone permission first.",
@@ -131,7 +183,8 @@ public class Assist extends AccessibilityService {
             return;
         }
 
-        String instruction = "You are a live assistant for a blind phone user. Keep answers short and speak " + language + ". "
+        String instruction = "You are a live assistant for a blind phone user. Speak strictly in " + language + ". "
+                + styleDirective(this, language) + " "
                 + "You can operate the phone with the tools. Carry out the user's whole request step by step "
                 + "without asking between steps, using the screen list returned after each action. Ask only if something is unclear, "
                 + "for example several contacts match. Before sending a message, say the recipient and the text. "
@@ -141,7 +194,7 @@ public class Assist extends AccessibilityService {
                 + "immediately use the freshest screen picture and answer concisely. "
                 + "Never mention internal model or API names — refer to yourself only as Tech Vision.";
 
-        final FastLiveSession s = new FastLiveSession(firstKey, instruction);
+        final FastLiveSession s = new FastLiveSession("", instruction);
         session = s;
 
         // Exact red Close button matching the fast Lua Live Assistant:
@@ -215,10 +268,10 @@ public class Assist extends AccessibilityService {
         SSLSocket sock = null;
         AudioTrack track = null;
         try {
-            boolean proxied = s.key == null || s.key.trim().length() == 0;
-            String host = proxied
-                    ? new java.net.URL(LicenseManager.CLOUDFLARE_WORKER_URL).getHost()
-                    : "generativelanguage.googleapis.com";
+            if (!LicenseManager.isActivatedLocally(this)) {
+                throw new IOException(LicenseManager.MSG_INVALID_LICENSE_KN);
+            }
+            String host = new java.net.URL(LicenseManager.CLOUDFLARE_WORKER_URL).getHost();
             sock = (SSLSocket) SSLSocketFactory.getDefault().createSocket(host, 443);
             try { sock.setTcpNoDelay(true); } catch (Throwable ignored) { }
             SSLParameters sp = sock.getSSLParameters();
@@ -231,15 +284,12 @@ public class Assist extends AccessibilityService {
             DataInputStream inp = new DataInputStream(new BufferedInputStream(sock.getInputStream()));
 
             String path = "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
-            if (!proxied) path += "?key=" + s.key;
-            String req = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n";
-            if (proxied) {
-                String licenseKey = getSharedPreferences("va", MODE_PRIVATE)
-                        .getString(LicenseManager.PREF_LICENSE_KEY, "");
-                req += "X-License-Key: " + licenseKey + "\r\n"
-                        + "X-Device-ID: " + LicenseManager.getDeviceId(this) + "\r\n";
-            }
-            req += "Sec-WebSocket-Key: dmlzaW9uYXNzaXN0YW50MQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
+            String licenseKey = getSharedPreferences("va", MODE_PRIVATE)
+                    .getString(LicenseManager.PREF_LICENSE_KEY, "");
+            String req = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                    + "X-License-Key: " + licenseKey + "\r\n"
+                    + "X-Device-ID: " + LicenseManager.getDeviceId(this) + "\r\n"
+                    + "Sec-WebSocket-Key: dmlzaW9uYXNzaXN0YW50MQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
             out.write(req.getBytes("UTF-8"));
             out.flush();
             String status = inp.readLine();

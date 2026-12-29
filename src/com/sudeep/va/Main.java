@@ -288,6 +288,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         if (code == Ui.REQ_SAVE_TXT && result == RESULT_OK && data != null && data.getData() != null) Ui.onSafResult(this, data.getData());
         if (code == Tools.REQ_PICK_LOCAL_APK && result == RESULT_OK && data != null && data.getData() != null) tools.installLocalApk(data.getData());
         if (code == MediaEditor.REQ_PICK_MEDIA) mediaEditor.onActivityResult(result, data);
+        if (code == NearbyFinder.REQ_VOICE_NAV) nearbyFinder.onVoiceResult(result, data);
     }
     private void handle(Intent i) {
         if (i == null) return;
@@ -629,9 +630,60 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         box.addView(info);
         button(box, on ? t("Turn OFF floating buttons", "ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳನ್ನು ಆಫ್ ಮಾಡಿ") : t("Turn ON floating buttons", "ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳನ್ನು ಆನ್ ಮಾಡಿ"),
                 new Runnable() { public void run() { toggleQuick(); } });
+        sectionLabel(box, t("LIVE ASSISTANT READING STYLE", "ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್ ಓದುವ & ವಿವರಿಸುವ ಶೈಲಿ"));
+        addLiveStyleSpinner(box);
         pageWithClose(box, t("Close Floating Settings", "ಫ್ಲೋಟಿಂಗ್ ಸೆಟ್ಟಿಂಗ್ಸ್ ಕ್ಲೋಸ್"), new Runnable() {
             public void run() { home(); }
         });
+    }
+
+    private void addLiveStyleSpinner(LinearLayout box) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setBackground(Ui.roundStroke(Ui.cardColor(this), Ui.strokeColor(this), 1, 12, this));
+        row.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+
+        TextView lbl = new TextView(this);
+        lbl.setText(t("Reading & Explanation Style:", "ಓದುವ ಮತ್ತು ವಿವರಿಸುವ ಶೈಲಿ:"));
+        lbl.setTextColor(Ui.textColor(this));
+        lbl.setTextSize(Ui.textScale(this, 15));
+        lbl.setTypeface(null, Typeface.BOLD);
+        lbl.setPadding(0, 0, 0, Ui.dp(this, 6));
+        row.addView(lbl);
+
+        final Spinner spinner = new Spinner(this);
+        final String[] items = Assist.styleLabels(this);
+        final boolean[] init = { true };
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, items) {
+            @Override public View getView(int position, View convertView, ViewGroup parent) {
+                View v = super.getView(position, convertView, parent);
+                if (v instanceof TextView) {
+                    ((TextView) v).setTextColor(Ui.textColor(Main.this));
+                    ((TextView) v).setTextSize(Ui.textScale(Main.this, 15));
+                }
+                return v;
+            }
+        };
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        spinner.setSelection(Assist.styleIndex(this));
+        spinner.setContentDescription(t("Select Live Assistant reading and explanation style",
+                "ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್ ಓದುವ ಮತ್ತು ವಿವರಿಸುವ ಶೈಲಿ ಆಯ್ಕೆಮಾಡಿ"));
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                if (init[0]) { init[0] = false; return; }
+                Assist.setStyleIndex(Main.this, pos);
+                Ui.speakAnnouncement(Main.this, t("Live style: " + items[pos], "ಲೈವ್ ಶೈಲಿ: " + items[pos]));
+            }
+            public void onNothingSelected(AdapterView<?> parent) { }
+        });
+        row.addView(spinner, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Ui.dp(this, 10);
+        box.addView(row, lp);
     }
     private void toggleQuick() {
         if (Quick.running) { stopService(new Intent(this, Quick.class)); ui.postDelayed(new Runnable() { public void run() { quickSettings(); } }, 200); return; }
@@ -700,6 +752,12 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                     new Runnable() { public void run() { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); } });
         }
 
+        boolean navLicActive = LicenseManager.isActivatedLocally(this);
+        String navLicExp = prefs.getString(LicenseManager.PREF_LICENSE_EXPIRY, "").trim();
+        iconItem(box, R.drawable.ic_shield,
+                navLicActive ? "Activation / Subscription (Active till " + navLicExp + ")" : "Activation / Subscription (Enter License Key)",
+                navLicActive ? "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ (ಸಕ್ರಿಯ: " + navLicExp + ")" : "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ (ಲೈಸೆನ್ಸ್ ಕೀ ಎಂಟ್ರಿ ಮಾಡಿ)",
+                new Runnable() { public void run() { startActivity(new Intent(Main.this, ActivationActivity.class)); } });
         iconItem(box, R.drawable.ic_bolt, "Floating quick buttons (Enable / Disable)", "ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳು (ಆನ್ / ಆಫ್)",
                 new Runnable() { public void run() { quickSettings(); } });
         iconItem(box, R.drawable.ic_settings, "Settings", "ಸೆಟ್ಟಿಂಗ್ಸ್", new Runnable() { public void run() { settings(); } });
@@ -1054,21 +1112,16 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         sectionLabel(box, t("GENERAL & VOICE", "ಸಾಮಾನ್ಯ ಮತ್ತು ಧ್ವನಿ"));
         iconItem(box, R.drawable.ic_search, "Language: " + lang(), "ಭಾಷೆ: " + lang(),
                 new Runnable() { public void run() { Ui.pickLanguageDialog(Main.this, new Runnable() { public void run() { settings(); } }); } });
-        boolean ownKeySet = LicenseManager.hasOwnApiKey(this);
-        boolean licActive = LicenseManager.isActivatedLocally(this);
-        String licExpiry = prefs.getString(LicenseManager.PREF_LICENSE_EXPIRY, "").trim();
-        String actEn = licActive
-                ? "Activation / Subscription (Active till " + licExpiry + ")"
-                : "Activation / Subscription (Tap to activate)";
-        String actKn = licActive
-                ? "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ (ಸಕ್ರಿಯ: " + licExpiry + ")"
-                : "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ (ಆ್ಯಕ್ಟಿವೇಟ್ ಮಾಡಿ)";
-        iconItem(box, R.drawable.ic_shield, actEn, actKn,
-                new Runnable() { public void run() { startActivity(new Intent(Main.this, ActivationActivity.class)); } });
+        sectionLabel(box, t("ACTIVATION / SUBSCRIPTION", "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ (ಲೈಸೆನ್ಸ್ ಕೀ)"));
+        addInlineLicenseCard(box);
         iconItem(box, R.drawable.ic_shield,
-                ownKeySet ? "Use My Own API Key (Saved)" : "Use My Own API Key",
-                ownKeySet ? "ನನ್ನದೇ API Key ಬಳಸಿ (ಸೇವ್ ಆಗಿದೆ)" : "ನನ್ನದೇ API Key ಬಳಸಿ",
-                new Runnable() { public void run() { askKey(); } });
+                "Activation / Subscription (QR & WhatsApp)",
+                "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ (QR & WhatsApp)",
+                new Runnable() { public void run() { startActivity(new Intent(Main.this, ActivationActivity.class)); } });
+
+        sectionLabel(box, t("LIVE ASSISTANT READING STYLE", "ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್ ಓದುವ & ವಿವರಿಸುವ ಶೈಲಿ"));
+        addLiveStyleSpinner(box);
+
         iconItem(box, R.drawable.ic_bolt, "Floating quick buttons (Enable / Disable)", "ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳು (ಆನ್ / ಆಫ್)",
                 new Runnable() { public void run() { quickSettings(); } });
         iconItem(box, R.drawable.ic_volume, "Voice: " + voice(), "ಧ್ವನಿ: " + voice(),
@@ -1401,13 +1454,124 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
             say(t("Could not open UPI app: ", "UPI ಆ್ಯಪ್ ತೆರೆಯಲು ಆಗಲಿಲ್ಲ: ") + e.getMessage());
         }
     }
-    private void askKey() {
-        final EditText e = new EditText(this);
-        e.setSingleLine();
-        e.setText(key());
-        new AlertDialog.Builder(this).setTitle("API Key").setView(e).setPositiveButton("OK", new DialogInterface.OnClickListener() {
-            public void onClick(DialogInterface d, int i) { prefs.edit().putString("key", e.getText().toString().replaceAll("\\s", "")).apply(); say(t("Saved", "ಉಳಿಸಲಾಗಿದೆ")); }
-        }).setNegativeButton(t("Close", "ಕ್ಲೋಸ್"), null).show();
+    private void addInlineLicenseCard(LinearLayout box) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.roundStroke(Ui.cardColor(this), 0xFF4FC3F7, 1, 14, this));
+        card.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
+
+        boolean active = LicenseManager.isActivatedLocally(this);
+        String exp = prefs.getString(LicenseManager.PREF_LICENSE_EXPIRY, "").trim();
+        String savedKey = prefs.getString(LicenseManager.PREF_LICENSE_KEY, "").trim();
+
+        final TextView statusTv = new TextView(this);
+        statusTv.setText(active
+                ? t("Status: Active until " + exp, "ಸ್ಥಿತಿ: ಸಕ್ರಿಯ (" + exp + " ರವರೆಗೆ)")
+                : t(LicenseManager.MSG_INVALID_LICENSE_EN, LicenseManager.MSG_INVALID_LICENSE_KN));
+        statusTv.setTextColor(active ? 0xFF81C784 : 0xFFFFAB91);
+        statusTv.setTextSize(Ui.textScale(this, 14));
+        statusTv.setTypeface(null, Typeface.BOLD);
+        statusTv.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        statusTv.setPadding(0, 0, 0, Ui.dp(this, 8));
+        card.addView(statusTv);
+
+        final EditText codeEdit = new EditText(this);
+        codeEdit.setSingleLine(true);
+        codeEdit.setHint(t("License Key / Activation Code (e.g. TV-PRO-1001)",
+                "ಲೈಸೆನ್ಸ್ ಕೀ / ಆ್ಯಕ್ಟಿವೇಷನ್ ಕೋಡ್ (ಉದಾ: TV-PRO-1001)"));
+        codeEdit.setHintTextColor(0xFF90A4AE);
+        codeEdit.setTextColor(Ui.textColor(this));
+        codeEdit.setText(savedKey);
+        codeEdit.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        codeEdit.setBackground(Ui.roundStroke(Ui.bgColor(this), Ui.strokeColor(this), 1, 10, this));
+        codeEdit.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+        codeEdit.setContentDescription(t("Enter License Key or Activation Code", "ಲೈಸೆನ್ಸ್ ಕೀ ಅಥವಾ ಆ್ಯಕ್ಟಿವೇಷನ್ ಕೋಡ್ ಎಂಟ್ರಿ ಮಾಡಿ"));
+        codeEdit.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        codeEdit.setFocusable(true);
+        codeEdit.setFocusableInTouchMode(true);
+        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 50));
+        ep.bottomMargin = Ui.dp(this, 8);
+        card.addView(codeEdit, ep);
+
+        final Button actBtn = Ui.styledButton(this,
+                t("Activate License Key", "Activate (ಆ್ಯಕ್ಟಿವೇಟ್ ಮಾಡಿ)"),
+                0xFF2E7D32, Color.WHITE, new Runnable() {
+                    public void run() {
+                        final String code = codeEdit.getText().toString().trim().toUpperCase(java.util.Locale.US);
+                        if (code.length() == 0) {
+                            String msg = t(LicenseManager.MSG_INVALID_LICENSE_EN, LicenseManager.MSG_INVALID_LICENSE_KN);
+                            statusTv.setText(msg);
+                            say(msg);
+                            Ui.speakAnnouncement(Main.this, msg);
+                            return;
+                        }
+                        statusTv.setText(t("Verifying license key...", "ಲೈಸೆನ್ಸ್ ಕೀ ಪರಿಶೀಲಿಸಲಾಗುತ್ತಿದೆ..."));
+                        new Thread("TV_InlineActivate") {
+                            public void run() {
+                                try {
+                                    JSONObject body = new JSONObject()
+                                            .put("license_key", code)
+                                            .put("device_id", LicenseManager.getDeviceId(Main.this));
+                                    HttpURLConnection conn = (HttpURLConnection) new URL(
+                                            LicenseManager.CLOUDFLARE_WORKER_URL + "/activate").openConnection();
+                                    conn.setRequestMethod("POST");
+                                    conn.setConnectTimeout(10000);
+                                    conn.setReadTimeout(10000);
+                                    conn.setDoOutput(true);
+                                    conn.setRequestProperty("Content-Type", "application/json");
+                                    OutputStream os = conn.getOutputStream();
+                                    os.write(body.toString().getBytes("UTF-8"));
+                                    os.close();
+                                    int httpCode = conn.getResponseCode();
+                                    InputStream is = (httpCode >= 200 && httpCode < 300) ? conn.getInputStream() : conn.getErrorStream();
+                                    if (is == null) throw new IOException("HTTP " + httpCode);
+                                    String respStr = read(is);
+                                    if (httpCode < 200 || httpCode >= 300) throw new IOException("HTTP " + httpCode);
+                                    JSONObject json = new JSONObject(respStr);
+                                    final String expiry = json.optString("expiry_date", "");
+                                    if (!json.optBoolean("active", false) || expiry.length() < 8) {
+                                        throw new IOException("inactive");
+                                    }
+                                    LicenseManager.saveActivation(Main.this, code, expiry);
+                                    if (!LicenseManager.isActivatedLocally(Main.this)) {
+                                        prefs.edit().putBoolean(LicenseManager.PREF_LICENSE_ACTIVE, false).apply();
+                                        throw new IOException("expired");
+                                    }
+                                    ui.post(new Runnable() {
+                                        public void run() {
+                                            String ok = t("License active until " + expiry,
+                                                    "ಲೈಸೆನ್ಸ್ ಯಶಸ್ವಿಯಾಗಿ ಆ್ಯಕ್ಟಿವೇಟ್ ಆಗಿದೆ (" + expiry + " ರವರೆಗೆ)");
+                                            statusTv.setText(ok);
+                                            statusTv.setTextColor(0xFF81C784);
+                                            say(ok);
+                                            Ui.speakAnnouncement(Main.this, ok);
+                                        }
+                                    });
+                                } catch (Exception e) {
+                                    ui.post(new Runnable() {
+                                        public void run() {
+                                            String err = t(LicenseManager.MSG_INVALID_LICENSE_EN, LicenseManager.MSG_INVALID_LICENSE_KN);
+                                            statusTv.setText(err);
+                                            statusTv.setTextColor(0xFFFFAB91);
+                                            say(err);
+                                            Ui.speakAnnouncement(Main.this, err);
+                                        }
+                                    });
+                                }
+                            }
+                        }.start();
+                    }
+                });
+        actBtn.setTextSize(15);
+        actBtn.setContentDescription(t("Activate license key button", "ಲೈಸೆನ್ಸ್ ಕೀ ಆ್ಯಕ್ಟಿವೇಟ್ ಬಟನ್"));
+        card.addView(actBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
+
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cp.bottomMargin = Ui.dp(this, 10);
+        box.addView(card, cp);
     }
     private void askChromeOcrKey() {
         final EditText e = new EditText(this);
@@ -1530,8 +1694,10 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         return read(c.getInputStream());
     }
     private void preview(final String v) {
-        if (!LicenseManager.hasOwnApiKey(this) && !LicenseManager.isActivatedLocally(this)) {
-            say(t("Please activate Tech Vision or add your own API key.", "Tech Vision ಅನ್ನು ಆ್ಯಕ್ಟಿವೇಟ್ ಮಾಡಿ ಅಥವಾ ನಿಮ್ಮ API Key ಸೇರಿಸಿ."));
+        if (!LicenseManager.isActivatedLocally(this)) {
+            String msg = t(LicenseManager.MSG_INVALID_LICENSE_EN, LicenseManager.MSG_INVALID_LICENSE_KN);
+            say(msg);
+            Ui.speakAnnouncement(this, msg);
             startActivity(new Intent(this, ActivationActivity.class));
             return;
         }
@@ -1613,8 +1779,10 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     }
 
     private boolean allowed() {
-        if (!LicenseManager.hasOwnApiKey(this) && !LicenseManager.isActivatedLocally(this)) {
-            say(t("Please activate Tech Vision or add your own API key.", "Tech Vision ಅನ್ನು ಆ್ಯಕ್ಟಿವೇಟ್ ಮಾಡಿ ಅಥವಾ ನಿಮ್ಮ API Key ಸೇರಿಸಿ."));
+        if (!LicenseManager.isActivatedLocally(this)) {
+            String msg = t(LicenseManager.MSG_INVALID_LICENSE_EN, LicenseManager.MSG_INVALID_LICENSE_KN);
+            say(msg);
+            Ui.speakAnnouncement(this, msg);
             startActivity(new Intent(this, ActivationActivity.class));
             return false;
         }

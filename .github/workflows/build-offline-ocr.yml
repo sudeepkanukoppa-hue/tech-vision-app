@@ -90,36 +90,39 @@ jobs:
           unzip -l "$APK" | grep "traineddata"
           echo "=== Bundled native OCR libs ==="
           unzip -l "$APK" | grep -E "libtesseract|libleptonica|libmlkit" || true
-          cp "$APK" TechVision-v38-OfflineOCR.apk
-          ls -lh TechVision-v38-OfflineOCR.apk
-          SHA="$(sha256sum TechVision-v38-OfflineOCR.apk | awk '{print $1}')"
-          SIZE="$(du -h TechVision-v38-OfflineOCR.apk | awk '{print $1}')"
+          cp "$APK" TechVision-v39-OfflineOCR.apk
+          ls -lh TechVision-v39-OfflineOCR.apk
+          SHA="$(sha256sum TechVision-v39-OfflineOCR.apk | awk '{print $1}')"
+          SIZE="$(du -h TechVision-v39-OfflineOCR.apk | awk '{print $1}')"
           echo "APK_SHA256=$SHA" >> "$GITHUB_ENV"
           echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
 
-      - name: Upload TechVision-v38-OfflineOCR.apk artifact
+      - name: Upload TechVision-v39-OfflineOCR.apk artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TechVision-v38-OfflineOCR-APK
-          path: TechVision-v38-OfflineOCR.apk
+          name: TechVision-v39-OfflineOCR-APK
+          path: TechVision-v39-OfflineOCR.apk
           retention-days: 30
 
       - name: Publish direct APK download as GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v38.0-offline-ocr"
+          TAG="v39.0-offline-ocr"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" TechVision-v38-OfflineOCR.apk --clobber
+            gh release upload "$TAG" TechVision-v39-OfflineOCR.apk --clobber
           else
-            gh release create "$TAG" TechVision-v38-OfflineOCR.apk \
-              --title "Tech Vision v38.0 — Direct Human Eye Live Mode (Walking & Object Finder)" \
-              --notes "Full v38.0 release signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
+            gh release create "$TAG" TechVision-v39-OfflineOCR.apk \
+              --title "Tech Vision v39.0 — Server License Only + Direct Human Eye + 5-Style Live Assistant + Google Maps Nav" \
+              --notes "Full v39.0 release signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
 
           - Size: ${APK_SIZE}
           - SHA-256: \`${APK_SHA256}\`
-          - 1. Direct Human Eye Live Mode (Walking Assistant & Object Finder): Zero robotic intros — instant short friend-like answers right from Word #1 with natural hazard alerts and approximate meter distances
-          - 2. Zero-Lag Live Streaming (lowLatencyMode): Drops stale queued video frames, fast lightweight frame compression (384px q=40 Walking / 448px q=52 Object Finder), 50ms instant first-word audio playback, and immediate mid-word interrupt on Left/Right/Front turn (~28 deg gyro)
-          - 3. Preserves ALL v37.0 features 100% untouched (Cloudflare Worker Live proxy, TV-PRO-1001 license flow, Location Finder 4-category proximity alerts, DocReader smooth 350ms buffering, Live Assistant Shake-to-Capture, fixed build.yml)" \
+          - 1. Removed BYOK ('Use My Own API Key') completely — 100% of REST & WebSocket AI calls route strictly through Cloudflare Worker proxy (https://tech-vision-pro.sudeep-kanukoppa.workers.dev) with X-License-Key & X-Device-ID
+          - 2. Prominent inline License Key / Activation Code input + Activate button added directly inside Settings & Show Navigation with TalkBack focus and clear Kannada message ('ದಯವಿಟ್ಟು ಮಾನ್ಯವಾದ ಲೈಸೆನ್ಸ್ ಕೀ ಎಂಟ್ರಿ ಮಾಡಿ')
+          - 3. Direct Human Eye Live Mode (Walking Assistant & Object Finder): zero robotic intros, lowLatencyMode zero-queue fast frame compression, 50ms instant first-word audio, mid-word turn interrupt, Shake-to-Capture vibrate, natural friend hazard alerts
+          - 4. Live Assistant 5-Style Reading & Explanation Dropdown (Normal/Direct, Human Explanation, Teacher Mode, Story Style, Short & Bullet Summary)
+          - 5. Location Finder upgraded with 4-category dropdown (merged 5503e0c424), 500m-2m chime+TTS alerts, AND Google Maps Search & Voice Turn-by-Turn Navigation Guide
+          - 6. Fixed .github/workflows/build.yml verified green on main" \
               --latest
           fi
