@@ -211,12 +211,9 @@ class Live {
                 return;
             } catch (JSONException ignored) { }
         }
-        // Fallback for streaming-only Live models (gemini-live-1 / gemini-4-live / 3.1): send two confirming frames
+        // Fallback for streaming-only Live models: send only this fresh frame before its prompt.
         if (jpeg != null && jpeg.length > 0) {
             sendFrame(jpeg);
-            outbox.offer("__TV_DELAY_350__");
-            sendFrame(jpeg);
-            outbox.offer("__TV_DELAY_350__");
         }
         if (prompt != null && prompt.length() > 0) {
             sendText(prompt);
