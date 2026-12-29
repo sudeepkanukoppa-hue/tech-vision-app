@@ -307,12 +307,7 @@ public class Quick extends Service {
             return;
         }
         String key = prefs.getString("key", "");
-        if (key.length() == 0) {
-            Ui.toast(this, Ui.t(this,
-                    "Please complete setup in Tech Vision Settings first.",
-                    "ದಯವಿಟ್ಟು ಮೊದಲು ಟೆಕ್ ವಿಷನ್ ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ."));
-            return;
-        }
+        if (!LicenseManager.requireProAccess(this)) return;
         Assist.running.start(key, Ui.lang(this), prefs.getString("voice", "Aoede"));
         ui.postDelayed(new Runnable() { public void run() { refreshLive(); } }, 350);
     }

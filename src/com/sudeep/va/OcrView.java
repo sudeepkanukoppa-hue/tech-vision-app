@@ -382,7 +382,7 @@ class OcrView {
             statusView.setText(Ui.t(a, "Language: " + label, "ಭಾಷೆ: " + label));
             return;
         }
-        if (a.prefs.getString("key", "").trim().length() == 0) {
+        if (!LicenseManager.requireProAccess(a)) {
             Ui.shortToast(a, Ui.t(a, "Translation requires setup in Settings; showing original text.",
                     "ಅನುವಾದಕ್ಕಾಗಿ ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ; ಮೂಲ ಟೆಕ್ಸ್ಟ್ ತೋರಿಸಲಾಗುತ್ತಿದೆ."));
             return;
@@ -547,7 +547,8 @@ class OcrView {
         final int myToken = ++playToken;
         final int cacheKey = pageIndex * 10000 + idx;
 
-        if ("Device TTS".equalsIgnoreCase(voice) || key.length() == 0) {
+        if ("Device TTS".equalsIgnoreCase(voice)
+                || (!LicenseManager.hasOwnApiKey(a) && !LicenseManager.isActivatedLocally(a))) {
             playParagraphOffline(idx, myToken);
             return;
         }
@@ -724,10 +725,7 @@ class OcrView {
     }
 
     private void answerQuestion(final String question) {
-        if (a.prefs.getString("key", "").trim().length() == 0) {
-            Ui.toast(a, Ui.t(a, "Please complete setup in Settings first.", "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ."));
-            return;
-        }
+        if (!LicenseManager.requireProAccess(a)) return;
         final String targetLang = "ORIGINAL".equals(readingLang()) ? Ui.lang(a) : readingLang();
         statusView.setText(Ui.t(a, "Finding answer...", "ಉತ್ತರ ಹುಡುಕುತ್ತಿದೆ..."));
         new Thread("TV_OcrQA") {

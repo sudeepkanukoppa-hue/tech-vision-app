@@ -671,7 +671,7 @@ class Knowledge {
 
                 // Supplement with Gemini Google-Search grounding if RSS returned few results or for Exams/Affairs
                 if (myGen == loadGen && (total < 4 || "exams".equals(category) || "affairs".equals(category))
-                        && a.prefs.getString("key", "").length() > 0) {
+                        && LicenseManager.hasProAccess(a)) {
                     String prompt;
                     if ("exams".equals(category)) {
                         prompt = "Search today's latest Current Affairs, GK facts, and competitive exam updates (UPSC/IAS/KPSC/KAS/SSC) in " + lang + ". "
@@ -713,7 +713,7 @@ class Knowledge {
                             "Google News", myGen, listBox, status, 6);
                 } catch (Throwable ignored) { }
 
-                if (myGen == loadGen && a.prefs.getString("key", "").length() > 0) {
+                if (myGen == loadGen && LicenseManager.hasProAccess(a)) {
                     String prompt = "Search thoroughly for: " + query + "\nReply in " + lang + ". "
                             + "Format 5-6 distinct search result sections separated strictly by a line containing ONLY ===NEWS===. "
                             + "First line of each = clear title, following lines = informative explanation.";

@@ -280,7 +280,10 @@ class Live {
     }
 
     private boolean receiveOnce(String key, String model, String instruction, String tools) throws Exception {
-        String host = "generativelanguage.googleapis.com";
+        boolean proxied = key == null || key.trim().length() == 0;
+        String host = proxied
+                ? new java.net.URL(LicenseManager.CLOUDFLARE_WORKER_URL).getHost()
+                : "generativelanguage.googleapis.com";
         socket = (SSLSocket) SSLSocketFactory.getDefault().createSocket(host, 443);
         try { socket.setTcpNoDelay(true); } catch (Throwable ignored) { }
         SSLParameters p = socket.getSSLParameters();
@@ -289,8 +292,16 @@ class Live {
         socket.startHandshake();
         out = socket.getOutputStream();
         DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
-        out.write(("GET /ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + key
-                + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+        String path = "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+        if (!proxied) path += "?key=" + key;
+        String headers = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n";
+        if (proxied) {
+            String licenseKey = VaApp.context().getSharedPreferences("va", android.content.Context.MODE_PRIVATE)
+                    .getString(LicenseManager.PREF_LICENSE_KEY, "");
+            headers += "X-License-Key: " + licenseKey + "\r\n"
+                    + "X-Device-ID: " + LicenseManager.getDeviceId(VaApp.context()) + "\r\n";
+        }
+        out.write((headers
                 + "Sec-WebSocket-Key: dmlzaW9uYXNzaXN0YW50MQ==\r\nSec-WebSocket-Version: 13\r\n\r\n").getBytes("UTF-8"));
         String status = in.readLine();
         if (status == null || !status.contains("101")) throw new IOException(String.valueOf(status));

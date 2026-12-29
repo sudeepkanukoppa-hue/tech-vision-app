@@ -416,7 +416,7 @@ class MoneyReader {
         final byte[] copy = Arrays.copyOf(nv21, nv21.length);
         final String apiKey = a.prefs.getString("key", "").trim();
 
-        if (!tfliteReady && apiKey.length() == 0) {
+        if (!tfliteReady && !LicenseManager.hasProAccess(a)) {
             if (!offlineNoticeSpoken) {
                 offlineNoticeSpoken = true;
                 final String msg = Ui.t(a,
@@ -451,7 +451,7 @@ class MoneyReader {
                     if (tfliteReady) {
                         value = classifyWithTflite(rot, langName);
                     }
-                    if (value == null && apiKey.length() > 0) {
+                    if (value == null && LicenseManager.hasProAccess(a)) {
                         ByteArrayOutputStream os = new ByteArrayOutputStream();
                         float k = Math.min(1f, 800f / Math.max(rot.getWidth(), rot.getHeight()));
                         Bitmap sc = k < 1f ? Bitmap.createScaledBitmap(rot, (int) (rot.getWidth() * k), (int) (rot.getHeight() * k), true) : rot;

@@ -14,11 +14,14 @@ import java.io.StringWriter;
  * displayed and copied cleanly on the next launch instead of failing silently.
  */
 public class VaApp extends Application {
+    private static Context applicationContext;
+    static Context context() { return applicationContext; }
     private static final String PREF = "va_diag";
     private static final String KEY_CRASH = "last_crash";
 
     @Override public void onCreate() {
         super.onCreate();
+        applicationContext = getApplicationContext();
         LocalTessOcr.ensureModelsAsync(this);
         final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {

@@ -29,8 +29,10 @@ class Tools {
     interface Text { void got(String s); }
 
     private boolean ready() {
-        if (a.prefs.getString("key", "").length() > 0) return true;
-        say(Ui.t(a, "Please complete setup in Settings first.", "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ."));
+        if (LicenseManager.hasOwnApiKey(a) || LicenseManager.isActivatedLocally(a)) return true;
+        say(Ui.t(a, "Please activate Tech Vision or add your own API key.",
+                "Tech Vision ಅನ್ನು ಆ್ಯಕ್ಟಿವೇಟ್ ಮಾಡಿ ಅಥವಾ ನಿಮ್ಮ API Key ಸೇರಿಸಿ."));
+        a.startActivity(new Intent(a, ActivationActivity.class));
         return false;
     }
 
@@ -53,15 +55,8 @@ class Tools {
         return new JSONObject().put("inline_data", new JSONObject().put("mime_type", mime).put("data", Base64.encodeToString(data, Base64.NO_WRAP)));
     }
     private JSONObject call(String model, String body) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent").openConnection();
-        c.setConnectTimeout(10000);
-        c.setReadTimeout(45000);
-        c.setDoOutput(true);
-        c.setRequestProperty("Content-Type", "application/json");
-        c.setRequestProperty("x-goog-api-key", a.prefs.getString("key", ""));
-        OutputStream o = c.getOutputStream();
-        o.write(body.getBytes("UTF-8"));
-        o.close();
+        HttpURLConnection c = AiProxy.open(a, model, 10000, 45000);
+        AiProxy.write(c, body.getBytes("UTF-8"));
         int code = c.getResponseCode();
         if (code != 200) throw new IOException("HTTP " + code);
         return new JSONObject(new String(bytes(c.getInputStream()), "UTF-8")).getJSONArray("candidates").getJSONObject(0).getJSONObject("content");
@@ -624,7 +619,7 @@ class Tools {
                                 .setItems(src, new DialogInterface.OnClickListener() {
                                     public void onClick(DialogInterface d, int which) {
                                         if (which == 0) {
-                                            if (a.prefs.getString("key", "").length() > 0 || LocalTessOcr.isAnyEngineAvailable()
+                                            if (LicenseManager.hasProAccess(a) || LocalTessOcr.isAnyEngineAvailable()
                                                     || VisionOcrEngine.chromeOcrKey(a).length() > 0) {
                                                 pick(13, "image/jpeg", "image/png", "image/*");
                                             } else {
@@ -754,7 +749,7 @@ class Tools {
 
     private void runDirectGeminiOcr(final Uri uri, final String title, final String rawMime, final byte[] rawData,
                                     final String sendMime, final byte[] sendData, final String prompt) {
-        final boolean hasKey = a.prefs.getString("key", "").trim().length() > 0;
+        final boolean hasKey = LicenseManager.hasProAccess(a);
         UploadMusic.show(a, Ui.t(a, "Uploading, please wait...", "ಅಪ್‌ಲೋಡ್ ಆಗುತ್ತಿದೆ, ದಯವಿಟ್ಟು ವೇಟ್ ಮಾಡಿ..."));
         new Thread("TV_DirectGeminiOcr") {
             public void run() {

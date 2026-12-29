@@ -64,7 +64,6 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         try {
             prefs = getSharedPreferences("va", MODE_PRIVATE);
             String lastCrash = VaApp.readCrash(this);
-            if (!trial.allowed()) { trial.block(); return; }
             home();
             if (lastCrash != null && lastCrash.length() > 0) showCrashLog(lastCrash);
             if (b == null) handle(getIntent());
@@ -416,8 +415,8 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         return out;
     }
 
-    void showHome() { if (!trial.allowed()) { trial.block(); return; } home(); }
-    void showSettings() { if (!trial.allowed()) { trial.block(); return; } settings(); }
+    void showHome() { home(); }
+    void showSettings() { settings(); }
     private void home() {
         if (!prefs.getBoolean("registered", false)) { register(); return; }
         LinearLayout box = column();
@@ -995,7 +994,9 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         sectionLabel(box, t("GENERAL & VOICE", "ಸಾಮಾನ್ಯ ಮತ್ತು ಧ್ವನಿ"));
         iconItem(box, R.drawable.ic_search, "Language: " + lang(), "ಭಾಷೆ: " + lang(),
                 new Runnable() { public void run() { Ui.pickLanguageDialog(Main.this, new Runnable() { public void run() { settings(); } }); } });
-        iconItem(box, R.drawable.ic_shield, "API Key", "API Key",
+        iconItem(box, R.drawable.ic_shield, "Activation / Subscription", "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್",
+                new Runnable() { public void run() { startActivity(new Intent(Main.this, ActivationActivity.class)); } });
+        iconItem(box, R.drawable.ic_shield, "Use My Own API Key", "ನನ್ನದೇ API Key ಬಳಸಿ",
                 new Runnable() { public void run() { askKey(); } });
         iconItem(box, R.drawable.ic_bolt, "Floating quick buttons (Enable / Disable)", "ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳು (ಆನ್ / ಆಫ್)",
                 new Runnable() { public void run() { quickSettings(); } });
@@ -1458,7 +1459,11 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         return read(c.getInputStream());
     }
     private void preview(final String v) {
-        if (key().length() == 0) { say(t("Please complete setup in Settings first.", "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ.")); return; }
+        if (!LicenseManager.hasOwnApiKey(this) && !LicenseManager.isActivatedLocally(this)) {
+            say(t("Please activate Tech Vision or add your own API key.", "Tech Vision ಅನ್ನು ಆ್ಯಕ್ಟಿವೇಟ್ ಮಾಡಿ ಅಥವಾ ನಿಮ್ಮ API Key ಸೇರಿಸಿ."));
+            startActivity(new Intent(this, ActivationActivity.class));
+            return;
+        }
         say(t("Loading sample", "ಸ್ಯಾಂಪಲ್ ಬರುತ್ತಿದೆ"));
         final String line = t("Hello, I am your guide.", "ನಮಸ್ಕಾರ, ನಾನು ನಿಮ್ಮ ಮಾರ್ಗದರ್ಶಿ.");
         new Thread() { public void run() {
@@ -1537,7 +1542,11 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     }
 
     private boolean allowed() {
-        if (key().length() == 0) { say(t("Please complete setup in Settings first.", "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ.")); askKey(); return false; }
+        if (!LicenseManager.hasOwnApiKey(this) && !LicenseManager.isActivatedLocally(this)) {
+            say(t("Please activate Tech Vision or add your own API key.", "Tech Vision ಅನ್ನು ಆ್ಯಕ್ಟಿವೇಟ್ ಮಾಡಿ ಅಥವಾ ನಿಮ್ಮ API Key ಸೇರಿಸಿ."));
+            startActivity(new Intent(this, ActivationActivity.class));
+            return false;
+        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != 0 || checkSelfPermission(Manifest.permission.CAMERA) != 0) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA}, 1);
             return false;

@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Tech Vision Activation"
+            android:textSize="24sp"
+            android:textStyle="bold"
+            android:contentDescription="Tech Vision Activation screen"/>
+
+        <ImageView
+            android:id="@+id/upiQr"
+            android:layout_width="220dp"
+            android:layout_height="220dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="16dp"
+            android:src="@drawable/upi_qr"
+            android:contentDescription="UPI QR code for Tech Vision payment"/>
+
+        <TextView
+            android:id="@+id/upiId"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:text="7795805513@ybl"
+            android:textSize="18sp"
+            android:contentDescription="UPI ID 7795805513 at ybl"/>
+
+        <Button
+            android:id="@+id/copyUpi"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Copy UPI ID"
+            android:contentDescription="Copy UPI ID to clipboard"/>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="PhonePe/GPay/Paytm ಮೂಲಕ ₹20 ಪಾವತಿಸಿ, ಆ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು WhatsApp ಗೆ ಕಳಿಸಿ ನಿಮ್ಮ Activation Code ಪಡೆಯಿರಿ."
+            android:textSize="16sp"
+            android:contentDescription="Instructions: Pay 20 rupees using PhonePe, GPay or Paytm, and send the payment screenshot on WhatsApp to receive your activation code"/>
+
+        <Button
+            android:id="@+id/openWhatsApp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Send payment screenshot on WhatsApp"
+            android:contentDescription="Open WhatsApp and prepare a message for sending the payment screenshot"/>
+
+        <EditText
+            android:id="@+id/activationCode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:hint="Activation Code"
+            android:inputType="textCapCharacters"
+            android:contentDescription="Enter your Tech Vision activation code"/>
+
+        <Button
+            android:id="@+id/activateButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Activate"
+            android:contentDescription="Activate Tech Vision with the entered activation code"/>
+
+        <TextView
+            android:id="@+id/status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text=""
+            android:contentDescription="Activation status"/>
+    </LinearLayout>
+</ScrollView>
