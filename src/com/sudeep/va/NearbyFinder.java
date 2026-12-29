@@ -52,6 +52,23 @@ class NearbyFinder {
         }
     }
 
+    private static class BusStop {
+        final String id;
+        final String name;
+        final double lat;
+        final double lon;
+        double distance;
+        double lastDistance = Double.NaN;
+        final Set<Integer> announced = new HashSet<Integer>();
+
+        BusStop(String id, String name, double lat, double lon) {
+            this.id = id;
+            this.name = name;
+            this.lat = lat;
+            this.lon = lon;
+        }
+    }
+
     private final Main a;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private LocationManager lm;
@@ -60,6 +77,8 @@ class NearbyFinder {
     private Runnable timeoutTask;
 
     private final List<Place> places = new ArrayList<Place>();
+    private final List<BusStop> busStops = new ArrayList<BusStop>();
+    private final Map<String, BusStop> busStopState = new HashMap<String, BusStop>();
     private boolean hasLat;
     private double currentLat, currentLon;
     private String currentAddress = "Address not available";
@@ -72,6 +91,13 @@ class NearbyFinder {
     private TextView statusText;
     private ArrayAdapter<String> adapter;
     private boolean active;
+    private boolean busOnlyMode, busAlertMonitoring, pendingBusStart, busSearching, pendingBusSearch;
+    private boolean hasLastBusSearch, initializingModeSpinner = true;
+    private int busSearchToken;
+    private long lastBusListUpdateAt;
+    private double lastBusSearchLat, lastBusSearchLon;
+    private Spinner modeSpinner;
+    private Button busAlertButton;
 
     // Lazy constructor — never call Context methods before open()
     NearbyFinder(Main main) {
@@ -106,6 +132,53 @@ class NearbyFinder {
         statusText.setTextColor(0xFFCFD8DC);
         statusText.setPadding(Ui.dp(a, 4), Ui.dp(a, 4), Ui.dp(a, 4), Ui.dp(a, 8));
         content.addView(statusText);
+
+        LinearLayout modeRow = new LinearLayout(a);
+        modeRow.setOrientation(LinearLayout.HORIZONTAL);
+        TextView modeLabel = new TextView(a);
+        modeLabel.setText(Ui.t(a, "Show:", "ತೋರಿಸಿ:"));
+        modeLabel.setTextColor(Color.WHITE);
+        modeLabel.setGravity(Gravity.CENTER_VERTICAL);
+        modeRow.addView(modeLabel, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(a, 48)));
+        modeSpinner = new Spinner(a);
+        ArrayAdapter<String> modeAdapter = new ArrayAdapter<String>(a, android.R.layout.simple_spinner_item,
+                new String[]{Ui.t(a, "All Locations", "ಎಲ್ಲಾ ಸ್ಥಳಗಳು"),
+                        Ui.t(a, "Bus Stop Only", "ಬಸ್ ನಿಲ್ದಾಣ ಮಾತ್ರ")});
+        modeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        modeSpinner.setAdapter(modeAdapter);
+        modeSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (initializingModeSpinner) {
+                    initializingModeSpinner = false;
+                    return;
+                }
+                busOnlyMode = position == 1;
+                if (!busOnlyMode && busAlertMonitoring) stopBusMonitoring(false);
+                updateBusAlertButton();
+                updateList();
+                if (busOnlyMode && !busAlertMonitoring) {
+                    showStatus(Ui.t(a, "Select Start Alerts to monitor nearby bus stops.",
+                            "ಹತ್ತಿರದ ಬಸ್ ನಿಲ್ದಾಣಗಳ ಎಚ್ಚರಿಕೆಗಾಗಿ ಅಲರ್ಟ್ ಪ್ರಾರಂಭಿಸಿ."));
+                }
+            }
+            public void onNothingSelected(AdapterView<?> parent) { }
+        });
+        modeRow.addView(modeSpinner, new LinearLayout.LayoutParams(
+                0, Ui.dp(a, 48), 1f));
+        content.addView(modeRow);
+
+        busAlertButton = Ui.styledButton(a,
+                Ui.t(a, "▶ Start Bus Stop Alerts", "▶ ಬಸ್ ನಿಲ್ದಾಣ ಎಚ್ಚರಿಕೆ ಪ್ರಾರಂಭಿಸಿ"),
+                0xFF8E24AA, Color.WHITE, new Runnable() {
+                    public void run() {
+                        if (busAlertMonitoring) stopBusMonitoring(true);
+                        else startBusMonitoring();
+                    }
+                });
+        content.addView(busAlertButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, 48)));
+        updateBusAlertButton();
 
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         bp.setMargins(Ui.dp(a, 3), 0, Ui.dp(a, 3), Ui.dp(a, 6));
@@ -147,8 +220,11 @@ class NearbyFinder {
         placeList.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
                 if (position >= 6) {
-                    int index = (position - 6) / 3;
-                    if (index >= 0 && index < places.size()) {
+                    int index = busOnlyMode ? position - 6 : (position - 6) / 3;
+                    if (busOnlyMode && index >= 0 && index < busStops.size()) {
+                        BusStop stop = busStops.get(index);
+                        openMapsUri(stop.lat, stop.lon);
+                    } else if (!busOnlyMode && index >= 0 && index < places.size()) {
                         openPlace(places.get(index));
                     }
                 } else if (position == 1 && hasLat) {
@@ -175,8 +251,14 @@ class NearbyFinder {
     void onPermissionResult(int requestCode) {
         if (!active || requestCode != REQ_LOC) return;
         if (hasPermission()) {
-            startGPS();
+            if (pendingBusStart) {
+                pendingBusStart = false;
+                startBusMonitoring();
+            } else {
+                startGPS();
+            }
         } else {
+            pendingBusStart = false;
             showStatus("Location permission denied. Allow location permission in App Settings.");
             Toast.makeText(a, "Location permission is required", Toast.LENGTH_LONG).show();
         }
@@ -184,6 +266,8 @@ class NearbyFinder {
 
     void close() {
         active = false;
+        busAlertMonitoring = false;
+        pendingBusStart = false;
         cancelTimeout();
         stopGPS();
         if (tone != null) {
@@ -199,6 +283,8 @@ class NearbyFinder {
                 tone.startTone(ToneGenerator.TONE_PROP_ACK, 180);
             } else if ("found".equals(kind)) {
                 tone.startTone(ToneGenerator.TONE_PROP_BEEP, 250);
+            } else if ("alert".equals(kind)) {
+                tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 350);
             } else {
                 tone.startTone(ToneGenerator.TONE_PROP_NACK, 180);
             }
@@ -294,12 +380,24 @@ class NearbyFinder {
                 adapter.add(String.format(Locale.US, "Latitude: %.6f | Longitude: %.6f", currentLat, currentLon));
                 adapter.add("GPS accuracy: " + String.format(Locale.US, "%.0f metres", accuracy));
                 adapter.add(" ");
-                adapter.add("NEARBY PLACES: " + places.size());
-                for (int i = 0; i < places.size(); i++) {
-                    Place p = places.get(i);
-                    adapter.add((i + 1) + ". " + p.name + " | " + formatDistance(p.distance));
-                    adapter.add("   " + p.category);
-                    adapter.add("   " + p.address);
+                if (busOnlyMode) {
+                    adapter.add("NEARBY BUS STOPS: " + busStops.size());
+                    if (busStops.isEmpty()) {
+                        adapter.add("No bus stops loaded. Start Bus Stop Alerts or press Refresh.");
+                    } else {
+                        for (int i = 0; i < busStops.size(); i++) {
+                            BusStop stop = busStops.get(i);
+                            adapter.add((i + 1) + ". " + stop.name + " | about " + formatDistance(stop.distance));
+                        }
+                    }
+                } else {
+                    adapter.add("NEARBY PLACES: " + places.size());
+                    for (int i = 0; i < places.size(); i++) {
+                        Place p = places.get(i);
+                        adapter.add((i + 1) + ". " + p.name + " | " + formatDistance(p.distance));
+                        adapter.add("   " + p.category);
+                        adapter.add("   " + p.address);
+                    }
                 }
                 adapter.notifyDataSetChanged();
             }
@@ -316,6 +414,14 @@ class NearbyFinder {
                 return Double.compare(p1.distance, p2.distance);
             }
         });
+        for (BusStop stop : busStops) {
+            stop.distance = distance(currentLat, currentLon, stop.lat, stop.lon);
+        }
+        Collections.sort(busStops, new Comparator<BusStop>() {
+            public int compare(BusStop first, BusStop second) {
+                return Double.compare(first.distance, second.distance);
+            }
+        });
     }
 
     private void applyLocation(Location loc) {
@@ -324,7 +430,11 @@ class NearbyFinder {
         currentLon = loc.getLongitude();
         accuracy = loc.hasAccuracy() ? loc.getAccuracy() : 0f;
         recomputeDistances();
-        updateList();
+        if (!busOnlyMode || !busAlertMonitoring
+                || System.currentTimeMillis() - lastBusListUpdateAt >= 3000L) {
+            lastBusListUpdateAt = System.currentTimeMillis();
+            updateList();
+        }
     }
 
     private String getAddress(double lat, double lon) {
@@ -445,6 +555,176 @@ class NearbyFinder {
                 });
             }
         }.start();
+    }
+
+    private void searchBusStops(final double lat, final double lon) {
+        if (!active || !busAlertMonitoring || !hasLat) return;
+        if (busSearching) {
+            pendingBusSearch = true;
+            return;
+        }
+        busSearching = true;
+        hasLastBusSearch = true;
+        lastBusSearchLat = lat;
+        lastBusSearchLon = lon;
+        final int requestToken = ++busSearchToken;
+        showStatus(Ui.t(a, "Searching mapped bus stops nearby...",
+                "ಹತ್ತಿರದ ನಕ್ಷೆಯಲ್ಲಿ ದಾಖಲಾದ ಬಸ್ ನಿಲ್ದಾಣಗಳನ್ನು ಹುಡುಕುತ್ತಿದೆ..."));
+
+        new Thread("TV_BusStops") {
+            public void run() {
+                List<BusStop> found = new ArrayList<BusStop>();
+                boolean success = false;
+                String error = "";
+                HttpURLConnection con = null;
+                BufferedReader reader = null;
+                try {
+                    String q = "[out:json][timeout:20];("
+                            + "nwr(around:" + RADIUS + "," + lat + "," + lon + ")[highway=bus_stop];"
+                            + "nwr(around:" + RADIUS + "," + lat + "," + lon + ")[amenity=bus_station];"
+                            + "nwr(around:" + RADIUS + "," + lat + "," + lon + ")[public_transport=platform][bus=yes];"
+                            + ");out center tags;";
+                    URL url = new URL("https://overpass-api.de/api/interpreter?data="
+                            + URLEncoder.encode(q, "UTF-8"));
+                    con = (HttpURLConnection) url.openConnection();
+                    con.setConnectTimeout(12000);
+                    con.setReadTimeout(25000);
+                    con.setRequestProperty("User-Agent", "TechVision-NearbyFinder/1.0");
+                    con.setRequestMethod("GET");
+                    int code = con.getResponseCode();
+                    if (code < 200 || code >= 300) throw new IOException("Overpass HTTP " + code);
+                    reader = new BufferedReader(new InputStreamReader(con.getInputStream(), "UTF-8"));
+                    StringBuilder body = new StringBuilder();
+                    String line;
+                    while ((line = reader.readLine()) != null) body.append(line);
+
+                    JSONArray elements = new JSONObject(body.toString()).getJSONArray("elements");
+                    Set<String> seen = new HashSet<String>();
+                    for (int i = 0; i < elements.length(); i++) {
+                        JSONObject obj = elements.getJSONObject(i);
+                        JSONObject tags = obj.optJSONObject("tags");
+                        if (tags == null) continue;
+                        String name = tags.optString("name", "").trim();
+                        if (name.length() == 0) name = tags.optString("local_name", "").trim();
+                        if (name.length() == 0) name = tags.optString("ref", "").trim();
+                        if (name.length() == 0) name = "Unnamed bus stop";
+
+                        double stopLat = obj.optDouble("lat", Double.NaN);
+                        double stopLon = obj.optDouble("lon", Double.NaN);
+                        JSONObject center = obj.optJSONObject("center");
+                        if ((Double.isNaN(stopLat) || Double.isNaN(stopLon)) && center != null) {
+                            stopLat = center.optDouble("lat", Double.NaN);
+                            stopLon = center.optDouble("lon", Double.NaN);
+                        }
+                        if (Double.isNaN(stopLat) || Double.isNaN(stopLon)
+                                || stopLat < -90 || stopLat > 90 || stopLon < -180 || stopLon > 180) continue;
+
+                        String key = name.toLowerCase(Locale.US) + "_"
+                                + String.format(Locale.US, "%.4f_%.4f", stopLat, stopLon);
+                        if (seen.add(key)) found.add(new BusStop(key, name, stopLat, stopLon));
+                    }
+                    success = true;
+                } catch (Exception e) {
+                    error = String.valueOf(e.getMessage());
+                } finally {
+                    if (reader != null) try { reader.close(); } catch (IOException ignored) { }
+                    if (con != null) con.disconnect();
+                }
+
+                final List<BusStop> result = found;
+                final boolean ok = success;
+                final String failure = error;
+                handler.post(new Runnable() {
+                    public void run() {
+                        if (requestToken != busSearchToken) return;
+                        busSearching = false;
+                        if (!active || !busAlertMonitoring) return;
+                        if (ok) {
+                            List<BusStop> refreshed = new ArrayList<BusStop>();
+                            for (BusStop candidate : result) {
+                                BusStop existing = busStopState.get(candidate.id);
+                                if (existing == null) existing = candidate;
+                                busStopState.put(existing.id, existing);
+                                refreshed.add(existing);
+                            }
+                            busStops.clear();
+                            busStops.addAll(refreshed);
+                            recomputeDistances();
+                            updateList();
+                            showStatus(String.format(Locale.US,
+                                    "Found %d mapped bus stops. GPS accuracy: about %.0f m; route is not known.",
+                                    busStops.size(), accuracy));
+                        } else {
+                            showStatus(Ui.t(a, "Bus stop search failed: ", "ಬಸ್ ನಿಲ್ದಾಣ ಹುಡುಕಾಟ ವಿಫಲ: ") + failure);
+                            speakSound("error");
+                        }
+                        if (pendingBusSearch) {
+                            pendingBusSearch = false;
+                            searchBusStops(currentLat, currentLon);
+                        }
+                    }
+                });
+            }
+        }.start();
+    }
+
+    private void checkBusStopAlert() {
+        if (!busAlertMonitoring || busStops.isEmpty() || accuracy <= 0f || accuracy > 50f) return;
+        BusStop stop = busStops.get(0);
+        double d = stop.distance;
+        int[] thresholds = {500, 200, 100, 50, 2};
+        int reached = 0;
+        if (Double.isNaN(stop.lastDistance)) {
+            if (d <= 500.0) {
+                reached = d <= 2.0 ? 2 : d <= 50.0 ? 50 : d <= 100.0 ? 100 : d <= 200.0 ? 200 : 500;
+                for (int threshold : thresholds) if (threshold >= reached) stop.announced.add(threshold);
+            }
+        } else if (d < stop.lastDistance) {
+            for (int threshold : thresholds) {
+                if (stop.lastDistance > threshold && d <= threshold && !stop.announced.contains(threshold)) {
+                    reached = threshold;
+                }
+            }
+            if (reached > 0) {
+                for (int threshold : thresholds) {
+                    if (threshold >= reached && stop.lastDistance > threshold && d <= reached) {
+                        stop.announced.add(threshold);
+                    }
+                }
+            }
+        }
+        stop.lastDistance = d;
+        if (reached > 0) announceBusStop(stop, reached);
+    }
+
+    private void announceBusStop(BusStop stop, int threshold) {
+        String stopName = "Unnamed bus stop".equals(stop.name)
+                ? Ui.t(a, "unnamed bus stop", "ಹೆಸರಿಲ್ಲದ ಬಸ್ ನಿಲ್ದಾಣ") : stop.name;
+        String distanceText;
+        if (threshold <= 2) {
+            distanceText = Ui.t(a,
+                    "GPS estimate: about 2 metres or near the mapped stop; accuracy plus or minus "
+                            + Math.round(accuracy) + " metres",
+                    "GPS ಅಂದಾಜು: ಸುಮಾರು 2 ಮೀಟರ್ ಅಥವಾ ನಕ್ಷೆಯ ನಿಲ್ದಾಣದ ಬಳಿ; ನಿಖರತೆ ಸುಮಾರು "
+                            + Math.round(accuracy) + " ಮೀಟರ್ ವ್ಯತ್ಯಾಸ ಇರಬಹುದು");
+        } else {
+            long estimatedMetres = Math.max(5, Math.round(stop.distance / 5.0) * 5);
+            distanceText = Ui.t(a,
+                    "about " + estimatedMetres + " metres away; GPS accuracy plus or minus "
+                            + Math.round(accuracy) + " metres",
+                    "ಸುಮಾರು " + estimatedMetres + " ಮೀಟರ್ ದೂರ; GPS ನಿಖರತೆ ಸುಮಾರು "
+                            + Math.round(accuracy) + " ಮೀಟರ್ ವ್ಯತ್ಯಾಸ ಇರಬಹುದು");
+        }
+        String message = Ui.t(a,
+                "Bus stop nearby. " + stopName + " is " + distanceText + ". GPS is approximate; the bus route is not known.",
+                "ಹತ್ತಿರದಲ್ಲಿ ಬಸ್ ನಿಲ್ದಾಣವಿದೆ. " + stopName + " " + distanceText
+                        + ". GPS ದೂರ ಅಂದಾಜು ಮಾತ್ರ; ಬಸ್ ಮಾರ್ಗ ಖಚಿತವಿಲ್ಲ.");
+        speakSound("alert");
+        handler.postDelayed(new Runnable() {
+            public void run() {
+                if (active && busAlertMonitoring) Ui.speakAnnouncement(a, message);
+            }
+        }, 500L);
     }
 
     private void stopGPS() {
@@ -589,7 +869,114 @@ class NearbyFinder {
                 || a.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
     }
 
+    private void updateBusAlertButton() {
+        if (busAlertButton == null) return;
+        busAlertButton.setText(busAlertMonitoring
+                ? Ui.t(a, "■ Stop Bus Stop Alerts", "■ ಬಸ್ ನಿಲ್ದಾಣ ಎಚ್ಚರಿಕೆ ನಿಲ್ಲಿಸಿ")
+                : Ui.t(a, "▶ Start Bus Stop Alerts", "▶ ಬಸ್ ನಿಲ್ದಾಣ ಎಚ್ಚರಿಕೆ ಪ್ರಾರಂಭಿಸಿ"));
+        busAlertButton.setEnabled(busOnlyMode || busAlertMonitoring);
+        busAlertButton.setAlpha(busOnlyMode || busAlertMonitoring ? 1f : 0.5f);
+    }
+
+    private void startBusMonitoring() {
+        if (!active || !busOnlyMode) return;
+        if (!hasPermission()) {
+            pendingBusStart = true;
+            showStatus(Ui.t(a, "Allow location permission to start bus stop alerts.",
+                    "ಬಸ್ ನಿಲ್ದಾಣ ಎಚ್ಚರಿಕೆಗಾಗಿ ಲೊಕೇಶನ್ ಅನುಮತಿ ನೀಡಿ."));
+            a.requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+            }, REQ_LOC);
+            return;
+        }
+        pendingBusStart = false;
+        cancelTimeout();
+        stopGPS();
+        busAlertMonitoring = true;
+        busSearchToken++;
+        busSearching = false;
+        pendingBusSearch = false;
+        busStops.clear();
+        busStopState.clear();
+        hasLat = false;
+        hasLastBusSearch = false;
+        lastBusListUpdateAt = 0;
+        updateBusAlertButton();
+        updateList();
+        showStatus(Ui.t(a, "Getting GPS fix and nearby bus stops. Distances are estimates; route data is not available.",
+                "GPS ಸ್ಥಳ ಮತ್ತು ಹತ್ತಿರದ ಬಸ್ ನಿಲ್ದಾಣಗಳನ್ನು ಹುಡುಕುತ್ತಿದೆ. ದೂರ ಅಂದಾಜು ಮಾತ್ರ; ಬಸ್ ಮಾರ್ಗದ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ."));
+
+        if (lm == null) {
+            try { lm = (LocationManager) a.getSystemService(Context.LOCATION_SERVICE); } catch (Throwable ignored) { }
+        }
+        if (lm == null) {
+            stopBusMonitoring(false);
+            showStatus("Location service unavailable.");
+            return;
+        }
+
+        locationListener = new LocationListener() {
+            public void onLocationChanged(Location location) {
+                if (!active || !busAlertMonitoring || location == null || !location.hasAccuracy()) return;
+                applyLocation(location);
+                if (!hasLastBusSearch
+                        || distance(lastBusSearchLat, lastBusSearchLon, currentLat, currentLon) > 500.0) {
+                    searchBusStops(currentLat, currentLon);
+                }
+                checkBusStopAlert();
+            }
+            public void onProviderDisabled(String provider) {
+                showStatus(Ui.t(a, "Location is disabled. Enable GPS to receive bus stop alerts.",
+                        "ಲೊಕೇಶನ್ ಆಫ್ ಆಗಿದೆ. ಬಸ್ ನಿಲ್ದಾಣ ಎಚ್ಚರಿಕೆಗಾಗಿ GPS ಆನ್ ಮಾಡಿ."));
+            }
+            public void onProviderEnabled(String provider) {
+                showStatus(Ui.t(a, "Location enabled. Waiting for GPS...", "ಲೊಕೇಶನ್ ಆನ್ ಆಗಿದೆ. GPS ಕಾಯುತ್ತಿದೆ..."));
+            }
+            public void onStatusChanged(String provider, int status, Bundle extras) { }
+        };
+        try {
+            boolean requested = false;
+            try {
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, locationListener, Looper.getMainLooper());
+                requested = true;
+            } catch (Throwable ignored) { }
+            try {
+                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1000L, 0f, locationListener, Looper.getMainLooper());
+                requested = true;
+            } catch (Throwable ignored) { }
+            if (!requested) throw new IllegalStateException("No location provider is available");
+        } catch (Throwable e) {
+            stopBusMonitoring(false);
+            showStatus("GPS error: " + e.getMessage());
+        }
+    }
+
+    private void stopBusMonitoring(boolean announce) {
+        boolean wasMonitoring = busAlertMonitoring;
+        busAlertMonitoring = false;
+        pendingBusStart = false;
+        busSearchToken++;
+        busSearching = false;
+        pendingBusSearch = false;
+        cancelTimeout();
+        stopGPS();
+        updateBusAlertButton();
+        if (announce && wasMonitoring) {
+            showStatus(Ui.t(a, "Bus stop alerts stopped.", "ಬಸ್ ನಿಲ್ದಾಣ ಎಚ್ಚರಿಕೆ ನಿಲ್ಲಿಸಲಾಗಿದೆ."));
+            Ui.speakAnnouncement(a, Ui.t(a, "Bus stop alerts stopped.", "ಬಸ್ ನಿಲ್ದಾಣ ಎಚ್ಚರಿಕೆ ನಿಲ್ಲಿಸಲಾಗಿದೆ."));
+        }
+    }
+
     private void refresh() {
+        if (busOnlyMode) {
+            if (busAlertMonitoring) {
+                if (hasLat) searchBusStops(currentLat, currentLon);
+            } else {
+                startBusMonitoring();
+            }
+            return;
+        }
         if (!hasPermission()) {
             showStatus("Please allow location permission, then press Refresh.");
             a.requestPermissions(new String[]{
