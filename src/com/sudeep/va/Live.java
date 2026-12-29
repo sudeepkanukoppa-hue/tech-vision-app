@@ -211,9 +211,12 @@ class Live {
                 return;
             } catch (JSONException ignored) { }
         }
-        // Fallback for streaming-only Live models: send only this fresh frame before its prompt.
+        // Fallback for streaming-only Live models: send two confirming frames.
         if (jpeg != null && jpeg.length > 0) {
             sendFrame(jpeg);
+            outbox.offer("__TV_DELAY_350__");
+            sendFrame(jpeg);
+            outbox.offer("__TV_DELAY_350__");
         }
         if (prompt != null && prompt.length() > 0) {
             sendText(prompt);

@@ -916,7 +916,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         "4. Accessibility Service\n" +
         "Used solely to let Live Assistant read/operate the screen when asked by voice and to paste transcribed Voice Typer text into a focused Edit Box. It never collects passwords or silently monitors your phone.\n\n" +
         "5. Location Permission\n" +
-        "Used only when you open Nearby Location Finder or Check Internet Speed to find nearby places and your local address.\n\n" +
+        "Used only while Nearby Location Finder or Check Internet Speed is open. If Bus Stop Alerts are enabled, location updates continue in the foreground to estimate distances to mapped bus stops.\n\n" +
         "6. Notifications & Storage\n" +
         "Notification access (optional) is used only to announce incoming UPI payment received alerts aloud. Saved TXT files, WAV audio, edited media, and captured photos stay strictly on your device (Downloads/TechVision/ and Pictures/TechVision/).\n\n" +
         "7. Local-Only Data & Security\n" +
@@ -936,7 +936,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         "4. ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಸೇವೆ (Accessibility Service)\n" +
         "ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್ ನಿಮ್ಮ ಧ್ವನಿ ಆಜ್ಞೆಯಂತೆ ಸ್ಕ್ರೀನ್ ಓದಲು/ಬಟನ್ ಒತ್ತಲು ಮತ್ತು ವಾಯ್ಸ್ ಟೈಪರ್ ಟೆಕ್ಸ್ಟ್ ಅನ್ನು ಎಡಿಟ್ ಬಾಕ್ಸ್‌ನಲ್ಲಿ ನೇರವಾಗಿ ಪೇಸ್ಟ್ ಮಾಡಲು ಮಾತ್ರ ಬಳಸಲಾಗುತ್ತದೆ. ಯಾವುದೇ ಪಾಸ್‌ವರ್ಡ್‌ಗಳನ್ನು ಸಂಗ್ರಹಿಸುವುದಿಲ್ಲ.\n\n" +
         "5. ಲೊಕೇಶನ್ ಅನುಮತಿ\n" +
-        "ನೀವು Nearby Location Finder ತೆರೆದಾಗ ಹತ್ತಿರದ ಸ್ಥಳಗಳನ್ನು ತೋರಿಸಲು ಮಾತ್ರ ಬಳಸಲಾಗುತ್ತದೆ.\n\n" +
+        "Nearby Location Finder ಅಥವಾ Check Internet Speed ತೆರೆದಿರುವಾಗ ಮಾತ್ರ ಲೊಕೇಶನ್ ಬಳಸಲಾಗುತ್ತದೆ. Bus Stop Alerts ಆನ್ ಮಾಡಿದರೆ, ನಕ್ಷೆಯಲ್ಲಿರುವ ಬಸ್ ನಿಲ್ದಾಣಗಳ ಅಂದಾಜು ದೂರಕ್ಕಾಗಿ ಆ್ಯಪ್ ತೆರೆದಿರುವಾಗ ಲೊಕೇಶನ್ ಅಪ್‌ಡೇಟ್ ಆಗುತ್ತದೆ.\n\n" +
         "6. ನೋಟಿಫಿಕೇಶನ್ ಮತ್ತು ಸ್ಟೋರೇಜ್\n" +
         "UPI ಪೇಮೆಂಟ್ ಬಂದಾಗ ಜೋರಾಗಿ ಓದಲು ಮಾತ್ರ ನೋಟಿಫಿಕೇಶನ್ ಅನುಮತಿ ಬಳಸಲಾಗುತ್ತದೆ. ನೀವು ಸೇವ್ ಮಾಡಿದ TXT, ಆಡಿಯೋ, ಫೋಟೋಗಳು ನಿಮ್ಮ ಫೋನ್‌ನಲ್ಲೇ (Downloads/TechVision/ ಮತ್ತು Pictures/TechVision/) ಉಳಿಯುತ್ತವೆ.\n\n" +
         "7. ಸುರಕ್ಷತೆ\n" +
