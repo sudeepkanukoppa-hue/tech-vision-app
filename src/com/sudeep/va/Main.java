@@ -54,6 +54,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     private boolean seeing, waiting, turnPending, deepDone, deepPlaying, hasGyro;
     private long asked, moved, turnedAt, gyroAt, lastWalkFrameAt, lastTapTriggerAt, lastBumpAt;
     private final java.util.concurrent.atomic.AtomicBoolean walkFrameBusy = new java.util.concurrent.atomic.AtomicBoolean(false);
+    private long walkCaptureSequence;
     private double heading, toldHeading;
     private int[] before, told;
     private int permStep = -1;
@@ -1053,9 +1054,20 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         sectionLabel(box, t("GENERAL & VOICE", "ಸಾಮಾನ್ಯ ಮತ್ತು ಧ್ವನಿ"));
         iconItem(box, R.drawable.ic_search, "Language: " + lang(), "ಭಾಷೆ: " + lang(),
                 new Runnable() { public void run() { Ui.pickLanguageDialog(Main.this, new Runnable() { public void run() { settings(); } }); } });
-        iconItem(box, R.drawable.ic_shield, "Activation / Subscription", "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್",
+        boolean ownKeySet = LicenseManager.hasOwnApiKey(this);
+        boolean licActive = LicenseManager.isActivatedLocally(this);
+        String licExpiry = prefs.getString(LicenseManager.PREF_LICENSE_EXPIRY, "").trim();
+        String actEn = licActive
+                ? "Activation / Subscription (Active till " + licExpiry + ")"
+                : "Activation / Subscription (Tap to activate)";
+        String actKn = licActive
+                ? "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ (ಸಕ್ರಿಯ: " + licExpiry + ")"
+                : "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ (ಆ್ಯಕ್ಟಿವೇಟ್ ಮಾಡಿ)";
+        iconItem(box, R.drawable.ic_shield, actEn, actKn,
                 new Runnable() { public void run() { startActivity(new Intent(Main.this, ActivationActivity.class)); } });
-        iconItem(box, R.drawable.ic_shield, "Use My Own API Key", "ನನ್ನದೇ API Key ಬಳಸಿ",
+        iconItem(box, R.drawable.ic_shield,
+                ownKeySet ? "Use My Own API Key (Saved)" : "Use My Own API Key",
+                ownKeySet ? "ನನ್ನದೇ API Key ಬಳಸಿ (ಸೇವ್ ಆಗಿದೆ)" : "ನನ್ನದೇ API Key ಬಳಸಿ",
                 new Runnable() { public void run() { askKey(); } });
         iconItem(box, R.drawable.ic_bolt, "Floating quick buttons (Enable / Disable)", "ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳು (ಆನ್ / ಆಫ್)",
                 new Runnable() { public void run() { quickSettings(); } });
@@ -1673,6 +1685,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         lastWalkFrameAt = 0;
         lastTapTriggerAt = 0;
         lastBumpAt = 0;
+        walkCaptureSequence = 0;
         walk = new Live(key(), rules, "[]", voice(), this);
         SensorManager s = (SensorManager) getSystemService(SENSOR_SERVICE);
         Sensor gyro = s.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
@@ -1870,9 +1883,8 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     private void requestLiveDescription(byte[] data, Camera.Size size, boolean full, int[] g, boolean wasTurn) {
         if (walk == null || !walk.open) return;
         if (wasTurn) walk.cut(false);
-        streamLiveFrameAsync(data, size);
         double turned = heading - toldHeading;
-        String side = (!wasTurn || Math.abs(turned) <= 0.6) ? "" : (turned > 0 ? "left" : "right");
+        String side = (!wasTurn || Math.abs(turned) <= 0.6) ? "front" : (turned > 0 ? "left" : "right");
         toldHeading = heading;
         told = g;
         waiting = true;
@@ -1880,18 +1892,71 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         asked = System.currentTimeMillis();
         String prompt;
         if (wasTurn) {
-            prompt = side.length() > 0
-                    ? "FRESH FRAME ONLY — discard everything earlier! The user turned " + side + ". Speak in " + lang()
-                      + " starting with 'ನೀವು ಇರುವ ಪರಿಸರ / ಸ್ಥಳ ಹೀಗಿದೆ... ಈ ಕೆಳಗಿನಂತಿದೆ...' (translated if not Kannada), give meter distances straight ahead/left/right, and finish with 'ಎಚ್ಚರಿಕೆಯಿಂದ ಇರಿ' (or 'Be careful')."
-                    : "FRESH FRAME ONLY — discard everything earlier! Describe ONLY the new live view right now in " + lang()
-                      + " starting with 'ನೀವು ಇರುವ ಪರಿಸರ / ಸ್ಥಳ ಹೀಗಿದೆ... ಈ ಕೆಳಗಿನಂತಿದೆ...' (translated if not Kannada), give meter distances straight ahead/left/right, and finish with 'ಎಚ್ಚರಿಕೆಯಿಂದ ಇರಿ' (or 'Be careful').";
+            if ("left".equals(side) || "right".equals(side)) {
+                String knDir = "left".equals(side) ? "ಎಡಕ್ಕೆ" : "ಬಲಕ್ಕೆ";
+                prompt = "FRESH FRAME ONLY — ignore all previous views! The phone sensor estimates a " + side
+                        + " turn; start with 'ಫೋನ್ " + knDir + " ತಿರುಗಿದಂತೆ ಸೆನ್ಸರ್ ಅಂದಾಜಿಸಿದೆ' (translated if not Kannada), "
+                        + "then describe visibly ahead, left, and right in " + lang()
+                        + " with rough meter distances only when clear (do not invent distances or say a road is safe to cross). "
+                        + "Warn that camera guidance can miss hazards and end with 'ಎಚ್ಚರಿಕೆಯಿಂದ ಇರಿ' (or 'Be careful').";
+            } else {
+                prompt = "FRESH FRAME ONLY — ignore all previous views! Facing front now. Describe visibly ahead, left, and right in " + lang()
+                        + " with rough meter distances only when clear (do not invent distances or say a road is safe to cross). "
+                        + "Warn that camera guidance can miss hazards and end with 'ಎಚ್ಚರಿಕೆಯಿಂದ ಇರಿ' (or 'Be careful').";
+            }
         } else if (full) {
             prompt = "FRESH LIVE FRAME — ignore older scenes completely! In " + lang()
-                    + ", start with 'ನೀವು ಇರುವ ಪರಿಸರ / ಸ್ಥಳ ಹೀಗಿದೆ... ಈ ಕೆಳಗಿನಂತಿದೆ...' (translated if not Kannada), describe obstacles and accurate meter distances ahead, left, and right, and finish with 'ಎಚ್ಚರಿಕೆಯಿಂದ ಇರಿ' (or 'Be careful').";
+                    + ", describe visible obstacles straight ahead, left, and right with rough meter distances only when clearly possible. "
+                    + "Never say a path or road is safe; warn that camera guidance can miss hazards and finish with 'ಎಚ್ಚರಿಕೆಯಿಂದ ಇರಿ' (or 'Be careful').";
         } else {
-            prompt = "FRESH FRAME UPDATE in " + lang() + ": report only new obstacles, exact meter distances, left/right hazards, and end with 'ಎಚ್ಚರಿಕೆಯಿಂದ ಇರಿ' (or 'Be careful').";
+            prompt = "FRESH FRAME UPDATE in " + lang()
+                    + ": report only new obstacles ahead, left, and right with rough meter distances only when clear. "
+                    + "Do not say a path is safe; end with 'ಎಚ್ಚರಿಕೆಯಿಂದ ಇರಿ' (or 'Be careful').";
         }
-        walk.sendText(prompt);
+        final Live session = walk;
+        final long captureSequence = ++walkCaptureSequence;
+        final byte[] freshFrame = data.clone();
+        final String framePrompt = prompt;
+        final int width = size.width, height = size.height;
+        final int quality = seeing ? 64 : 48;
+        new Thread("TV_WalkCapture") {
+            public void run() {
+                Bitmap bitmap = null;
+                Bitmap rotated = null;
+                try {
+                    ByteArrayOutputStream raw = new ByteArrayOutputStream(32768);
+                    if (!new YuvImage(freshFrame, ImageFormat.NV21, width, height, null)
+                            .compressToJpeg(new Rect(0, 0, width, height), 52, raw)) {
+                        throw new IOException("Could not encode camera frame");
+                    }
+                    byte[] jpeg = raw.toByteArray();
+                    bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
+                    if (bitmap == null) throw new IOException("Could not decode camera frame");
+                    Matrix rotation = new Matrix();
+                    rotation.postRotate(90);
+                    float scale = Math.min(1f, 512f / Math.max(bitmap.getWidth(), bitmap.getHeight()));
+                    rotation.postScale(scale, scale);
+                    rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), rotation, true);
+                    ByteArrayOutputStream encoded = new ByteArrayOutputStream(24576);
+                    rotated.compress(Bitmap.CompressFormat.JPEG, quality, encoded);
+                    if (walk == session && session.open && captureSequence == walkCaptureSequence) {
+                        session.sendImageAndPrompt(encoded.toByteArray(), framePrompt);
+                    }
+                } catch (Exception e) {
+                    ui.post(new Runnable() {
+                        public void run() {
+                            if (walk == session) {
+                                waiting = false;
+                                say(t("Camera frame failed. Stop and check the camera.", "ಕ್ಯಾಮೆರಾ ಚಿತ್ರ ಸಿದ್ಧವಾಗಲಿಲ್ಲ. ನಿಲ್ಲಿ ಮತ್ತು ಕ್ಯಾಮೆರಾವನ್ನು ಪರಿಶೀಲಿಸಿ."));
+                            }
+                        }
+                    });
+                } finally {
+                    if (rotated != null && rotated != bitmap) rotated.recycle();
+                    if (bitmap != null) bitmap.recycle();
+                }
+            }
+        }.start();
     }
     public void ready() { say(t("Ready", "ಸಿದ್ಧವಾಗಿದೆ")); waiting = false; deepDone = false; moved = System.currentTimeMillis(); ui.post(loop); }
     public void heard() { }

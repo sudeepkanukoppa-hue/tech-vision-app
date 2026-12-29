@@ -18,15 +18,17 @@ import java.util.*;
 import org.json.*;
 
 /**
- * Standalone Nearby Location Finder (exact port of requested Lua behavior).
- * - GPS + Network location updates (target accuracy: 5m, max wait: 60s, radius: 3000m)
- * - Uses last known location immediately while improving accuracy with GPS
- * - Reverse geocoding via Geocoder for current street address
- * - Overpass API search for shops, amenities, malls, and retail places within 3 km
- * - Haversine distance computation, sorted nearest-first, deduplicated
- * - Recomputes distances on each fix; re-queries Overpass only if moved > 100m
- * - Notification tones on location fix/copy, places found, and errors
- * - Actions: Refresh, Copy All (with Google Maps links), Share, Save TXT, Tap item to open Maps, Bottom-Right Close
+ * Nearby Location Finder with Category Filter & Proximity TTS Alerts (Tech Vision v37.0):
+ * - Merges bus stop proximity alerts from ci/android-apk-build (5503e0c424)
+ * - 4-category Dropdown (Spinner):
+ *     0: All Locations (ಎಲ್ಲಾ ಸ್ಥಳಗಳು)
+ *     1: Bus Stops (ಬಸ್ ನಿಲ್ದಾಣಗಳು)
+ *     2: Malls & Shopping (ಮಾಲ್ & ಶಾಪಿಂಗ್)
+ *     3: Public Buildings (ಸಾರ್ವಜನಿಕ ಕಟ್ಟಡಗಳು)
+ * - Proximity Warning Sound (ToneGenerator.TONE_PROP_BEEP2) + TTS distance announcements
+ *   at 500m, 200m, 100m, 50m, and 2m for Bus Stops AND selected category!
+ * - Preserves GPS+Network 5m accuracy target, Geocoder address, Overpass 3km search,
+ *   Haversine sorting, deduplication, Refresh, Copy All, Share, Save TXT, Maps tap, Bottom-Right Close.
  */
 class NearbyFinder {
     static final int REQ_LOC = 1001;
@@ -34,21 +36,38 @@ class NearbyFinder {
     private static final long MAX_WAIT = 60000L;
     private static final int RADIUS = 3000;
 
+    private static final int MODE_ALL = 0;
+    private static final int MODE_BUS = 1;
+    private static final int MODE_SHOPPING = 2;
+    private static final int MODE_PUBLIC = 3;
+    private static final int[] THRESHOLDS = {500, 200, 100, 50, 2};
+
     static class Place {
+        final String id;
         final String name;
         final double lat;
         final double lon;
         double distance;
         final String category;
         final String address;
+        final boolean isBusStop;
+        final boolean isShopping;
+        final boolean isPublic;
+        double lastDistance = Double.NaN;
+        final Set<Integer> announced = new HashSet<Integer>();
 
-        Place(String name, double lat, double lon, double distance, String category, String address) {
+        Place(String id, String name, double lat, double lon, double distance,
+              String category, String address, boolean isBusStop, boolean isShopping, boolean isPublic) {
+            this.id = id;
             this.name = name;
             this.lat = lat;
             this.lon = lon;
             this.distance = distance;
             this.category = category;
             this.address = address;
+            this.isBusStop = isBusStop;
+            this.isShopping = isShopping;
+            this.isPublic = isPublic;
         }
     }
 
@@ -59,7 +78,9 @@ class NearbyFinder {
     private LocationListener locationListener;
     private Runnable timeoutTask;
 
-    private final List<Place> places = new ArrayList<Place>();
+    private final List<Place> allPlaces = new ArrayList<Place>();
+    private final List<Place> visiblePlaces = new ArrayList<Place>();
+    private final Map<String, Place> alertState = new HashMap<String, Place>();
     private boolean hasLat;
     private double currentLat, currentLon;
     private String currentAddress = "Address not available";
@@ -69,8 +90,15 @@ class NearbyFinder {
     private boolean hasLastSearch;
     private double lastSearchLat, lastSearchLon;
 
+    private int selectedMode = MODE_ALL;
+    private boolean proximityMonitoring, pendingAlertStart, initializingSpinner = true;
+    private long lastListUpdateAt;
+    private int searchToken;
+
     private TextView statusText;
     private ArrayAdapter<String> adapter;
+    private Spinner modeSpinner;
+    private Button alertButton;
     private boolean active;
 
     // Lazy constructor — never call Context methods before open()
@@ -80,11 +108,12 @@ class NearbyFinder {
 
     void open() {
         active = true;
+        initializingSpinner = true;
         if (lm == null) {
             try { lm = (LocationManager) a.getSystemService(Context.LOCATION_SERVICE); } catch (Throwable ignored) { }
         }
         if (tone == null) {
-            try { tone = new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80); } catch (Throwable ignored) { }
+            try { tone = new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90); } catch (Throwable ignored) { }
         }
 
         LinearLayout content = new LinearLayout(a);
@@ -92,7 +121,7 @@ class NearbyFinder {
         content.setPadding(Ui.dp(a, 12), Ui.dp(a, 10), Ui.dp(a, 12), Ui.dp(a, 6));
 
         TextView title = new TextView(a);
-        title.setText("Nearby Location Finder");
+        title.setText(Ui.t(a, "Nearby Location Finder", "ನಿಯರ್‌ಬೈ ಲೊಕೇಶನ್ ಫೈಂಡರ್"));
         title.setTextSize(22);
         title.setTextColor(0xFF4FC3F7);
         title.setTypeface(null, Typeface.BOLD);
@@ -101,11 +130,85 @@ class NearbyFinder {
         content.addView(title);
 
         statusText = new TextView(a);
-        statusText.setText("Press Refresh to get your current location.");
-        statusText.setTextSize(15);
+        statusText.setText(Ui.t(a, "Press Refresh to get your current location.", "ನಿಮ್ಮ ಸ್ಥಳ ಪಡೆಯಲು Refresh ಒತ್ತಿ."));
+        statusText.setTextSize(14);
         statusText.setTextColor(0xFFCFD8DC);
-        statusText.setPadding(Ui.dp(a, 4), Ui.dp(a, 4), Ui.dp(a, 4), Ui.dp(a, 8));
+        statusText.setPadding(Ui.dp(a, 4), Ui.dp(a, 2), Ui.dp(a, 4), Ui.dp(a, 6));
         content.addView(statusText);
+
+        // 4-Category Dropdown (Spinner)
+        LinearLayout modeRow = new LinearLayout(a);
+        modeRow.setOrientation(LinearLayout.HORIZONTAL);
+        modeRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView modeLabel = new TextView(a);
+        modeLabel.setText(Ui.t(a, "Category: ", "ವಿಭಾಗ: "));
+        modeLabel.setTextColor(Color.WHITE);
+        modeLabel.setTextSize(14);
+        modeRow.addView(modeLabel, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(a, 46)));
+
+        modeSpinner = new Spinner(a);
+        String[] modeItems = {
+                Ui.t(a, "All Locations", "ಎಲ್ಲಾ ಸ್ಥಳಗಳು (All Locations)"),
+                Ui.t(a, "Bus Stops", "ಬಸ್ ನಿಲ್ದಾಣಗಳು (Bus Stops)"),
+                Ui.t(a, "Malls & Shopping", "ಮಾಲ್ & ಶಾಪಿಂಗ್ (Malls & Shopping)"),
+                Ui.t(a, "Public Buildings", "ಸಾರ್ವಜನಿಕ ಕಟ್ಟಡಗಳು (Public Buildings)")
+        };
+        ArrayAdapter<String> modeAdapter = new ArrayAdapter<String>(a, android.R.layout.simple_spinner_item, modeItems) {
+            @Override public View getView(int position, View convertView, ViewGroup parent) {
+                View v = super.getView(position, convertView, parent);
+                if (v instanceof TextView) {
+                    ((TextView) v).setTextColor(Color.WHITE);
+                    ((TextView) v).setTextSize(14);
+                }
+                return v;
+            }
+        };
+        modeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        modeSpinner.setAdapter(modeAdapter);
+        modeSpinner.setSelection(selectedMode);
+        modeSpinner.setBackground(Ui.roundStroke(0xFF1E3A5F, 0xFF4FC3F7, 1, 8, a));
+        modeSpinner.setContentDescription(Ui.t(a, "Filter nearby places category", "ಹತ್ತಿರದ ಸ್ಥಳಗಳ ವಿಭಾಗ ಆಯ್ಕೆಮಾಡಿ"));
+        modeSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (initializingSpinner) {
+                    initializingSpinner = false;
+                    return;
+                }
+                selectedMode = position;
+                applyFilterAndSort();
+                updateList();
+                updateAlertButton();
+                if (proximityMonitoring) {
+                    String catName = modeTitle(selectedMode);
+                    showStatus(Ui.t(a, "Monitoring proximity alerts: " + catName,
+                            "ಸಾಮೀಪ್ಯ ಎಚ್ಚರಿಕೆ ಚಾಲನೆಯಲ್ಲಿದೆ: " + catName));
+                    Ui.speakAnnouncement(a, Ui.t(a, "Filter: " + catName, "ವಿಭಾಗ: " + catName));
+                }
+                if (hasLat && !searching) {
+                    checkProximityAlerts();
+                }
+            }
+            public void onNothingSelected(AdapterView<?> parent) { }
+        });
+        modeRow.addView(modeSpinner, new LinearLayout.LayoutParams(0, Ui.dp(a, 46), 1f));
+        content.addView(modeRow);
+
+        // Proximity Alerts Toggle (500m, 200m, 100m, 50m, 2m warning tone + TTS)
+        alertButton = Ui.styledButton(a,
+                Ui.t(a, "▶ Start Proximity Alerts (500m–2m)", "▶ ದೂರದ ಎಚ್ಚರಿಕೆ ಪ್ರಾರಂಭಿಸಿ (500m–2m)"),
+                0xFF8E24AA, Color.WHITE, new Runnable() {
+                    public void run() {
+                        if (proximityMonitoring) stopProximityMonitoring(true);
+                        else startProximityMonitoring();
+                    }
+                });
+        LinearLayout.LayoutParams abp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, 46));
+        abp.topMargin = Ui.dp(a, 6);
+        abp.bottomMargin = Ui.dp(a, 6);
+        content.addView(alertButton, abp);
+        updateAlertButton();
 
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         bp.setMargins(Ui.dp(a, 3), 0, Ui.dp(a, 3), Ui.dp(a, 6));
@@ -148,8 +251,8 @@ class NearbyFinder {
             public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
                 if (position >= 6) {
                     int index = (position - 6) / 3;
-                    if (index >= 0 && index < places.size()) {
-                        openPlace(places.get(index));
+                    if (index >= 0 && index < visiblePlaces.size()) {
+                        openPlace(visiblePlaces.get(index));
                     }
                 } else if (position == 1 && hasLat) {
                     openMapsUri(currentLat, currentLon);
@@ -172,18 +275,35 @@ class NearbyFinder {
         refresh();
     }
 
+    private String modeTitle(int mode) {
+        if (mode == MODE_BUS) return Ui.t(a, "Bus Stops", "ಬಸ್ ನಿಲ್ದಾಣಗಳು");
+        if (mode == MODE_SHOPPING) return Ui.t(a, "Malls & Shopping", "ಮಾಲ್ & ಶಾಪಿಂಗ್");
+        if (mode == MODE_PUBLIC) return Ui.t(a, "Public Buildings", "ಸಾರ್ವಜನಿಕ ಕಟ್ಟಡಗಳು");
+        return Ui.t(a, "All Locations", "ಎಲ್ಲಾ ಸ್ಥಳಗಳು");
+    }
+
     void onPermissionResult(int requestCode) {
         if (!active || requestCode != REQ_LOC) return;
         if (hasPermission()) {
-            startGPS();
+            if (pendingAlertStart) {
+                pendingAlertStart = false;
+                startProximityMonitoring();
+            } else {
+                startGPS();
+            }
         } else {
-            showStatus("Location permission denied. Allow location permission in App Settings.");
-            Toast.makeText(a, "Location permission is required", Toast.LENGTH_LONG).show();
+            pendingAlertStart = false;
+            showStatus(Ui.t(a, "Location permission denied. Allow location permission in App Settings.",
+                    "ಲೊಕೇಶನ್ ಅನುಮತಿ ನಿರಾಕರಿಸಲಾಗಿದೆ. ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ಅನುಮತಿ ನೀಡಿ."));
+            Toast.makeText(a, Ui.t(a, "Location permission is required", "ಲೊಕೇಶನ್ ಅನುಮತಿ ಅಗತ್ಯವಿದೆ"), Toast.LENGTH_LONG).show();
         }
     }
 
     void close() {
         active = false;
+        proximityMonitoring = false;
+        pendingAlertStart = false;
+        searchToken++;
         cancelTimeout();
         stopGPS();
         if (tone != null) {
@@ -199,6 +319,8 @@ class NearbyFinder {
                 tone.startTone(ToneGenerator.TONE_PROP_ACK, 180);
             } else if ("found".equals(kind)) {
                 tone.startTone(ToneGenerator.TONE_PROP_BEEP, 250);
+            } else if ("alert".equals(kind)) {
+                tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 380);
             } else {
                 tone.startTone(ToneGenerator.TONE_PROP_NACK, 180);
             }
@@ -231,7 +353,46 @@ class NearbyFinder {
         return String.format(Locale.US, "%.2f km", m / 1000.0);
     }
 
+    private static boolean isBusStopTags(JSONObject tags) {
+        String highway = tags.optString("highway", "");
+        String amenity = tags.optString("amenity", "");
+        String pt = tags.optString("public_transport", "");
+        String bus = tags.optString("bus", "");
+        return "bus_stop".equals(highway) || "bus_station".equals(amenity)
+                || ("platform".equals(pt) && "yes".equals(bus));
+    }
+
+    private static boolean isShoppingTags(JSONObject tags) {
+        String shop = tags.optString("shop", "");
+        String leisure = tags.optString("leisure", "");
+        String landuse = tags.optString("landuse", "");
+        String amenity = tags.optString("amenity", "");
+        String building = tags.optString("building", "");
+        return shop.length() > 0 || "mall".equals(leisure) || "retail".equals(landuse)
+                || "marketplace".equals(amenity) || "retail".equals(building) || "commercial".equals(building);
+    }
+
+    private static boolean isPublicTags(JSONObject tags) {
+        String amenity = tags.optString("amenity", "");
+        String office = tags.optString("office", "");
+        String building = tags.optString("building", "");
+        if ("government".equals(office) || "public".equals(building) || "civic".equals(building)
+                || "hospital".equals(building) || "school".equals(building) || "university".equals(building)) {
+            return true;
+        }
+        return "hospital".equals(amenity) || "clinic".equals(amenity) || "pharmacy".equals(amenity)
+                || "police".equals(amenity) || "school".equals(amenity) || "college".equals(amenity)
+                || "university".equals(amenity) || "post_office".equals(amenity) || "bank".equals(amenity)
+                || "atm".equals(amenity) || "townhall".equals(amenity) || "courthouse".equals(amenity)
+                || "library".equals(amenity) || "community_centre".equals(amenity) || "fire_station".equals(amenity)
+                || "place_of_worship".equals(amenity);
+    }
+
     private static String category(JSONObject tags) {
+        if ("bus_stop".equals(tags.optString("highway", ""))
+                || ("platform".equals(tags.optString("public_transport", "")) && "yes".equals(tags.optString("bus", "")))) {
+            return "Bus Stop";
+        }
         String v = tags.optString("shop", "");
         if (v.length() > 0) return "Shop - " + v;
 
@@ -247,11 +408,20 @@ class NearbyFinder {
         if ("cafe".equals(v)) return "Cafe";
         if ("school".equals(v)) return "School";
         if ("college".equals(v)) return "College";
+        if ("university".equals(v)) return "University";
         if ("post_office".equals(v)) return "Post Office";
         if ("fuel".equals(v)) return "Petrol Bunk";
+        if ("townhall".equals(v)) return "Town Hall / Govt";
+        if ("courthouse".equals(v)) return "Courthouse";
+        if ("library".equals(v)) return "Library";
+        if ("community_centre".equals(v)) return "Community Centre";
+        if ("fire_station".equals(v)) return "Fire Station";
         if ("place_of_worship".equals(v)) return "Place of Worship";
         if ("marketplace".equals(v)) return "Market";
         if (v.length() > 0) return v;
+
+        v = tags.optString("office", "");
+        if ("government".equals(v)) return "Government Office";
 
         v = tags.optString("leisure", "");
         if ("mall".equals(v)) return "Mall";
@@ -279,6 +449,26 @@ class NearbyFinder {
         return sb.length() > 0 ? sb.toString() : "Address not available";
     }
 
+    private boolean matchesSelectedMode(Place p) {
+        if (selectedMode == MODE_BUS) return p.isBusStop;
+        if (selectedMode == MODE_SHOPPING) return p.isShopping;
+        if (selectedMode == MODE_PUBLIC) return p.isPublic;
+        return true;
+    }
+
+    private void applyFilterAndSort() {
+        visiblePlaces.clear();
+        for (Place p : allPlaces) {
+            if (hasLat) p.distance = distance(currentLat, currentLon, p.lat, p.lon);
+            if (matchesSelectedMode(p)) visiblePlaces.add(p);
+        }
+        Collections.sort(visiblePlaces, new Comparator<Place>() {
+            public int compare(Place p1, Place p2) {
+                return Double.compare(p1.distance, p2.distance);
+            }
+        });
+    }
+
     private void updateList() {
         handler.post(new Runnable() {
             public void run() {
@@ -294,26 +484,18 @@ class NearbyFinder {
                 adapter.add(String.format(Locale.US, "Latitude: %.6f | Longitude: %.6f", currentLat, currentLon));
                 adapter.add("GPS accuracy: " + String.format(Locale.US, "%.0f metres", accuracy));
                 adapter.add(" ");
-                adapter.add("NEARBY PLACES: " + places.size());
-                for (int i = 0; i < places.size(); i++) {
-                    Place p = places.get(i);
-                    adapter.add((i + 1) + ". " + p.name + " | " + formatDistance(p.distance));
-                    adapter.add("   " + p.category);
-                    adapter.add("   " + p.address);
+                adapter.add(modeTitle(selectedMode).toUpperCase(Locale.US) + ": " + visiblePlaces.size());
+                if (visiblePlaces.isEmpty()) {
+                    adapter.add("No matching places within 3 km.");
+                } else {
+                    for (int i = 0; i < visiblePlaces.size(); i++) {
+                        Place p = visiblePlaces.get(i);
+                        adapter.add((i + 1) + ". " + p.name + " | " + formatDistance(p.distance));
+                        adapter.add("   " + p.category);
+                        adapter.add("   " + p.address);
+                    }
                 }
                 adapter.notifyDataSetChanged();
-            }
-        });
-    }
-
-    private void recomputeDistances() {
-        if (!hasLat) return;
-        for (Place p : places) {
-            p.distance = distance(currentLat, currentLon, p.lat, p.lon);
-        }
-        Collections.sort(places, new Comparator<Place>() {
-            public int compare(Place p1, Place p2) {
-                return Double.compare(p1.distance, p2.distance);
             }
         });
     }
@@ -323,8 +505,11 @@ class NearbyFinder {
         currentLat = loc.getLatitude();
         currentLon = loc.getLongitude();
         accuracy = loc.hasAccuracy() ? loc.getAccuracy() : 0f;
-        recomputeDistances();
-        updateList();
+        applyFilterAndSort();
+        if (!proximityMonitoring || System.currentTimeMillis() - lastListUpdateAt >= 2500L) {
+            lastListUpdateAt = System.currentTimeMillis();
+            updateList();
+        }
     }
 
     private String getAddress(double lat, double lon) {
@@ -350,40 +535,46 @@ class NearbyFinder {
     }
 
     private void searchNearby(final double lat, final double lon) {
-        showStatus("Searching nearby shops, malls, banks and places...");
+        final int token = ++searchToken;
+        showStatus(Ui.t(a, "Searching nearby locations, bus stops, malls & public buildings...",
+                "ಹತ್ತಿರದ ಸ್ಥಳಗಳು, ಬಸ್ ನಿಲ್ದಾಣ, ಮಾಲ್ ಮತ್ತು ಸಾರ್ವಜನಿಕ ಕಟ್ಟಡಗಳನ್ನು ಹುಡುಕುತ್ತಿದೆ..."));
         hasLastSearch = true;
         lastSearchLat = lat;
         lastSearchLon = lon;
 
-        new Thread() {
+        new Thread("TV_NearbySearch") {
             public void run() {
                 List<Place> found = new ArrayList<Place>();
                 boolean success = false;
                 String err = "";
+                HttpURLConnection con = null;
+                BufferedReader reader = null;
                 try {
-                    String q = "[out:json][timeout:30];("
+                    String q = "[out:json][timeout:25];("
+                            + "nwr(around:" + RADIUS + "," + lat + "," + lon + ")[highway=bus_stop];"
+                            + "nwr(around:" + RADIUS + "," + lat + "," + lon + ")[public_transport=platform][bus=yes];"
                             + "nwr(around:" + RADIUS + "," + lat + "," + lon + ")[shop];"
                             + "nwr(around:" + RADIUS + "," + lat + "," + lon
-                            + ")[amenity~\"bank|atm|hospital|clinic|pharmacy|police|bus_station|restaurant|cafe|school|college|post_office|fuel|place_of_worship|marketplace\"];"
+                            + ")[amenity~\"bank|atm|hospital|clinic|pharmacy|police|bus_station|restaurant|cafe|school|college|university|post_office|fuel|townhall|courthouse|library|community_centre|fire_station|place_of_worship|marketplace\"];"
+                            + "nwr(around:" + RADIUS + "," + lat + "," + lon + ")[office=government];"
                             + "nwr(around:" + RADIUS + "," + lat + "," + lon + ")[leisure=mall];"
                             + "nwr(around:" + RADIUS + "," + lat + "," + lon + ")[landuse=retail];"
+                            + "nwr(around:" + RADIUS + "," + lat + "," + lon + ")[building~\"public|civic|retail|commercial\"];"
                             + ");out center tags;";
                     String encoded = URLEncoder.encode(q, "UTF-8");
                     URL url = new URL("https://overpass-api.de/api/interpreter?data=" + encoded);
-                    HttpURLConnection con = (HttpURLConnection) url.openConnection();
-                    con.setConnectTimeout(20000);
-                    con.setReadTimeout(45000);
-                    con.setRequestProperty("User-Agent", "TechVision-NearbyFinder/1.0");
+                    con = (HttpURLConnection) url.openConnection();
+                    con.setConnectTimeout(15000);
+                    con.setReadTimeout(35000);
+                    con.setRequestProperty("User-Agent", "TechVision-NearbyFinder/2.0");
                     con.setRequestMethod("GET");
 
-                    BufferedReader reader = new BufferedReader(new InputStreamReader(con.getInputStream(), "UTF-8"));
+                    reader = new BufferedReader(new InputStreamReader(con.getInputStream(), "UTF-8"));
                     StringBuilder builder = new StringBuilder();
                     String line;
                     while ((line = reader.readLine()) != null) {
                         builder.append(line);
                     }
-                    reader.close();
-                    con.disconnect();
 
                     JSONObject json = new JSONObject(builder.toString());
                     JSONArray elements = json.getJSONArray("elements");
@@ -392,7 +583,15 @@ class NearbyFinder {
                         JSONObject obj = elements.getJSONObject(i);
                         JSONObject tags = obj.optJSONObject("tags");
                         if (tags == null) continue;
+                        boolean bus = isBusStopTags(tags);
+                        boolean shop = isShoppingTags(tags);
+                        boolean pub = isPublicTags(tags);
                         String name = tags.optString("name", "").trim();
+                        if (name.length() == 0) name = tags.optString("local_name", "").trim();
+                        if (name.length() == 0 && bus) {
+                            name = tags.optString("ref", "").trim();
+                            if (name.length() == 0) name = "Unnamed bus stop";
+                        }
                         if (name.length() == 0) continue;
 
                         double plat = obj.optDouble("lat", -999);
@@ -404,19 +603,23 @@ class NearbyFinder {
                         }
                         if (plat == -999 || plon == -999) continue;
 
-                        String key = name + "_" + String.format(Locale.US, "%.5f", plat)
-                                + "_" + String.format(Locale.US, "%.5f", plon);
+                        String key = name.toLowerCase(Locale.US) + "_"
+                                + String.format(Locale.US, "%.4f_%.4f", plat, plon);
                         if (seen.add(key)) {
                             found.add(new Place(
-                                    name, plat, plon,
+                                    key, name, plat, plon,
                                     distance(lat, lon, plat, plon),
                                     category(tags),
-                                    addressFromTags(tags)));
+                                    addressFromTags(tags),
+                                    bus, shop, pub));
                         }
                     }
                     success = true;
                 } catch (Throwable e) {
                     err = String.valueOf(e.getMessage());
+                } finally {
+                    if (reader != null) try { reader.close(); } catch (IOException ignored) { }
+                    if (con != null) con.disconnect();
                 }
 
                 final boolean ok = success;
@@ -424,15 +627,27 @@ class NearbyFinder {
                 final List<Place> finalFound = found;
                 handler.post(new Runnable() {
                     public void run() {
+                        if (token != searchToken) return;
                         searching = false;
                         if (!active) return;
                         if (ok) {
-                            places.clear();
-                            places.addAll(finalFound);
-                            recomputeDistances();
+                            List<Place> refreshed = new ArrayList<Place>();
+                            for (Place cand : finalFound) {
+                                Place existing = alertState.get(cand.id);
+                                if (existing == null) {
+                                    existing = cand;
+                                    alertState.put(cand.id, existing);
+                                }
+                                refreshed.add(existing);
+                            }
+                            allPlaces.clear();
+                            allPlaces.addAll(refreshed);
+                            applyFilterAndSort();
                             updateList();
-                            showStatus("Found " + places.size() + " nearby places.");
-                            speakSound(places.size() > 0 ? "found" : "error");
+                            showStatus(String.format(Locale.US, "Found %d places (%s: %d).",
+                                    allPlaces.size(), modeTitle(selectedMode), visiblePlaces.size()));
+                            speakSound(visiblePlaces.size() > 0 ? "found" : "error");
+                            if (proximityMonitoring) checkProximityAlerts();
                         } else {
                             showStatus("Nearby search failed: " + finalErr);
                             speakSound("error");
@@ -445,6 +660,150 @@ class NearbyFinder {
                 });
             }
         }.start();
+    }
+
+    /** Fires warning tone + TTS distance announcement at 500m, 200m, 100m, 50m, and 2m. */
+    private void checkProximityAlerts() {
+        if (!proximityMonitoring || visiblePlaces.isEmpty() || accuracy <= 0f || accuracy > 50f) return;
+        Place nearest = visiblePlaces.get(0);
+        double d = nearest.distance;
+        int reached = 0;
+        if (Double.isNaN(nearest.lastDistance)) {
+            if (d <= 500.0) {
+                reached = d <= 2.0 ? 2 : d <= 50.0 ? 50 : d <= 100.0 ? 100 : d <= 200.0 ? 200 : 500;
+                for (int th : THRESHOLDS) if (th >= reached) nearest.announced.add(th);
+            }
+        } else if (d < nearest.lastDistance) {
+            for (int th : THRESHOLDS) {
+                if (nearest.lastDistance > th && d <= th && !nearest.announced.contains(th)) {
+                    reached = th;
+                }
+            }
+            if (reached > 0) {
+                for (int th : THRESHOLDS) {
+                    if (th >= reached && nearest.lastDistance > th && d <= reached) {
+                        nearest.announced.add(th);
+                    }
+                }
+            }
+        }
+        nearest.lastDistance = d;
+        if (reached > 0) announceProximity(nearest, reached);
+    }
+
+    private void announceProximity(Place p, int threshold) {
+        String displayName = "Unnamed bus stop".equals(p.name)
+                ? Ui.t(a, "unnamed bus stop", "ಹೆಸರಿಲ್ಲದ ಬಸ್ ನಿಲ್ದಾಣ") : p.name;
+        String label = p.isBusStop ? Ui.t(a, "Bus stop nearby", "ಹತ್ತಿರದಲ್ಲಿ ಬಸ್ ನಿಲ್ದಾಣವಿದೆ")
+                : p.isShopping ? Ui.t(a, "Shopping place nearby", "ಹತ್ತಿರದಲ್ಲಿ ಮಾಲ್/ಶಾಪಿಂಗ್ ಸ್ಥಳವಿದೆ")
+                : p.isPublic ? Ui.t(a, "Public building nearby", "ಹತ್ತಿರದಲ್ಲಿ ಸಾರ್ವಜನಿಕ ಕಟ್ಟಡವಿದೆ")
+                : Ui.t(a, "Place nearby", "ಹತ್ತಿರದಲ್ಲಿ ಸ್ಥಳವಿದೆ");
+        String distanceText;
+        if (threshold <= 2) {
+            distanceText = Ui.t(a,
+                    "about 2 metres away — you have nearly arrived (GPS accuracy ±" + Math.round(accuracy) + " m)",
+                    "ಸುಮಾರು 2 ಮೀಟರ್ ದೂರದಲ್ಲಿದೆ — ನೀವು ತಲುಪುತ್ತಿದ್ದೀರಿ (GPS ನಿಖರತೆ ±" + Math.round(accuracy) + " ಮೀ)");
+        } else {
+            distanceText = Ui.t(a,
+                    "about " + threshold + " metres away (GPS accuracy ±" + Math.round(accuracy) + " m)",
+                    "ಸುಮಾರು " + threshold + " ಮೀಟರ್ ದೂರದಲ್ಲಿದೆ (GPS ನಿಖರತೆ ±" + Math.round(accuracy) + " ಮೀ)");
+        }
+        final String message = label + ". " + displayName + " — " + distanceText + ".";
+        speakSound("alert");
+        showStatus(message);
+        handler.postDelayed(new Runnable() {
+            public void run() {
+                if (active && proximityMonitoring) Ui.speakAnnouncement(a, message);
+            }
+        }, 420L);
+    }
+
+    private void updateAlertButton() {
+        if (alertButton == null) return;
+        alertButton.setText(proximityMonitoring
+                ? Ui.t(a, "■ Stop Proximity Alerts", "■ ದೂರದ ಎಚ್ಚರಿಕೆ ನಿಲ್ಲಿಸಿ")
+                : Ui.t(a, "▶ Start Proximity Alerts (500m–2m)", "▶ ದೂರದ ಎಚ್ಚರಿಕೆ ಪ್ರಾರಂಭಿಸಿ (500m–2m)"));
+        alertButton.setBackground(Ui.round(proximityMonitoring ? 0xFFC62828 : 0xFF8E24AA, 10, a));
+    }
+
+    private void startProximityMonitoring() {
+        if (!active) return;
+        if (!hasPermission()) {
+            pendingAlertStart = true;
+            showStatus(Ui.t(a, "Allow location permission to start proximity alerts.",
+                    "ದೂರದ ಎಚ್ಚರಿಕೆಗಾಗಿ ಲೊಕೇಶನ್ ಅನುಮತಿ ನೀಡಿ."));
+            a.requestPermissions(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+            }, REQ_LOC);
+            return;
+        }
+        pendingAlertStart = false;
+        cancelTimeout();
+        stopGPS();
+        proximityMonitoring = true;
+        updateAlertButton();
+        showStatus(Ui.t(a, "Proximity alerts ON (500m, 200m, 100m, 50m, 2m) for " + modeTitle(selectedMode),
+                "ದೂರದ ಎಚ್ಚರಿಕೆ ಆನ್ (500m, 200m, 100m, 50m, 2m): " + modeTitle(selectedMode)));
+        Ui.speakAnnouncement(a, Ui.t(a, "Proximity alerts started for " + modeTitle(selectedMode),
+                modeTitle(selectedMode) + " ದೂರದ ಎಚ್ಚರಿಕೆ ಪ್ರಾರಂಭವಾಗಿದೆ"));
+
+        if (lm == null) {
+            try { lm = (LocationManager) a.getSystemService(Context.LOCATION_SERVICE); } catch (Throwable ignored) { }
+        }
+        if (lm == null) {
+            stopProximityMonitoring(false);
+            showStatus("Location service unavailable.");
+            return;
+        }
+        locationListener = new LocationListener() {
+            public void onLocationChanged(Location location) {
+                if (!active || !proximityMonitoring || location == null || !location.hasAccuracy()) return;
+                applyLocation(location);
+                if (!hasLastSearch || distance(lastSearchLat, lastSearchLon, currentLat, currentLon) > 250.0) {
+                    runSearch();
+                } else {
+                    checkProximityAlerts();
+                }
+            }
+            public void onProviderDisabled(String provider) {
+                showStatus(Ui.t(a, "Location is disabled. Enable GPS.", "ಲೊಕೇಶನ್ ಆಫ್ ಆಗಿದೆ. GPS ಆನ್ ಮಾಡಿ."));
+            }
+            public void onProviderEnabled(String provider) {
+                showStatus(Ui.t(a, "Location enabled. Waiting for GPS...", "ಲೊಕೇಶನ್ ಆನ್ ಆಗಿದೆ. GPS ಕಾಯುತ್ತಿದೆ..."));
+            }
+            public void onStatusChanged(String provider, int status, Bundle extras) { }
+        };
+        try {
+            boolean requested = false;
+            try {
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, locationListener, Looper.getMainLooper());
+                requested = true;
+            } catch (Throwable ignored) { }
+            try {
+                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1000L, 0f, locationListener, Looper.getMainLooper());
+                requested = true;
+            } catch (Throwable ignored) { }
+            if (!requested) throw new IllegalStateException("No location provider is available");
+        } catch (Throwable e) {
+            stopProximityMonitoring(false);
+            showStatus("GPS error: " + e.getMessage());
+        }
+        if (hasLat && !allPlaces.isEmpty()) checkProximityAlerts();
+        else if (hasLat) runSearch();
+    }
+
+    private void stopProximityMonitoring(boolean announce) {
+        boolean was = proximityMonitoring;
+        proximityMonitoring = false;
+        pendingAlertStart = false;
+        cancelTimeout();
+        stopGPS();
+        updateAlertButton();
+        if (announce && was) {
+            showStatus(Ui.t(a, "Proximity alerts stopped.", "ದೂರದ ಎಚ್ಚರಿಕೆ ನಿಲ್ಲಿಸಲಾಗಿದೆ."));
+            Ui.speakAnnouncement(a, Ui.t(a, "Proximity alerts stopped.", "ದೂರದ ಎಚ್ಚರಿಕೆ ನಿಲ್ಲಿಸಲಾಗಿದೆ."));
+        }
     }
 
     private void stopGPS() {
@@ -479,7 +838,7 @@ class NearbyFinder {
 
         final double lat = currentLat;
         final double lon = currentLon;
-        new Thread() {
+        new Thread("TV_Geocoder") {
             public void run() {
                 final String addr = getAddress(lat, lon);
                 handler.post(new Runnable() {
@@ -495,7 +854,7 @@ class NearbyFinder {
         if (!hasLastSearch || distance(lastSearchLat, lastSearchLon, lat, lon) > 100.0) {
             runSearch();
         } else {
-            showStatus(String.format(Locale.US, "Done. Accuracy %.0f m. %d places.", accuracy, places.size()));
+            showStatus(String.format(Locale.US, "Done. Accuracy %.0f m. %d places.", accuracy, visiblePlaces.size()));
         }
     }
 
@@ -506,7 +865,8 @@ class NearbyFinder {
         bestLoc = null;
         bestStale = false;
         hasLat = false;
-        places.clear();
+        allPlaces.clear();
+        visiblePlaces.clear();
         hasLastSearch = false;
         currentAddress = "Getting address...";
         accuracy = 0f;
@@ -522,9 +882,7 @@ class NearbyFinder {
         try {
             try {
                 Location last = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER);
-                if (last == null) {
-                    last = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
-                }
+                if (last == null) last = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
                 if (last != null) {
                     bestLoc = last;
                     bestStale = true;
@@ -543,9 +901,7 @@ class NearbyFinder {
                         bestStale = false;
                         applyLocation(location);
                     }
-                    if (!hasLastSearch) {
-                        runSearch();
-                    }
+                    if (!hasLastSearch) runSearch();
                     if (bestLoc.getAccuracy() <= TARGET_ACC) {
                         finishFix();
                     } else {
@@ -590,6 +946,11 @@ class NearbyFinder {
     }
 
     private void refresh() {
+        if (proximityMonitoring) {
+            if (hasLat) runSearch();
+            else startProximityMonitoring();
+            return;
+        }
         if (!hasPermission()) {
             showStatus("Please allow location permission, then press Refresh.");
             a.requestPermissions(new String[]{
@@ -604,27 +965,24 @@ class NearbyFinder {
     private String buildReport(boolean forShare) {
         StringBuilder sb = new StringBuilder();
         if (forShare) {
-            sb.append("My Current Location\n");
-            sb.append(currentAddress).append("\n");
+            sb.append("My Current Location\n").append(currentAddress).append("\n");
             sb.append("Latitude: ").append(currentLat).append("\n");
             sb.append("Longitude: ").append(currentLon).append("\n\n");
-            sb.append("Nearby Places:\n");
-            for (int i = 0; i < places.size(); i++) {
-                Place p = places.get(i);
+            sb.append(modeTitle(selectedMode)).append(":\n");
+            for (int i = 0; i < visiblePlaces.size(); i++) {
+                Place p = visiblePlaces.get(i);
                 sb.append(i + 1).append(". ").append(p.name).append(" - ").append(formatDistance(p.distance)).append("\n");
-                sb.append(p.category).append("\n");
-                sb.append(p.address).append("\n");
+                sb.append(p.category).append("\n").append(p.address).append("\n");
                 sb.append("https://www.google.com/maps/search/?api=1&query=").append(p.lat).append(",").append(p.lon).append("\n\n");
             }
         } else {
-            sb.append("CURRENT LOCATION\n");
-            sb.append(currentAddress).append("\n");
+            sb.append("CURRENT LOCATION\n").append(currentAddress).append("\n");
             sb.append(String.format(Locale.US, "Latitude: %.6f\n", currentLat));
             sb.append(String.format(Locale.US, "Longitude: %.6f\n", currentLon));
             sb.append("GPS accuracy: ").append(formatDistance(accuracy)).append("\n\n");
-            sb.append("NEARBY PLACES\n");
-            for (int i = 0; i < places.size(); i++) {
-                Place p = places.get(i);
+            sb.append(modeTitle(selectedMode).toUpperCase(Locale.US)).append("\n");
+            for (int i = 0; i < visiblePlaces.size(); i++) {
+                Place p = visiblePlaces.get(i);
                 sb.append(i + 1).append(". ").append(p.name).append("\n");
                 sb.append("Category: ").append(p.category).append("\n");
                 sb.append("Distance: ").append(formatDistance(p.distance)).append("\n");
@@ -640,11 +998,8 @@ class NearbyFinder {
             Toast.makeText(a, "Location is not available yet", Toast.LENGTH_SHORT).show();
             return;
         }
-        String text = buildReport(false);
         ClipboardManager cb = (ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
-        if (cb != null) {
-            cb.setPrimaryClip(ClipData.newPlainText("Nearby Locations", text));
-        }
+        if (cb != null) cb.setPrimaryClip(ClipData.newPlainText("Nearby Locations", buildReport(false)));
         Toast.makeText(a, "All location details copied", Toast.LENGTH_SHORT).show();
         speakSound("location");
     }

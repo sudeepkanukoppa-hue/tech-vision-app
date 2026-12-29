@@ -90,36 +90,38 @@ jobs:
           unzip -l "$APK" | grep "traineddata"
           echo "=== Bundled native OCR libs ==="
           unzip -l "$APK" | grep -E "libtesseract|libleptonica|libmlkit" || true
-          cp "$APK" TechVision-v36-OfflineOCR.apk
-          ls -lh TechVision-v36-OfflineOCR.apk
-          SHA="$(sha256sum TechVision-v36-OfflineOCR.apk | awk '{print $1}')"
-          SIZE="$(du -h TechVision-v36-OfflineOCR.apk | awk '{print $1}')"
+          cp "$APK" TechVision-v37-OfflineOCR.apk
+          ls -lh TechVision-v37-OfflineOCR.apk
+          SHA="$(sha256sum TechVision-v37-OfflineOCR.apk | awk '{print $1}')"
+          SIZE="$(du -h TechVision-v37-OfflineOCR.apk | awk '{print $1}')"
           echo "APK_SHA256=$SHA" >> "$GITHUB_ENV"
           echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
 
-      - name: Upload TechVision-v36-OfflineOCR.apk artifact
+      - name: Upload TechVision-v37-OfflineOCR.apk artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TechVision-v36-OfflineOCR-APK
-          path: TechVision-v36-OfflineOCR.apk
+          name: TechVision-v37-OfflineOCR-APK
+          path: TechVision-v37-OfflineOCR.apk
           retention-days: 30
 
       - name: Publish direct APK download as GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v36.0-offline-ocr"
+          TAG="v37.0-offline-ocr"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" TechVision-v36-OfflineOCR.apk --clobber
+            gh release upload "$TAG" TechVision-v37-OfflineOCR.apk --clobber
           else
-            gh release create "$TAG" TechVision-v36-OfflineOCR.apk \
-              --title "Tech Vision v36.0 — Open With PDF/Docs Support + Live Update Checker + All v35.0 Upgrades" \
-              --notes "Full v36.0 release signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
+            gh release create "$TAG" TechVision-v37-OfflineOCR.apk \
+              --title "Tech Vision v37.0 — Cloudflare Worker Proxy Fix + Location Proximity Alerts + Walking/Live Upgrades" \
+              --notes "Full v37.0 release signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
 
           - Size: ${APK_SIZE}
           - SHA-256: \`${APK_SHA256}\`
-          - 1. NEW Open With & Share Support: Tech Vision now appears in Android 'Open with' and 'Share' sheets for PDF, Word (DOC/DOCX), Excel (XLS/XLSX), TXT, and Images — tap any document to open straight in Live Documents Reader or OCR Documents Reader!
-          - 2. Updated public version.json in TECH-VISION-PRO so 'Check for update' inside the app detects new releases properly
-          - 3. Includes ALL v35.0 features intact: one-time Live Documents Reader language + Settings, audio silence bug fix, true Kannada/English/Kanglish direct WAV Voice Typer, Walking/Live/Photo Guider speed boost, and in-app/notification bar update alerts" \
+          - 1. Cloudflare Worker & License Fix: Fixed Live Assistant so license-activated users (e.g., TV-PRO-1001) connect directly through the Cloudflare Worker proxy without needing a personal API key; live activation status shown in Settings alongside 'Use My Own API Key'
+          - 2. Location Finder Upgraded (merged 5503e0c424): 4-category dropdown (All Locations, Bus Stops, Malls & Shopping, Public Buildings) with warning tone + Kannada/English TTS distance announcements at 500m, 200m, 100m, 50m, and 2m
+          - 3. Walking Assistant Upgraded: Atomic fresh-frame binding (walkCaptureSequence) with Left/Right/Front turn estimate in Kannada/English and fast cadence
+          - 4. Live Assistant Upgraded: Added Shake-to-Capture and Left/Right/Front turn instant screen update trigger
+          - 5. Fixed .github/workflows/build.yml on main using pre-installed Android SDK & sdkmanager" \
               --latest
           fi
