@@ -284,12 +284,7 @@ class Scanner implements SensorEventListener, Live.Listener {
 
     private void startGeminiLiveGuidance() {
         String key = a.prefs.getString("key", "").trim();
-        if (key.length() == 0) {
-            Ui.toast(a, Ui.t(a,
-                    "Please complete setup in Settings first.",
-                    "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ."));
-            return;
-        }
+        if (!LicenseManager.requireProAccess(a)) return;
         if (live != null) { live.close(); live = null; liveReady = false; }
         String lang = Ui.lang(a);
         String subj = targetSubject.length() == 0 ? "object or document" : targetSubject;
@@ -430,7 +425,7 @@ class Scanner implements SensorEventListener, Live.Listener {
 
     private void speakBackendVoice(final android.content.Context ctx, final String msg, final boolean allowAfterClose) {
         final String key = ctx.getSharedPreferences("va", android.content.Context.MODE_PRIVATE).getString("key", "").trim();
-        if (key.length() == 0) return;
+        if (!LicenseManager.hasProAccess(ctx)) return;
         final String voice = Ui.selectedVoice(ctx);
         final int myGen = ++voiceGen;
         new Thread("TV_ScannerVoice") {

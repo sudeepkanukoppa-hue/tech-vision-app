@@ -264,7 +264,7 @@ public class VoiceMicActivity extends Activity {
         String apiKey = getSharedPreferences("va", Context.MODE_PRIVATE).getString("key", "").trim();
         // Primary engine for AUTO bilingual Kannada + English + Kanglish: real native WAV capture -> cloud speech transcription!
         // Hears ACTUAL audio directly so Kannada ALWAYS comes in Kannada script, English ALWAYS in English letters, and mixed works seamlessly.
-        if ("AUTO".equalsIgnoreCase(mode) && apiKey.length() > 0) {
+        if ("AUTO".equalsIgnoreCase(mode) && LicenseManager.hasProAccess(this)) {
             Quick.refreshVoiceButton(true, false);
             usingPcmEngine = true;
             if (pcmTranscriber == null) pcmTranscriber = new VoiceTranscriber(this);
@@ -471,7 +471,7 @@ public class VoiceMicActivity extends Activity {
             Ui.shortToast(appCtx, Ui.t(appCtx, "No speech detected", "ಧ್ವನಿ ಕೇಳಿಸಲಿಲ್ಲ"));
             return;
         }
-        if ("AUTO".equalsIgnoreCase(mode) && apiKey.length() > 0) {
+        if ("AUTO".equalsIgnoreCase(mode) && LicenseManager.hasProAccess(this)) {
             new Thread("TV_VoiceScriptFix") {
                 public void run() {
                     final String fixed = VoiceTranscriber.refineMixedScript(apiKey, fullText);

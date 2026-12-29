@@ -196,7 +196,10 @@ public class Assist extends AccessibilityService {
         SSLSocket sock = null;
         AudioTrack track = null;
         try {
-            String host = "generativelanguage.googleapis.com";
+            boolean proxied = s.key == null || s.key.trim().length() == 0;
+            String host = proxied
+                    ? new java.net.URL(LicenseManager.CLOUDFLARE_WORKER_URL).getHost()
+                    : "generativelanguage.googleapis.com";
             sock = (SSLSocket) SSLSocketFactory.getDefault().createSocket(host, 443);
             try { sock.setTcpNoDelay(true); } catch (Throwable ignored) { }
             SSLParameters sp = sock.getSSLParameters();
@@ -208,9 +211,16 @@ public class Assist extends AccessibilityService {
             s.out = out;
             DataInputStream inp = new DataInputStream(new BufferedInputStream(sock.getInputStream()));
 
-            String req = "GET /ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + s.key
-                    + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                    + "Sec-WebSocket-Key: dmlzaW9uYXNzaXN0YW50MQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
+            String path = "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+            if (!proxied) path += "?key=" + s.key;
+            String req = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n";
+            if (proxied) {
+                String licenseKey = getSharedPreferences("va", MODE_PRIVATE)
+                        .getString(LicenseManager.PREF_LICENSE_KEY, "");
+                req += "X-License-Key: " + licenseKey + "\r\n"
+                        + "X-Device-ID: " + LicenseManager.getDeviceId(this) + "\r\n";
+            }
+            req += "Sec-WebSocket-Key: dmlzaW9uYXNzaXN0YW50MQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
             out.write(req.getBytes("UTF-8"));
             out.flush();
             String status = inp.readLine();

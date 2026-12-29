@@ -158,12 +158,7 @@ class DocReader {
     }
 
     static void openPdf(Main a, Tools tools, Uri uri, String title) {
-        if (a.prefs.getString("key", "").trim().length() == 0) {
-            Ui.toast(a, Ui.t(a,
-                    "Please complete setup in Settings first.",
-                    "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ."));
-            return;
-        }
+        if (!LicenseManager.requireProAccess(a)) return;
         final DocReader r = new DocReader(a, tools, title);
         r.sourcePdfUri = uri;
         if (!r.initPdf(uri)) {
@@ -181,12 +176,7 @@ class DocReader {
             Ui.toast(a, Ui.t(a, "Nothing to read", "ಓದಲು ಮಾಹಿತಿ ಇಲ್ಲ"));
             return;
         }
-        if (a.prefs.getString("key", "").trim().length() == 0) {
-            Ui.toast(a, Ui.t(a,
-                    "Please complete setup in Settings first.",
-                    "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ."));
-            return;
-        }
+        if (!LicenseManager.requireProAccess(a)) return;
         final DocReader r = new DocReader(a, tools, title);
         r.pages = items;
         r.pageCount = items.size();
@@ -197,10 +187,7 @@ class DocReader {
 
     static void openMediaLive(final Main a, final Tools tools, final String title, final String mime, final byte[] data) {
         final String key = a.prefs.getString("key", "").trim();
-        if (key.length() == 0) {
-            Ui.toast(a, Ui.t(a, "Please complete setup in Settings first.", "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ."));
-            return;
-        }
+        if (!LicenseManager.requireProAccess(a)) return;
         if (mime != null && mime.startsWith("image/")) {
             // Stream image directly into Live Reader without waiting for slow REST OCR!
             DocReader r = new DocReader(a, tools, title);
@@ -635,7 +622,7 @@ class DocReader {
 
     private void initLiveReader() {
         String key = a.prefs.getString("key", "").trim();
-        if (key.length() == 0) {
+        if (!LicenseManager.hasProAccess(a)) {
             liveReady = false;
             return;
         }

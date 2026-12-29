@@ -99,8 +99,8 @@ class VoiceTranscriber {
                     return;
                 }
                 SharedPreferences prefs = ctx.getSharedPreferences("va", Context.MODE_PRIVATE);
-                boolean hasKey = prefs.getString("key", "").trim().length() > 0;
-                if (!hasKey) {
+                boolean hasProAccess = LicenseManager.hasProAccess(ctx);
+                if (!hasProAccess) {
                     // Zero-key smooth fallback using Android SpeechRecognizer!
                     startSpeechRecognizerFallback(mySession, listener);
                     return;
@@ -386,7 +386,7 @@ class VoiceTranscriber {
 
         SharedPreferences prefs = ctx.getSharedPreferences("va", Context.MODE_PRIVATE);
         final String key = prefs.getString("key", "").trim();
-        if (key.length() == 0) {
+        if (!LicenseManager.requireProAccess(ctx)) {
             if (listener != null) listener.onError(Ui.t(ctx, "Please complete setup in Settings first.", "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ."));
             return;
         }
@@ -556,7 +556,8 @@ class VoiceTranscriber {
      * while adding accurate punctuation. Returns rawText on any error/timeout.
      */
     static String refineMixedScript(String key, String rawText) {
-        if (key == null || key.trim().length() == 0 || rawText == null || rawText.trim().length() == 0) {
+        if (!LicenseManager.hasProAccess(VaApp.context())
+                || rawText == null || rawText.trim().length() == 0) {
             return rawText;
         }
         try {
@@ -587,17 +588,9 @@ class VoiceTranscriber {
     private static String postTranscribe(String key, String model, String payload, int connMs, int readMs) throws Exception {
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(
-                    "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent").openConnection();
+            c = AiProxy.open(VaApp.context(), model, connMs, readMs);
             c.setRequestMethod("POST");
-            c.setDoOutput(true);
-            c.setConnectTimeout(connMs);
-            c.setReadTimeout(readMs);
-            c.setRequestProperty("Content-Type", "application/json");
-            c.setRequestProperty("x-goog-api-key", key);
-            OutputStream o = c.getOutputStream();
-            o.write(payload.getBytes("UTF-8"));
-            o.close();
+            AiProxy.write(c, payload.getBytes("UTF-8"));
             int code = c.getResponseCode();
             if (code != 200) {
                 String errBody = "";

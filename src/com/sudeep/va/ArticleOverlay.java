@@ -530,7 +530,7 @@ class ArticleOverlay {
                 "Playing ¶ " + (myChunk + 1) + "/" + chunks.size() + " (" + voice + ")",
                 "ಭಾಗ " + (myChunk + 1) + "/" + chunks.size() + " (" + voice + ")"));
 
-        if (key.length() > 0 && !"Device TTS".equals(voice)) {
+        if (LicenseManager.hasProAccess(ctx) && !"Device TTS".equals(voice)) {
             new Thread("TV_ArtVoice") {
                 public void run() {
                     try {

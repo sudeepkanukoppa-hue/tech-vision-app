@@ -763,10 +763,7 @@ class Ui {
                         return;
                     }
                     final String key = c.getSharedPreferences("va", Context.MODE_PRIVATE).getString("key", "").trim();
-                    if (key.length() == 0) {
-                        toast(c, t(c, "Please complete setup in Settings first.", "ದಯವಿಟ್ಟು ಮೊದಲು ಸೆಟ್ಟಿಂಗ್ಸ್ ಪೂರ್ಣಗೊಳಿಸಿ."));
-                        return;
-                    }
+                    if (!LicenseManager.requireProAccess(c)) return;
                     shortToast(c, t(c, "Loading sample...", "ಸ್ಯಾಂಪಲ್ ಬರುತ್ತಿದೆ..."));
                     final String line = t(c, "Hello, I am your guide.", "ನಮಸ್ಕಾರ, ನಾನು ನಿಮ್ಮ ಮಾರ್ಗದರ್ಶಿ.");
                     new Thread("TV_VoicePreview") {
@@ -1003,16 +1000,8 @@ class Ui {
         for (String model : ttsModels) {
             HttpURLConnection c = null;
             try {
-                c = (HttpURLConnection) new URL(
-                        "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent").openConnection();
-                c.setConnectTimeout(15000);
-                c.setReadTimeout(75000);
-                c.setDoOutput(true);
-                c.setRequestProperty("Content-Type", "application/json");
-                c.setRequestProperty("x-goog-api-key", apiKey);
-                OutputStream o = c.getOutputStream();
-                o.write(body.toString().getBytes("UTF-8"));
-                o.close();
+                c = AiProxy.open(appCtx, model, 15000, 75000);
+                AiProxy.write(c, body.toString().getBytes("UTF-8"));
                 if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
                 String resp = new String(Tools.bytes(c.getInputStream()), "UTF-8");
                 String b64 = new JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
@@ -1073,7 +1062,7 @@ class Ui {
 
         toast(appCtx, t(appCtx, "Saving audio (" + voice + ")...", "ಆಡಿಯೋ ಸೇವ್ ಆಗುತ್ತಿದೆ (" + voice + ")..."));
 
-        if (key.length() > 0 && !"Device TTS".equals(voice)) {
+        if (LicenseManager.hasProAccess(appCtx) && !"Device TTS".equals(voice)) {
             new Thread("TV_AudioExport") {
                 public void run() {
                     try {

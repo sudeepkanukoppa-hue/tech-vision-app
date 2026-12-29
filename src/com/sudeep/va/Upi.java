@@ -41,7 +41,7 @@ public class Upi extends NotificationListenerService {
         final int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
         final int old = am.getStreamVolume(AudioManager.STREAM_MUSIC);
         am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.max(old, max * volPercent / 100), 0);
-        if (key.length() == 0) { fallback(text, lang); return; }
+        if (key.length() == 0 && !LicenseManager.isActivatedLocally(this)) { fallback(text, lang); return; }
         new Thread() { public void run() {
             try {
                 JSONObject body = new JSONObject().put("contents", new JSONArray().put(new JSONObject().put("parts", new JSONArray().put(
@@ -49,15 +49,8 @@ public class Upi extends NotificationListenerService {
                         .put("generationConfig", new JSONObject().put("responseModalities", new JSONArray().put("AUDIO"))
                                 .put("speechConfig", new JSONObject().put("voiceConfig", new JSONObject().put("prebuiltVoiceConfig",
                                         new JSONObject().put("voiceName", prefs.getString("voice", "Aoede"))))));
-                HttpURLConnection c = (HttpURLConnection) new URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent").openConnection();
-                c.setDoOutput(true);
-                c.setConnectTimeout(8000);
-                c.setReadTimeout(15000);
-                c.setRequestProperty("Content-Type", "application/json");
-                c.setRequestProperty("x-goog-api-key", key);
-                OutputStream o = c.getOutputStream();
-                o.write(body.toString().getBytes("UTF-8"));
-                o.close();
+                HttpURLConnection c = AiProxy.open(this, "gemini-3.8-flash-tts", 8000, 15000);
+                AiProxy.write(c, body.toString().getBytes("UTF-8"));
                 if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
                 byte[] respBytes = Tools.bytes(c.getInputStream());
                 byte[] pcm = Base64.decode(new JSONObject(new String(respBytes, "UTF-8")).getJSONArray("candidates").getJSONObject(0)
