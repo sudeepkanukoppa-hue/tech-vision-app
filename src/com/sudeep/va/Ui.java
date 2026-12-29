@@ -1000,7 +1000,7 @@ class Ui {
         for (String model : ttsModels) {
             HttpURLConnection c = null;
             try {
-                c = AiProxy.open(appCtx, model, 15000, 75000);
+                c = AiProxy.open(VaApp.context(), model, 15000, 75000);
                 AiProxy.write(c, body.toString().getBytes("UTF-8"));
                 if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
                 String resp = new String(Tools.bytes(c.getInputStream()), "UTF-8");

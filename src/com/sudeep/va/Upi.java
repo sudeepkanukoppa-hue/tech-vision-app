@@ -49,7 +49,7 @@ public class Upi extends NotificationListenerService {
                         .put("generationConfig", new JSONObject().put("responseModalities", new JSONArray().put("AUDIO"))
                                 .put("speechConfig", new JSONObject().put("voiceConfig", new JSONObject().put("prebuiltVoiceConfig",
                                         new JSONObject().put("voiceName", prefs.getString("voice", "Aoede"))))));
-                HttpURLConnection c = AiProxy.open(this, "gemini-3.8-flash-tts", 8000, 15000);
+                HttpURLConnection c = AiProxy.open(Upi.this, "gemini-3.8-flash-tts", 8000, 15000);
                 AiProxy.write(c, body.toString().getBytes("UTF-8"));
                 if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
                 byte[] respBytes = Tools.bytes(c.getInputStream());
