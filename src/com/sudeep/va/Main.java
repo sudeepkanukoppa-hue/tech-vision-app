@@ -296,7 +296,27 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
             if (trial.allowed()) { db.addArticle(quickRead); tools.readQueueItem(quickRead); }
             return;
         }
-        if (Intent.ACTION_SEND.equals(i.getAction())) shared = i.getStringExtra(Intent.EXTRA_TEXT);
+        String action = i.getAction();
+        if (Intent.ACTION_VIEW.equals(action) && i.getData() != null) {
+            final Uri docUri = i.getData();
+            i.setData(null);
+            i.setAction(Intent.ACTION_MAIN);
+            if (!prefs.getBoolean("registered", false)) { register(); return; }
+            tools.openExternalDocument(docUri);
+            return;
+        }
+        if (Intent.ACTION_SEND.equals(action)) {
+            Uri streamUri = null;
+            try { streamUri = (Uri) i.getParcelableExtra(Intent.EXTRA_STREAM); } catch (Throwable ignored) { }
+            if (streamUri != null) {
+                i.removeExtra(Intent.EXTRA_STREAM);
+                i.setAction(Intent.ACTION_MAIN);
+                if (!prefs.getBoolean("registered", false)) { register(); return; }
+                tools.openExternalDocument(streamUri);
+                return;
+            }
+            shared = i.getStringExtra(Intent.EXTRA_TEXT);
+        }
         i.setAction(Intent.ACTION_MAIN);
         if (!prefs.getBoolean("registered", false)) return;
         readShared();
@@ -548,9 +568,51 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     private void text(String title, String body) {
         new AlertDialog.Builder(this).setTitle(title).setMessage(body).setNegativeButton(t("Close", "ಕ್ಲೋಸ್"), null).show();
     }
+    private void pageWithClose(View box, final String closeDesc, final Runnable onClose) {
+        ScrollView s = new ScrollView(this);
+        s.setBackgroundColor(Ui.bgColor(this));
+        s.setFitsSystemWindows(true);
+        s.addView(box);
+        FrameLayout root = Ui.wrapWithBottomRightClose(this, s,
+                "✕ " + t("Close", "ಕ್ಲೋಸ್"),
+                closeDesc,
+                onClose);
+        setContentView(root);
+    }
+
+    private void addNavigateBackHeader(LinearLayout box, String titleText, final Runnable onBack) {
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(0, 0, 0, Ui.dp(this, 10));
+
+        Button backBtn = Ui.styledButton(this, "← " + t("Back / Navigate", "← ಹಿಂದೆ"),
+                0xFF1E3A5F, 0xFF4FC3F7, new Runnable() {
+                    public void run() { onBack.run(); }
+                });
+        backBtn.setTextSize(13);
+        backBtn.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+        backBtn.setContentDescription(t("Navigate back", "ಹಿಂದಕ್ಕೆ ಹೋಗಿ"));
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bp.rightMargin = Ui.dp(this, 10);
+        topBar.addView(backBtn, bp);
+
+        TextView head = new TextView(this);
+        head.setText(titleText);
+        head.setTextColor(0xFF4FC3F7);
+        head.setTextSize(Ui.textScale(this, 20));
+        head.setTypeface(null, Typeface.BOLD);
+        topBar.addView(head, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        box.addView(topBar);
+    }
+
     private void quickSettings() {
         boolean on = Quick.running;
         LinearLayout box = column();
+        addNavigateBackHeader(box, t("Floating Quick Buttons", "ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳು"), new Runnable() {
+            public void run() { navigation(); }
+        });
         TextView info = new TextView(this);
         info.setText(t(
                 "Three non-focusable floating buttons on the LEFT EDGE, right above Overview / Back:\n"
@@ -566,8 +628,9 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         box.addView(info);
         button(box, on ? t("Turn OFF floating buttons", "ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳನ್ನು ಆಫ್ ಮಾಡಿ") : t("Turn ON floating buttons", "ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳನ್ನು ಆನ್ ಮಾಡಿ"),
                 new Runnable() { public void run() { toggleQuick(); } });
-        button(box, t("Close", "ಕ್ಲೋಸ್"), new Runnable() { public void run() { home(); } });
-        page(box);
+        pageWithClose(box, t("Close Floating Settings", "ಫ್ಲೋಟಿಂಗ್ ಸೆಟ್ಟಿಂಗ್ಸ್ ಕ್ಲೋಸ್"), new Runnable() {
+            public void run() { home(); }
+        });
     }
     private void toggleQuick() {
         if (Quick.running) { stopService(new Intent(this, Quick.class)); ui.postDelayed(new Runnable() { public void run() { quickSettings(); } }, 200); return; }
@@ -983,13 +1046,9 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
 
     private void settings() {
         LinearLayout box = column();
-        TextView head = new TextView(this);
-        head.setText("⚙ " + t("Settings", "ಸೆಟ್ಟಿಂಗ್ಸ್"));
-        head.setTextColor(0xFF4FC3F7);
-        head.setTextSize(Ui.textScale(this, 22));
-        head.setTypeface(null, Typeface.BOLD);
-        head.setPadding(0, 0, 0, Ui.dp(this, 8));
-        box.addView(head);
+        addNavigateBackHeader(box, "⚙ " + t("Settings", "ಸೆಟ್ಟಿಂಗ್ಸ್"), new Runnable() {
+            public void run() { navigation(); }
+        });
 
         sectionLabel(box, t("GENERAL & VOICE", "ಸಾಮಾನ್ಯ ಮತ್ತು ಧ್ವನಿ"));
         iconItem(box, R.drawable.ic_search, "Language: " + lang(), "ಭಾಷೆ: " + lang(),
@@ -1108,9 +1167,9 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         iconItem(box, R.drawable.ic_phone, "Contact and feedback", "ಸಂಪರ್ಕಿಸಿ ಮತ್ತು ಫೀಡ್‌ಬ್ಯಾಕ್",
                 new Runnable() { public void run() { open("https://wa.me/917795805513?text=Tech%20Vision%20feedback%3A%20"); } });
 
-        styledBtn(box, t("Close", "ಕ್ಲೋಸ್"), 0xFF3E2723, 0xFFFFCDD2, 0x88EF5350, R.drawable.ic_close,
-                new Runnable() { public void run() { home(); } });
-        page(box);
+        pageWithClose(box, t("Close Settings", "ಸೆಟ್ಟಿಂಗ್ಸ್ ಕ್ಲೋಸ್"), new Runnable() {
+            public void run() { home(); }
+        });
     }
 
     /** Dedicated UPI Payment / Donation screen inside Settings (PhonePe, GPay, Paytm, BHIM). */

@@ -186,17 +186,19 @@ class Tools {
         } }, new Done() { public void with(String s) { result(s); } });
     }
 
-    static final int CURRENT_VERSION = 35;
+    static final int CURRENT_VERSION = 36;
     static final int REQ_PICK_LOCAL_APK = 77;
     private static final String UPDATE_CHANNEL_ID = "tv_updates";
     private static final int UPDATE_NOTIF_ID = 7735;
-    /** A tiny JSON file the developer hosts, e.g. {"version":35,"version_name":"35.0","notice":"...","apk_url":"..."}. */
+    /** A tiny JSON file the developer hosts, e.g. {"version":36,"version_name":"36.0","notice":"...","apk_url":"..."}. */
     private static final String UPDATE_URL = "https://raw.githubusercontent.com/sudeepkanukoppa-hue/TECH-VISION-PRO/main/version.json";
 
     void checkForUpdate(final boolean manual) {
         new Thread("TV_UpdateCheck") { public void run() {
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL(UPDATE_URL).openConnection();
+                HttpURLConnection c = (HttpURLConnection) new URL(UPDATE_URL + "?t=" + System.currentTimeMillis()).openConnection();
+                c.setUseCaches(false);
+                c.setRequestProperty("Cache-Control", "no-cache");
                 c.setConnectTimeout(10000);
                 c.setReadTimeout(10000);
                 if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
@@ -644,6 +646,26 @@ class Tools {
                 Ui.t(a, "Close Documents Reader", "ಡಾಕ್ಯುಮೆಂಟ್ಸ್ ರೀಡರ್ ಕ್ಲೋಸ್"),
                 new Runnable() { public void run() { a.showHome(); } });
         a.setContentView(root);
+    }
+
+    /** Handles documents opened via Android "Open with" or "Share" -> Tech Vision. */
+    void openExternalDocument(final Uri uri) {
+        if (uri == null) return;
+        final String name = displayName(uri);
+        String[] opts = {
+                "🎙 " + Ui.t(a, "Live Documents Reader", "ಲೈವ್ ಡಾಕ್ಯುಮೆಂಟ್ಸ್ ರೀಡರ್"),
+                "📄 " + Ui.t(a, "OCR Documents Reader", "OCR ಡಾಕ್ಯುಮೆಂಟ್ಸ್ ರೀಡರ್")
+        };
+        new AlertDialog.Builder(a)
+                .setTitle(Ui.t(a, "Open: ", "ತೆರೆಯಿರಿ: ") + name)
+                .setItems(opts, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        picking = (which == 0) ? 12 : 11;
+                        picked(uri);
+                    }
+                })
+                .setNegativeButton(Ui.t(a, "Close", "ಕ್ಲೋಸ್"), null)
+                .show();
     }
 
     /** what: 1 audio, 2 video, 3/11 OCR docs, 4/13 Image OCR, 5/12 Live Reader (all files!) */

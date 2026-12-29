@@ -493,31 +493,35 @@ class Live {
         new Thread("TV_LiveSpeaker") {
             public void run() {
                 int minBuf = AudioTrack.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
-                int bufSize = Math.max(24000, 4 * minBuf);
+                int bufSize = Math.max(48000, 8 * minBuf);
                 AudioTrack track = Ui.makeAudioTrack(SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, bufSize, AudioTrack.MODE_STREAM);
                 activeTrack = track;
                 applySpeed(track);
-                if (!paused) track.play();
+                boolean prebuffering = true;
                 try {
-                    byte[] chunk = new byte[4800];
+                    byte[] chunk = new byte[9600];
                     while (open) {
                         if (flush) {
                             flush = false;
+                            prebuffering = true;
                             try {
                                 track.pause();
                                 track.flush();
-                                if (!paused) track.play();
                             } catch (Throwable ignored) { }
                         }
                         if (paused) {
-                            Thread.sleep(60);
+                            Thread.sleep(50);
                             continue;
                         }
                         int got = 0;
                         boolean drained = false;
+                        int avail;
                         synchronized (pcmLock) {
-                            int avail = historyWritePos - readCursor;
-                            if (avail > 0) {
+                            avail = historyWritePos - readCursor;
+                            if (prebuffering && !serverTurnComplete && avail < 16800) {
+                                drained = true;
+                            } else if (avail > 0) {
+                                prebuffering = false;
                                 got = Math.min(chunk.length, avail);
                                 got &= ~1;
                                 if (got > 0) {
@@ -537,14 +541,14 @@ class Live {
                             }
                             continue;
                         }
-                        // Fire turnDone() only AFTER buffered PCM has actually finished playing!
-                        if (drained && serverTurnComplete && !turnNotified
+                        if (drained && !prebuffering && serverTurnComplete && !turnNotified
                                 && System.currentTimeMillis() - serverTurnDoneAt > 450) {
                             turnNotified = true;
                             serverTurnComplete = false;
+                            prebuffering = true;
                             ui.post(new Runnable() { public void run() { if (open) listener.turnDone(); } });
                         }
-                        Thread.sleep(45);
+                        Thread.sleep(15);
                     }
                 } catch (InterruptedException ignored) {
                 } finally {

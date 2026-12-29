@@ -90,38 +90,36 @@ jobs:
           unzip -l "$APK" | grep "traineddata"
           echo "=== Bundled native OCR libs ==="
           unzip -l "$APK" | grep -E "libtesseract|libleptonica|libmlkit" || true
-          cp "$APK" TechVision-v35-OfflineOCR.apk
-          ls -lh TechVision-v35-OfflineOCR.apk
-          SHA="$(sha256sum TechVision-v35-OfflineOCR.apk | awk '{print $1}')"
-          SIZE="$(du -h TechVision-v35-OfflineOCR.apk | awk '{print $1}')"
+          cp "$APK" TechVision-v36-OfflineOCR.apk
+          ls -lh TechVision-v36-OfflineOCR.apk
+          SHA="$(sha256sum TechVision-v36-OfflineOCR.apk | awk '{print $1}')"
+          SIZE="$(du -h TechVision-v36-OfflineOCR.apk | awk '{print $1}')"
           echo "APK_SHA256=$SHA" >> "$GITHUB_ENV"
           echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
 
-      - name: Upload TechVision-v35-OfflineOCR.apk artifact
+      - name: Upload TechVision-v36-OfflineOCR.apk artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TechVision-v35-OfflineOCR-APK
-          path: TechVision-v35-OfflineOCR.apk
+          name: TechVision-v36-OfflineOCR-APK
+          path: TechVision-v36-OfflineOCR.apk
           retention-days: 30
 
       - name: Publish direct APK download as GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v35.0-offline-ocr"
+          TAG="v36.0-offline-ocr"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" TechVision-v35-OfflineOCR.apk --clobber
+            gh release upload "$TAG" TechVision-v36-OfflineOCR.apk --clobber
           else
-            gh release create "$TAG" TechVision-v35-OfflineOCR.apk \
-              --title "Tech Vision v35.0 — One-Time Reader Language, Audio Silence Fix, True Kannada/English Voice Typer, Speed Boost & In-App Update Alerts" \
-              --notes "Full v35.0 release signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
+            gh release create "$TAG" TechVision-v36-OfflineOCR.apk \
+              --title "Tech Vision v36.0 — Open With PDF/Docs Support + Live Update Checker + All v35.0 Upgrades" \
+              --notes "Full v36.0 release signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
 
           - Size: ${APK_SIZE}
           - SHA-256: \`${APK_SHA256}\`
-          - 1. Live Documents Reader One-Time Language: Asks language ONLY on first use (saved in SharedPreferences) and puts Live Documents Reader Language inside Settings for changing anytime
-          - 2. Live Documents Reader Audio Bug Fix: Fixed silent-text issue (watchdog no longer stops just because transcript text appeared; monitors lastAudioAt & unconditionally unmutes Live.cut(false) + guards AudioTrack play state so text updating on screen never stays silent)
-          - 3. Voice Typing Kannada, English & Kanglish Accuracy: Uses direct AudioRecord 16kHz WAV speech capture in AUTO mode (hears actual audio waveforms for exact Kannada script, English letters & mixed code-switching + punctuation), with seamless SpeechRecognizer + upgraded bidirectional script-fixer fallback
-          - 4. Performance Optimization: Added TCP_NODELAY on WebSockets, scaled Live Assistant screenshots to 720px q=52 (2.2s), Photo Guider frames to 512px q=50 (650ms), and capped Walking Assistant compression concurrency
-          - 5. In-App & Notification Bar Update Alerts: Auto-bumped v35.0 + system Notification Bar alert + In-App Update Dialog supporting direct URL download OR installing an APK from internal storage" \
+          - 1. NEW Open With & Share Support: Tech Vision now appears in Android 'Open with' and 'Share' sheets for PDF, Word (DOC/DOCX), Excel (XLS/XLSX), TXT, and Images — tap any document to open straight in Live Documents Reader or OCR Documents Reader!
+          - 2. Updated public version.json in TECH-VISION-PRO so 'Check for update' inside the app detects new releases properly
+          - 3. Includes ALL v35.0 features intact: one-time Live Documents Reader language + Settings, audio silence bug fix, true Kannada/English/Kanglish direct WAV Voice Typer, Walking/Live/Photo Guider speed boost, and in-app/notification bar update alerts" \
               --latest
           fi

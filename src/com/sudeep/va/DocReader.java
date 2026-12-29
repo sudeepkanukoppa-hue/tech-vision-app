@@ -110,9 +110,10 @@ class DocReader {
         if ("ORIGINAL".equals(v)) {
             return "Read ALL text verbatim in the document's own original language without translating.";
         }
-        return "CRITICAL LANGUAGE RULE: Regardless of what language the document is written in, "
-                + "faithfully TRANSLATE and read ALL content strictly in " + v
-                + ". Do NOT switch back to the document's source language — speak 100% in " + v + " accurately!";
+        return "MANDATORY TRANSLATION RULE: The user chose " + v + ". Even if the document is written in English, Hindi, or ANY other language, "
+                + "you MUST accurately TRANSLATE EVERY heading, line, number, table, and paragraph and SPEAK 100% fluently in " + v
+                + " (never read English sentences aloud in English when " + v + " is selected!). "
+                + "Output your spoken transcript strictly in " + v + " script as well!";
     }
 
     static String readingLangDisplay(Main a) {
@@ -830,7 +831,7 @@ class DocReader {
         int target = idx;
         Bitmap bmp = null;
         while (target < pageCount) {
-            Bitmap cand = renderPdfPage(target, 1150);
+            Bitmap cand = renderPdfPage(target, 960);
             if (cand != null && (hasVisibleContent(cand) || target == pageCount - 1)) {
                 bmp = cropTopWhitespace(cand);
                 if (bmp != cand) cand.recycle();
@@ -845,8 +846,8 @@ class DocReader {
         currentPdfJpeg = null;
         if (bmp != null) {
             if (previewImg != null) previewImg.setImageBitmap(bmp);
-            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-            bmp.compress(Bitmap.CompressFormat.JPEG, 78, baos);
+            ByteArrayOutputStream baos = new ByteArrayOutputStream(65536);
+            bmp.compress(Bitmap.CompressFormat.JPEG, 72, baos);
             currentPdfJpeg = baos.toByteArray();
             // Warm pageTextCache silently with local offline OCR if native engine is linked
             final Bitmap copyForOcr = bmp.copy(bmp.getConfig() != null ? bmp.getConfig() : Bitmap.Config.ARGB_8888, false);
