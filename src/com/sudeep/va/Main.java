@@ -1671,22 +1671,28 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                 new Runnable() { public void run() { stopCamera(); home(); } }));
         setContentView(box);
         String rules = see
-                ? "A blind person shows things to the camera. Speak " + lang() + ". Use only the newest live video frame. "
-                + "Give a clear, complete description: object name, main colour, readable text, brand, expiry date or condition. "
-                + "For a bank note or coin of any country say currency and value first; if unclear say you are not sure and ask to hold flat. "
-                + "Never guess a value or say a note is genuine."
-                : "You are an ultra-fast, calm real-time Walking Guide for a blind person holding the phone camera forward. Speak " + lang() + ". "
-                + "ONLY describe the FRESHEST live camera frame received RIGHT NOW. NEVER reuse, repeat, or guess stale details from previous frames or memory! "
-                + "1. Start immediately with the exact opening format (in Kannada: \"ನೀವು ಇರುವ ಪರಿಸರ / ಸ್ಥಳ ಹೀಗಿದೆ... ಈ ಕೆಳಗಿನಂತಿದೆ...\"; in English: \"Your surroundings / location right now are as follows...\"). "
-                + "2. Give fast, accurate distance estimates in meters for every object, wall, vehicle, kerb, stairs, pole, person, hole, or opening straight ahead, LEFT, and RIGHT. "
-                + "3. End every guidance message with a short safety warning (in Kannada: \"ಎಚ್ಚರಿಕೆಯಿಂದ ಇರಿ\"; in English: \"Be careful\"). "
-                + "Say stop immediately if something is closer than 1.5 meters. Never say it is safe to cross a road. "
-                + "CRITICAL: On every turn or side tap, COMPLETELY erase the previous scene and describe ONLY the brand-new camera view right now.";
+                ? "You are the user's own human eyes. Speak " + lang() + ". "
+                + "Look ONLY at the live camera view RIGHT NOW. "
+                + "ZERO INTRO: NEVER say 'In this image', 'I see', 'Looking at', 'This is', 'ಈ ಚಿತ್ರದಲ್ಲಿ', 'ನನಗೆ ಕಾಣಿಸುತ್ತಿದೆ', 'ಅನಾಲೈಸ್ ಮಾಡಲಾಗುತ್ತಿದೆ'. "
+                + "Start with the object name immediately in 1 very short natural sentence (3 to 8 words max), like a friend sitting beside them. "
+                + "Examples (translate naturally to " + lang() + " if not Kannada): "
+                + "'ನಿಮ್ಮ ಕೈ ಮುಂದೆ ನೀರಿನ ಬಾಟಲಿ ಇದೆ.', 'ಇದು 500 ರೂಪಾಯಿ ನೋಟು.', 'ಬಿಳಿ ಫೋನ್ ಚಾರ್ಜರ್.', 'ಎಡಕ್ಕೆ ಬಾಗಿಲು.', 'ಸ್ಪಷ್ಟವಾಗಿ ಕಾಣಿಸ್ತಿಲ್ಲ, ಹತ್ರ ಹಿಡಿಯಿರಿ.' "
+                + "For currency notes or coins, say the currency and value FIRST; if unclear, say unsure in 4 words. Never claim a note is genuine."
+                : "You are a blind friend's own human eyes walking right beside them. Speak " + lang() + ". "
+                + "LOOK ONLY at the brand-new live camera frame RIGHT NOW — completely forget earlier frames! "
+                + "ZERO INTRO: NEVER say 'In this image', 'I can see', 'Analyzing', 'Your surroundings are as follows', 'ಈ ಚಿತ್ರದಲ್ಲಿ', 'ನನಗೆ ಕಾಣಿಸುತ್ತಿದೆ', 'ಅನಾಲೈಸ್ ಮಾಡಲಾಗುತ್ತಿದೆ', or 'ನೀವು ಇರುವ ಪರಿಸರ ಹೀಗಿದೆ'. "
+                + "Say the answer on the VERY FIRST WORD — ultra-short, natural, 3 to 9 words max! "
+                + "Normal view examples (in " + lang() + "): "
+                + "'ಮುಂದೆ ಮೆಟ್ಟಿಲು ಇದೆ.', 'ಎಡಕ್ಕೆ ಬಾಗಿಲು.', 'ದಾರಿ ಖಾಲಿ ಇದೆ, ನೇರವಾಗಿ ನಡೆಯಿರಿ.', 'ಬಲಕ್ಕೆ ಕುರ್ಚಿ, 1 ಮೀಟರ್.' "
+                + "NATURAL FRIEND ALERT TONE for ANY hazard (pothole/hole, vehicle, wall, stairs, pole, kerb, obstacle, person): "
+                + "'ನಿಲ್ಲು, ಮುಂದೆ ಗುಂಡಿ ಇದೆ.', 'ಸ್ವಲ್ಪ ಬಲಕ್ಕೆ ಸರಿ, ಕಂಬ ಇದೆ.', 'ನಿಲ್ಲು, ಮುಂದೆ ಬೈಕ್ ಬರ್ತಿದೆ.', 'ಎಚ್ಚರ, 1 ಮೀಟರ್‌ನಲ್ಲಿ ಗೋಡೆ.' "
+                + "Give rough meter distance when visible; do not invent distances. NEVER say a road with traffic is safe to cross.";
         lastWalkFrameAt = 0;
         lastTapTriggerAt = 0;
         lastBumpAt = 0;
         walkCaptureSequence = 0;
         walk = new Live(key(), rules, "[]", voice(), this);
+        walk.setLowLatencyMode(true);
         SensorManager s = (SensorManager) getSystemService(SENSOR_SERVICE);
         Sensor gyro = s.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
         hasGyro = gyro != null;
@@ -1697,7 +1703,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
             Sensor accel = s.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
             if (accel != null) s.registerListener(this, accel, SensorManager.SENSOR_DELAY_GAME);
         }
-        say(t("Connecting. Tip: tap the phone side to scan anytime.", "ಸಂಪರ್ಕಿಸುತ್ತಿದೆ. ಫೋನ್ ಸೈಡ್‌ನಲ್ಲಿ ಟ್ಯಾಪ್ ಮಾಡಿದರೆ ತಕ್ಷಣ ಸ್ಕ್ಯಾನ್ ಮಾಡುತ್ತದೆ."));
+        say(t("Starting", "ಶುರುವಾಗುತ್ತಿದೆ"));
     }
     private void stopCamera() {
         ui.removeCallbacks(loop);
@@ -1750,15 +1756,15 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
 
         if (type == Sensor.TYPE_GYROSCOPE) {
             if (size > 0.55) moved = now;
-            // Track yaw heading; immediately stop old speech when the user actually turns (~37 degrees)
+            // Track yaw heading; immediately interrupt old speech on ~28 deg Left/Right turn
             if (gyroAt != 0 && e.timestamp - gyroAt < 200000000L) heading += y * (e.timestamp - gyroAt) / 1e9;
             gyroAt = e.timestamp;
-            if (!turnPending && Math.abs(heading - toldHeading) > 0.65) {
+            if (!turnPending && Math.abs(heading - toldHeading) > 0.50) {
                 cut();
                 turnPending = true;
                 turnedAt = now;
             }
-            if (turnPending && size > 0.55) turnedAt = now; // wait until turn settles
+            if (turnPending && size > 0.65) turnedAt = now; // tiny settle until turn finishes
             return;
         }
 
@@ -1781,11 +1787,11 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
 
     private final Runnable loop = new Runnable() { public void run() {
         if (walk == null || camera == null) return;
-        if (!seeing && waiting && System.currentTimeMillis() - asked > 7000) {
+        if (waiting && System.currentTimeMillis() - asked > 4500) {
             waiting = false;
         }
         camera.setOneShotPreviewCallback(new Camera.PreviewCallback() { public void onPreviewFrame(byte[] data, Camera c) { frame(data, c); } });
-        ui.postDelayed(this, 220);
+        ui.postDelayed(this, 160);
     } };
 
     private static int[] grid(byte[] y, int w, int h) {
@@ -1815,40 +1821,38 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
             try { params.setFlashMode("torch"); c.setParameters(params); } catch (Exception ignored) { }
         }
         long now = System.currentTimeMillis();
-        if (change >= (seeing ? 12 : 11)) moved = now;
+        if (change >= (seeing ? 12 : 10)) moved = now;
 
-        // Without gyro, trigger a real turn immediately on a major scene change (> 38)
-        if (!hasGyro && change > 38 && !turnPending) {
+        // Without gyro, interrupt immediately on a major scene change (> 30)
+        if (!hasGyro && change > 30 && !turnPending) {
             cut();
             turnPending = true;
             turnedAt = now;
         }
 
-        // Fast continuous Live streaming: push fresh frames every ~650ms (zero stale cache!)
-        if (now - lastWalkFrameAt > 650) {
+        // Fast zero-queue live frame push every 450ms (Live.sendFrame drops any older queued frame)
+        if (!waiting && now - lastWalkFrameAt > 450) {
             lastWalkFrameAt = now;
             streamLiveFrameAsync(data, size);
         }
 
-        boolean fresh = difference(g, told) > 20;
-        boolean free = walk.quiet() && (!waiting || now - asked > 7000);
+        boolean fresh = difference(g, told) > 16;
+        boolean free = walk.quiet() && (!waiting || now - asked > 4500);
 
         if (turnPending) {
-            if (now - turnedAt < 60) return; // near-instant response on turn or side tap
+            if (now - turnedAt < 20) return; // near-zero wait on Left/Right/Front turn
             turnPending = false;
             deepDone = false;
             requestLiveDescription(data, size, true, g, true);
             return;
         }
 
-        // Do NOT cut an ongoing description while pointing steadily! Wait until finished AND user turns (or major scene change).
         if (!free) return;
 
         if (!deepDone || (seeing && fresh && change < 10)) {
             deepDone = true;
             requestLiveDescription(data, size, true, g, false);
-        } else if (!seeing && (now - asked > 3200) && fresh) {
-            // Re-describe promptly whenever user moves to a new view
+        } else if (!seeing && (now - asked > 1800) && fresh) {
             requestLiveDescription(data, size, false, g, false);
         }
     }
@@ -1856,19 +1860,21 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     private void streamLiveFrameAsync(final byte[] nv21, final Camera.Size size) {
         if (!walkFrameBusy.compareAndSet(false, true)) return;
         final int w = size.width, h = size.height;
+        final int maxDim = seeing ? 448 : 384;
+        final int jpegQ = seeing ? 52 : 40;
         new Thread("TV_WalkFrame") {
             public void run() {
                 try {
-                    ByteArrayOutputStream raw = new ByteArrayOutputStream(32768);
-                    new YuvImage(nv21, ImageFormat.NV21, w, h, null).compressToJpeg(new Rect(0, 0, w, h), 48, raw);
+                    ByteArrayOutputStream raw = new ByteArrayOutputStream(24576);
+                    new YuvImage(nv21, ImageFormat.NV21, w, h, null).compressToJpeg(new Rect(0, 0, w, h), jpegQ, raw);
                     Bitmap bmp = BitmapFactory.decodeByteArray(raw.toByteArray(), 0, raw.size());
                     Matrix turn = new Matrix();
                     turn.postRotate(90);
-                    float scale = Math.min(1f, 512f / Math.max(bmp.getWidth(), bmp.getHeight()));
+                    float scale = Math.min(1f, (float) maxDim / Math.max(bmp.getWidth(), bmp.getHeight()));
                     turn.postScale(scale, scale);
                     Bitmap rot = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), turn, true);
-                    ByteArrayOutputStream out = new ByteArrayOutputStream(24576);
-                    rot.compress(Bitmap.CompressFormat.JPEG, seeing ? 64 : 48, out);
+                    ByteArrayOutputStream out = new ByteArrayOutputStream(16384);
+                    rot.compress(Bitmap.CompressFormat.JPEG, jpegQ, out);
                     if (walk != null && walk.open) walk.sendFrame(out.toByteArray());
                     bmp.recycle();
                     if (rot != bmp) rot.recycle();
@@ -1884,49 +1890,40 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         if (walk == null || !walk.open) return;
         if (wasTurn) walk.cut(false);
         double turned = heading - toldHeading;
-        String side = (!wasTurn || Math.abs(turned) <= 0.6) ? "front" : (turned > 0 ? "left" : "right");
+        String side = (!wasTurn || Math.abs(turned) <= 0.45) ? "front" : (turned > 0 ? "left" : "right");
         toldHeading = heading;
         told = g;
         waiting = true;
         deepPlaying = full;
         asked = System.currentTimeMillis();
         String prompt;
-        if (wasTurn) {
-            if ("left".equals(side) || "right".equals(side)) {
-                String knDir = "left".equals(side) ? "ಎಡಕ್ಕೆ" : "ಬಲಕ್ಕೆ";
-                prompt = "FRESH FRAME ONLY — ignore all previous views! The phone sensor estimates a " + side
-                        + " turn; start with 'ಫೋನ್ " + knDir + " ತಿರುಗಿದಂತೆ ಸೆನ್ಸರ್ ಅಂದಾಜಿಸಿದೆ' (translated if not Kannada), "
-                        + "then describe visibly ahead, left, and right in " + lang()
-                        + " with rough meter distances only when clear (do not invent distances or say a road is safe to cross). "
-                        + "Warn that camera guidance can miss hazards and end with 'ಎಚ್ಚರಿಕೆಯಿಂದ ಇರಿ' (or 'Be careful').";
-            } else {
-                prompt = "FRESH FRAME ONLY — ignore all previous views! Facing front now. Describe visibly ahead, left, and right in " + lang()
-                        + " with rough meter distances only when clear (do not invent distances or say a road is safe to cross). "
-                        + "Warn that camera guidance can miss hazards and end with 'ಎಚ್ಚರಿಕೆಯಿಂದ ಇರಿ' (or 'Be careful').";
-            }
+        if (seeing) {
+            prompt = "NEW FRAME. Speak " + lang() + ". ZERO intro words. Say what object/currency is right here in 3-8 words like human eyes.";
+        } else if (wasTurn && ("left".equals(side) || "right".equals(side))) {
+            prompt = "NEW FRAME (" + side.toUpperCase(java.util.Locale.US) + "). Speak " + lang()
+                    + ". ZERO intro. Say immediately what is here (3-8 words) with rough distance; warn naturally if hazard ('ನಿಲ್ಲು...' / 'ಸ್ವಲ್ಪ ಸರಿ...').";
         } else if (full) {
-            prompt = "FRESH LIVE FRAME — ignore older scenes completely! In " + lang()
-                    + ", describe visible obstacles straight ahead, left, and right with rough meter distances only when clearly possible. "
-                    + "Never say a path or road is safe; warn that camera guidance can miss hazards and finish with 'ಎಚ್ಚರಿಕೆಯಿಂದ ಇರಿ' (or 'Be careful').";
+            prompt = "NEW FRAME. Speak " + lang()
+                    + ". ZERO intro. Instant human-eye answer (3-9 words): obstacle + rough distance or 'ದಾರಿ ಖಾಲಿ'. Natural alert tone for hazards.";
         } else {
-            prompt = "FRESH FRAME UPDATE in " + lang()
-                    + ": report only new obstacles ahead, left, and right with rough meter distances only when clear. "
-                    + "Do not say a path is safe; end with 'ಎಚ್ಚರಿಕೆಯಿಂದ ಇರಿ' (or 'Be careful').";
+            prompt = "UPDATE. Speak " + lang()
+                    + ". ZERO intro. Only what changed now (3-8 words); natural alert if hazard.";
         }
         final Live session = walk;
         final long captureSequence = ++walkCaptureSequence;
         final byte[] freshFrame = data.clone();
         final String framePrompt = prompt;
         final int width = size.width, height = size.height;
-        final int quality = seeing ? 64 : 48;
+        final int maxDim = seeing ? 448 : 384;
+        final int quality = seeing ? 52 : 40;
         new Thread("TV_WalkCapture") {
             public void run() {
                 Bitmap bitmap = null;
                 Bitmap rotated = null;
                 try {
-                    ByteArrayOutputStream raw = new ByteArrayOutputStream(32768);
+                    ByteArrayOutputStream raw = new ByteArrayOutputStream(24576);
                     if (!new YuvImage(freshFrame, ImageFormat.NV21, width, height, null)
-                            .compressToJpeg(new Rect(0, 0, width, height), 52, raw)) {
+                            .compressToJpeg(new Rect(0, 0, width, height), Math.max(40, quality), raw)) {
                         throw new IOException("Could not encode camera frame");
                     }
                     byte[] jpeg = raw.toByteArray();
@@ -1934,10 +1931,10 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                     if (bitmap == null) throw new IOException("Could not decode camera frame");
                     Matrix rotation = new Matrix();
                     rotation.postRotate(90);
-                    float scale = Math.min(1f, 512f / Math.max(bitmap.getWidth(), bitmap.getHeight()));
+                    float scale = Math.min(1f, (float) maxDim / Math.max(bitmap.getWidth(), bitmap.getHeight()));
                     rotation.postScale(scale, scale);
                     rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), rotation, true);
-                    ByteArrayOutputStream encoded = new ByteArrayOutputStream(24576);
+                    ByteArrayOutputStream encoded = new ByteArrayOutputStream(16384);
                     rotated.compress(Bitmap.CompressFormat.JPEG, quality, encoded);
                     if (walk == session && session.open && captureSequence == walkCaptureSequence) {
                         session.sendImageAndPrompt(encoded.toByteArray(), framePrompt);
@@ -1958,7 +1955,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
             }
         }.start();
     }
-    public void ready() { say(t("Ready", "ಸಿದ್ಧವಾಗಿದೆ")); waiting = false; deepDone = false; moved = System.currentTimeMillis(); ui.post(loop); }
+    public void ready() { waiting = false; deepDone = false; moved = System.currentTimeMillis(); ui.post(loop); }
     public void heard() { }
     public void turnDone() { waiting = false; deepPlaying = false; }
     public void tools(JSONArray calls) { }

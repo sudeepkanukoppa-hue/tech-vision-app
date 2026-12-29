@@ -60,9 +60,35 @@ class Live {
     private volatile long mutedAt, serverTurnDoneAt, lastAudioAt;
     private volatile float playbackSpeed = 1.0f;
     volatile boolean micEnabled = true;
+    private volatile boolean lowLatencyMode = false;
 
     boolean hasReceivedAudio() { return gotAudio; }
     long lastAudioAt() { return lastAudioAt; }
+
+    /**
+     * Enables instant zero-lag mode (Walking Assistant & Object Finder only):
+     * - Drops stale queued video frames so only the newest live frame is sent.
+     * - Uses tiny 50ms pre-buffer so first spoken word plays immediately.
+     * - Immediately interrupts AudioTrack mid-word on turn / cut().
+     * Leaves DocReader (lowLatencyMode = false) 100% untouched.
+     */
+    void setLowLatencyMode(boolean enabled) {
+        this.lowLatencyMode = enabled;
+    }
+
+    private void dropQueuedVideoFrames() {
+        try {
+            java.util.Iterator<String> it = outbox.iterator();
+            while (it.hasNext()) {
+                String item = it.next();
+                if (item != null && (item.startsWith("{\"realtimeInput\":{\"video\":")
+                        || item.startsWith("{\"clientContent\":")
+                        || item.startsWith("__TV_DELAY_"))) {
+                    it.remove();
+                }
+            }
+        } catch (Throwable ignored) { }
+    }
 
     // Rolling PCM buffer for real-time Pause / Play / Rewind (-10s) / Fast-Forward (+10s)
     private final Object pcmLock = new Object();
@@ -157,6 +183,16 @@ class Live {
         turnNotified = false;
         flush = true;
         playUntil = 0;
+        if (lowLatencyMode) {
+            dropQueuedVideoFrames();
+            AudioTrack t = activeTrack;
+            if (t != null) {
+                try {
+                    t.pause();
+                    t.flush();
+                } catch (Throwable ignored) { }
+            }
+        }
     }
 
     Live(final String key, final String instruction, final String tools, String voiceName, Listener l) {
@@ -176,7 +212,11 @@ class Live {
 
     void sendFrame(byte[] jpeg) {
         if (!open || jpeg == null || jpeg.length == 0) return;
-        if (outbox.remainingCapacity() < 30) return;
+        if (lowLatencyMode) {
+            dropQueuedVideoFrames();
+        } else if (outbox.remainingCapacity() < 30) {
+            return;
+        }
         outbox.offer("{\"realtimeInput\":{\"video\":{\"mimeType\":\"image/jpeg\",\"data\":\""
                 + Base64.encodeToString(jpeg, Base64.NO_WRAP) + "\"}}}");
     }
@@ -194,6 +234,7 @@ class Live {
         muted = false;
         serverTurnComplete = false;
         turnNotified = false;
+        if (lowLatencyMode) dropQueuedVideoFrames();
         if (jpeg != null && jpeg.length > 0 && activeModel != null && activeModel.contains("2.5")) {
             // Atomic same-turn binding: image bytes + text instruction arrive together -> ZERO race condition!
             try {
@@ -210,6 +251,12 @@ class Live {
                 outbox.offer(msg.toString());
                 return;
             } catch (JSONException ignored) { }
+        }
+        if (lowLatencyMode) {
+            // Zero-lag Direct Human Eye Live Mode: 1 fresh frame + immediate prompt (ZERO 700ms delay!)
+            if (jpeg != null && jpeg.length > 0) sendFrame(jpeg);
+            if (prompt != null && prompt.length() > 0) sendText(prompt);
+            return;
         }
         // Fallback for streaming-only Live models (gemini-live-1 / gemini-4-live / 3.1): send two confirming frames
         if (jpeg != null && jpeg.length > 0) {
@@ -513,16 +560,19 @@ class Live {
                             Thread.sleep(50);
                             continue;
                         }
+                        int prebufBytes = lowLatencyMode ? 2400 : 16800; // 50ms instant first-word vs 350ms smooth reading
+                        int maxStep = lowLatencyMode ? 2400 : chunk.length;
+                        long turnReleaseMs = lowLatencyMode ? 120 : 450;
                         int got = 0;
                         boolean drained = false;
                         int avail;
                         synchronized (pcmLock) {
                             avail = historyWritePos - readCursor;
-                            if (prebuffering && !serverTurnComplete && avail < 16800) {
+                            if (prebuffering && !serverTurnComplete && avail < prebufBytes) {
                                 drained = true;
                             } else if (avail > 0) {
                                 prebuffering = false;
-                                got = Math.min(chunk.length, avail);
+                                got = Math.min(maxStep, avail);
                                 got &= ~1;
                                 if (got > 0) {
                                     System.arraycopy(history, readCursor, chunk, 0, got);
@@ -542,13 +592,13 @@ class Live {
                             continue;
                         }
                         if (drained && !prebuffering && serverTurnComplete && !turnNotified
-                                && System.currentTimeMillis() - serverTurnDoneAt > 450) {
+                                && System.currentTimeMillis() - serverTurnDoneAt > turnReleaseMs) {
                             turnNotified = true;
                             serverTurnComplete = false;
                             prebuffering = true;
                             ui.post(new Runnable() { public void run() { if (open) listener.turnDone(); } });
                         }
-                        Thread.sleep(15);
+                        Thread.sleep(lowLatencyMode ? 5 : 15);
                     }
                 } catch (InterruptedException ignored) {
                 } finally {
