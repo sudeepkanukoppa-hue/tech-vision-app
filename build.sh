@@ -51,7 +51,11 @@ fi
 
 "$AAPT" package -f -0 traineddata -M AndroidManifest.xml -S res -A assets -I "$J" -F unsigned.apk
 (cd dex && "$AAPT" add ../unsigned.apk classes.dex >/dev/null)
-"$ZIPALIGN" -f 4 unsigned.apk aligned.apk
+if "$ZIPALIGN" -P 16 -f 4 unsigned.apk aligned.apk 2>/dev/null; then
+  echo "Aligned APK with 16KB page boundary (-P 16)"
+else
+  "$ZIPALIGN" -f 4 unsigned.apk aligned.apk
+fi
 
 [ -f sudeep.keystore ] || keytool -genkeypair -keystore sudeep.keystore -storepass "$KSPASS" -keypass "$KSPASS" -alias va -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Sudeep
 "$APKSIGNER" sign --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --ks sudeep.keystore --ks-pass env:KSPASS --out TechVision.apk aligned.apk

@@ -45,7 +45,10 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     private final Magnifier magnifier = new Magnifier(this);
     private final SpeakableCompass compass = new SpeakableCompass(this);
     private final SavedDocs savedDocs = new SavedDocs(this, tools, queue, history);
-    void openQuizMaster() { quizMaster.open(); }
+    private final DisabilityJobs disabilityJobs = new DisabilityJobs(this);
+    private final java.util.Deque<Runnable> navStack = new java.util.ArrayDeque<Runnable>();
+    private boolean atHome = true;
+    void openQuizMaster() { navStack.push(new Runnable() { public void run() { home(); } }); atHome = false; quizMaster.open(); }
     void openPhotoGuider() { scanner.start(); }
     private String shared;
     private Live walk;
@@ -290,8 +293,42 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         if (code == MediaEditor.REQ_PICK_MEDIA) mediaEditor.onActivityResult(result, data);
         if (code == NearbyFinder.REQ_VOICE_NAV) nearbyFinder.onVoiceResult(result, data);
     }
+    private void pushNav(Runnable prevScreen) {
+        if (prevScreen != null) navStack.push(prevScreen);
+        atHome = false;
+    }
+
+    void goBackFromSubScreen() {
+        if (!navStack.isEmpty()) {
+            Runnable prev = navStack.pop();
+            prev.run();
+        } else if (!atHome) {
+            home();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    @Override public void onBackPressed() {
+        if (walk != null) {
+            stopCamera();
+            home();
+            return;
+        }
+        if (!navStack.isEmpty() || !atHome) {
+            goBackFromSubScreen();
+            return;
+        }
+        super.onBackPressed();
+    }
+
     private void handle(Intent i) {
         if (i == null) return;
+        if (i.getBooleanExtra("go_home", false)) {
+            i.removeExtra("go_home");
+            home();
+            return;
+        }
         String quickRead = i.getStringExtra("quick_read");
         if (quickRead != null) {
             i.removeExtra("quick_read");
@@ -441,6 +478,8 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     void showSettings() { settings(); }
     private void home() {
         if (!prefs.getBoolean("registered", false)) { register(); return; }
+        navStack.clear();
+        atHome = true;
         LinearLayout box = column();
 
         // TOP HEADER CARD: Sudeep Developer Photo + Tech Vision Branding
@@ -482,16 +521,44 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         titleCol.addView(tagline);
         header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         header.setContentDescription(t("Tech Vision header. Tap to open navigation menu.", "Tech Vision. ಮೆನು ತೆರೆಯಲು ಟ್ಯಾಪ್ ಮಾಡಿ."));
-        header.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { navigation(); } });
+        header.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { pushNav(new Runnable() { public void run() { home(); } }); navigation(); } });
 
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hp.bottomMargin = Ui.dp(this, 10);
         box.addView(header, hp);
 
-        // Quick Top Menu Button
-        styledBtn(box, t("Show navigation", "ಮೆನು ತೋರಿಸಿ (Navigation)"), 0xFF1E3A5F, 0xFF4FC3F7, 0xFF29B6F6, R.drawable.ic_menu,
-                new Runnable() { public void run() { navigation(); } });
+        // First Menu Row: "Show navigation" side-by-side with "Subscription Plan / Activation (₹49)"
+        LinearLayout topMenuRow = new LinearLayout(this);
+        topMenuRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.rightMargin = Ui.dp(this, 4);
+        LinearLayout.LayoutParams trp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        trp.leftMargin = Ui.dp(this, 4);
+
+        Button navBtn = Ui.styledButton(this, "☰ " + t("Show navigation", "ಮೆನು ತೋರಿಸಿ"), 0xFF1E3A5F, 0xFF4FC3F7, new Runnable() {
+            public void run() { pushNav(new Runnable() { public void run() { home(); } }); navigation(); }
+        });
+        navBtn.setMinimumHeight(Ui.dp(this, 54));
+        navBtn.setTextSize(Ui.textScale(this, 13.5f));
+        navBtn.setContentDescription(t("Show navigation menu", "ಮೆನು ತೋರಿಸಿ (Show navigation)"));
+        topMenuRow.addView(navBtn, tlp);
+
+        boolean isActive = LicenseManager.isActivatedLocally(this);
+        Button subBtn = Ui.styledButton(this,
+                isActive ? "✓ " + t("Active Plan", "ಸಕ್ರಿಯ ಪ್ಲಾನ್") : "💳 " + t("Subscription (₹49)", "Subscription / ₹49"),
+                isActive ? 0xFF2E7D32 : 0xFF6A1B9A, Color.WHITE,
+                new Runnable() { public void run() { startActivity(new Intent(Main.this, ActivationActivity.class)); } });
+        subBtn.setMinimumHeight(Ui.dp(this, 54));
+        subBtn.setTextSize(Ui.textScale(this, 13.5f));
+        subBtn.setContentDescription(t("Subscription Plan and Activation, 49 rupees per month",
+                "ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ ಪ್ಲಾನ್ ಮತ್ತು ಆಕ್ಟಿವೇಷನ್, ತಿಂಗಳಿಗೆ 49 ರೂಪಾಯಿ"));
+        topMenuRow.addView(subBtn, trp);
+
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rp.bottomMargin = Ui.dp(this, 8);
+        box.addView(topMenuRow, rp);
 
         styledBtn(box, t("Walking assistant", "ವಾಕಿಂಗ್ ಅಸಿಸ್ಟೆಂಟ್"), 0xFF0D47A1, Color.WHITE, 0x884FC3F7, R.drawable.ic_walk,
                 new Runnable() { public void run() { startCamera(false); } });
@@ -504,21 +571,22 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
 
         // Primary Hubs (clean reorganized Home!)
         styledBtn(box, t("Documents Reader", "ಡಾಕ್ಯುಮೆಂಟ್ಸ್ ರೀಡರ್"), 0xFF1565C0, Color.WHITE, 0x8864B5F6, R.drawable.ic_book,
-                new Runnable() { public void run() { tools.openDocumentsReader(); } });
+                new Runnable() { public void run() { pushNav(new Runnable() { public void run() { home(); } }); tools.openDocumentsReader(); } });
         styledBtn(box, t("Knowledge Hub", "ನಾಲೆಡ್ಜ್ ಹಬ್"), 0xFF00838F, Color.WHITE, 0x884DD0E1, R.drawable.ic_news,
-                new Runnable() { public void run() { knowledge.open(); } });
+                new Runnable() { public void run() { pushNav(new Runnable() { public void run() { home(); } }); knowledge.open(); } });
         styledBtn(box, t("Smart Tools", "ಸ್ಮಾರ್ಟ್ ಟೂಲ್ಸ್"), 0xFF4A148C, Color.WHITE, 0x88BA68C8, R.drawable.ic_bolt,
-                new Runnable() { public void run() { openSmartTools(); } });
+                new Runnable() { public void run() { pushNav(new Runnable() { public void run() { home(); } }); openSmartTools(); } });
         styledBtn(box, t("Document Saver", "ಡಾಕ್ಯುಮೆಂಟ್ ಸೇವರ್"), 0xFFEF6C00, Color.WHITE, 0x88FFB74D, R.drawable.ic_bookmark,
-                new Runnable() { public void run() { savedDocs.open(); } });
+                new Runnable() { public void run() { pushNav(new Runnable() { public void run() { home(); } }); savedDocs.open(); } });
 
         styledBtn(box, t("Close App", "ಕ್ಲೋಸ್"), 0xFF3E2723, 0xFFFFCDD2, 0x88EF5350, R.drawable.ic_close,
                 new Runnable() { public void run() { finish(); } });
         page(box);
     }
 
-    /** Dedicated Smart Tools hub containing all smart utilities (v22.0). */
+    /** Dedicated Smart Tools hub containing all smart utilities + Ad-Free Disability Job Search. */
     private void openSmartTools() {
+        atHome = false;
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 10));
@@ -531,33 +599,40 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         head.setPadding(0, 0, 0, Ui.dp(this, 10));
         content.addView(head);
 
-        iconItem(content, R.drawable.ic_money, "Currency Finder", "ಕರೆನ್ಸಿ ಫೈಂಡರ್", new Runnable() { public void run() { moneyReader.open(); } });
-        iconItem(content, R.drawable.ic_compass, "Speakable Compass", "ದಿಕ್ಸೂಚಿ (Speakable Compass)", new Runnable() { public void run() { compass.open(); } });
+        styledBtn(content, t("💼 Disability Job Search (Ad-Free)", "💼 Disability Job Search (ವಿಶೇಷ ಚೇತನರ ಉದ್ಯೋಗ)"),
+                0xFF00695C, Color.WHITE, 0xFF4DB6AC, R.drawable.ic_search,
+                new Runnable() {
+                    public void run() {
+                        pushNav(new Runnable() { public void run() { openSmartTools(); } });
+                        disabilityJobs.open(new Runnable() { public void run() { goBackFromSubScreen(); } });
+                    }
+                });
+        iconItem(content, R.drawable.ic_money, "Currency Finder", "ಕರೆನ್ಸಿ ಫೈಂಡರ್", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); moneyReader.open(); } });
+        iconItem(content, R.drawable.ic_compass, "Speakable Compass", "ದಿಕ್ಸೂಚಿ (Speakable Compass)", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); compass.open(); } });
         iconItem(content, R.drawable.ic_volume, "Text to Speech", "ಟೆಕ್ಸ್ಟ್ ಟು ಸ್ಪೀಚ್", new Runnable() { public void run() { tools.textToSpeech(); } });
         iconItem(content, R.drawable.ic_mic, "Voice Translate", "ವಾಯ್ಸ್ ಟ್ರಾನ್ಸ್‌ಲೇಟ್", new Runnable() { public void run() { tools.liveSpeak(); } });
         iconItem(content, R.drawable.ic_search, "Translate Text", "ಟೆಕ್ಸ್ಟ್ ಟ್ರಾನ್ಸ್‌ಲೇಟ್", new Runnable() { public void run() { tools.translate(); } });
-        iconItem(content, R.drawable.ic_note, "Notepad", "ನೋಟ್‌ಪ್ಯಾಡ್ (Notepad)", new Runnable() { public void run() { notes.open(); } });
-        iconItem(content, R.drawable.ic_mic, "Voice Recording", "ವಾಯ್ಸ್ ರೆಕಾರ್ಡಿಂಗ್", new Runnable() { public void run() { notes.open(); } });
+        iconItem(content, R.drawable.ic_note, "Notepad", "ನೋಟ್‌ಪ್ಯಾಡ್ (Notepad)", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); notes.open(); } });
+        iconItem(content, R.drawable.ic_mic, "Voice Recording", "ವಾಯ್ಸ್ ರೆಕಾರ್ಡಿಂಗ್", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); notes.open(); } });
         iconItem(content, R.drawable.ic_access, "Screen Reader (Read Screen Smartly)", "ಸ್ಕ್ರೀನ್ ರೀಡರ್", new Runnable() { public void run() { readScreenSmartly(); } });
         iconItem(content, R.drawable.ic_music, "Translate Audio File", "ಆಡಿಯೋ ಫೈಲ್ ಅನುವಾದ", new Runnable() { public void run() { tools.pick(1, "audio/*"); } });
         iconItem(content, R.drawable.ic_camera, "Describe Video File", "ವಿಡಿಯೋ ಫೈಲ್ ವಿವರಣೆ", new Runnable() { public void run() { tools.pick(2, "video/*"); } });
-        iconItem(content, R.drawable.ic_magnifier, "Magnifier (Camera Zoom)", "ಮ್ಯಾಗ್ನಿಫೈಯರ್ (ಕ್ಯಾಮೆರಾ ಜೂಮ್)", new Runnable() { public void run() { magnifier.open(); } });
+        iconItem(content, R.drawable.ic_magnifier, "Magnifier (Camera Zoom)", "ಮ್ಯಾಗ್ನಿಫೈಯರ್ (ಕ್ಯಾಮೆರಾ ಜೂಮ್)", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); magnifier.open(); } });
         iconItem(content, R.drawable.ic_cleaner, "File Cleaner (Cache Clean)", "ಫೈಲ್ ಕ್ಲೀನರ್ (ಕ್ಯಾಶ್ ಕ್ಲೀನ್)", new Runnable() { public void run() { runFileCleaner(); } });
-        iconItem(content, R.drawable.ic_location, "Nearby Location Finder", "ನಿಯರ್‌ಬೈ ಲೊಕೇಶನ್ ಫೈಂಡರ್", new Runnable() { public void run() { nearbyFinder.open(); } });
-        iconItem(content, R.drawable.ic_battery, "Battery Announcer", "ಬ್ಯಾಟರಿ ಅನೌನ್ಸರ್", new Runnable() { public void run() { batteryAnnouncer.open(); } });
-        iconItem(content, R.drawable.ic_volume, "Time Announcer", "ಟೈಮ್ ಅನೌನ್ಸರ್", new Runnable() { public void run() { timeAnnouncer.open(); } });
-        iconItem(content, R.drawable.ic_speed, "Check Internet Speed", "ಇಂಟರ್ನೆಟ್ ಸ್ಪೀಡ್ ಚೆಕ್", new Runnable() { public void run() { speedMeter.open(); } });
-        iconItem(content, R.drawable.ic_info, "Age Calculator", "ಏಜ್ ಕ್ಯಾಲ್ಕುಲೇಟರ್", new Runnable() { public void run() { ageCalculator.open(); } });
-        iconItem(content, R.drawable.ic_music, "Audio Player", "ಆಡಿಯೋ ಪ್ಲೇಯರ್", new Runnable() { public void run() { audioFilePlayer.open(); } });
-        iconItem(content, R.drawable.ic_cut, "Audio Video Editor", "ಆಡಿಯೋ ವಿಡಿಯೋ ಎಡಿಟರ್", new Runnable() { public void run() { mediaEditor.open(); } });
-        iconItem(content, R.drawable.ic_volume, "UPI Payment Announcement Setup", "UPI ಪೇಮೆಂಟ್ ಅನೌನ್ಸ್‌ಮೆಂಟ್", new Runnable() { public void run() { upiSettings(); } });
+        iconItem(content, R.drawable.ic_location, "Nearby Location Finder", "ನಿಯರ್‌ಬೈ ಲೊಕೇಶನ್ ಫೈಂಡರ್", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); nearbyFinder.open(); } });
+        iconItem(content, R.drawable.ic_battery, "Battery Announcer", "ಬ್ಯಾಟರಿ ಅನೌನ್ಸರ್", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); batteryAnnouncer.open(); } });
+        iconItem(content, R.drawable.ic_volume, "Time Announcer", "ಟೈಮ್ ಅನೌನ್ಸರ್", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); timeAnnouncer.open(); } });
+        iconItem(content, R.drawable.ic_speed, "Check Internet Speed", "ಇಂಟರ್ನೆಟ್ ಸ್ಪೀಡ್ ಚೆಕ್", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); speedMeter.open(); } });
+        iconItem(content, R.drawable.ic_info, "Age Calculator", "ಏಜ್ ಕ್ಯಾಲ್ಕುಲೇಟರ್", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); ageCalculator.open(); } });
+        iconItem(content, R.drawable.ic_music, "Audio Player", "ಆಡಿಯೋ ಪ್ಲೇಯರ್", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); audioFilePlayer.open(); } });
+        iconItem(content, R.drawable.ic_cut, "Audio Video Editor", "ಆಡಿಯೋ ವಿಡಿಯೋ ಎಡಿಟರ್", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); mediaEditor.open(); } });
+        iconItem(content, R.drawable.ic_volume, "UPI Payment Announcement Setup", "UPI ಪೇಮೆಂಟ್ ಅನೌನ್ಸ್‌ಮೆಂಟ್", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); upiSettings(); } });
 
         ScrollView sv = new ScrollView(this);
         sv.addView(content);
-        FrameLayout root = Ui.wrapWithBottomRightClose(this, sv,
-                "✕ " + t("Close", "ಕ್ಲೋಸ್"),
-                t("Close Smart Tools", "ಸ್ಮಾರ್ಟ್ ಟೂಲ್ಸ್ ಕ್ಲೋಸ್"),
-                new Runnable() { public void run() { showHome(); } });
+        FrameLayout root = Ui.wrapWithAccessibleNav(this, sv,
+                new Runnable() { public void run() { goBackFromSubScreen(); } },
+                new Runnable() { public void run() { home(); } });
         setContentView(root);
     }
 
@@ -571,14 +646,14 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         new AlertDialog.Builder(this).setTitle(title).setMessage(body).setNegativeButton(t("Close", "ಕ್ಲೋಸ್"), null).show();
     }
     private void pageWithClose(View box, final String closeDesc, final Runnable onClose) {
+        atHome = false;
         ScrollView s = new ScrollView(this);
         s.setBackgroundColor(Ui.bgColor(this));
         s.setFitsSystemWindows(true);
         s.addView(box);
-        FrameLayout root = Ui.wrapWithBottomRightClose(this, s,
-                "✕ " + t("Close", "ಕ್ಲೋಸ್"),
-                closeDesc,
-                onClose);
+        FrameLayout root = Ui.wrapWithAccessibleNav(this, s,
+                new Runnable() { public void run() { if (onClose != null) onClose.run(); else goBackFromSubScreen(); } },
+                new Runnable() { public void run() { home(); } });
         setContentView(root);
     }
 
@@ -759,17 +834,20 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                 navLicActive ? "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ (ಸಕ್ರಿಯ: " + navLicExp + ")" : "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ (ಲೈಸೆನ್ಸ್ ಕೀ ಎಂಟ್ರಿ ಮಾಡಿ)",
                 new Runnable() { public void run() { startActivity(new Intent(Main.this, ActivationActivity.class)); } });
         iconItem(box, R.drawable.ic_bolt, "Floating quick buttons (Enable / Disable)", "ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳು (ಆನ್ / ಆಫ್)",
-                new Runnable() { public void run() { quickSettings(); } });
-        iconItem(box, R.drawable.ic_settings, "Settings", "ಸೆಟ್ಟಿಂಗ್ಸ್", new Runnable() { public void run() { settings(); } });
+                new Runnable() { public void run() { pushNav(new Runnable() { public void run() { navigation(); } }); quickSettings(); } });
+        iconItem(box, R.drawable.ic_settings, "Settings", "ಸೆಟ್ಟಿಂಗ್ಸ್",
+                new Runnable() { public void run() { pushNav(new Runnable() { public void run() { navigation(); } }); settings(); } });
         iconItem(box, R.drawable.ic_help, "Help / FAQ", "ಹೆಲ್ಪ್ / ಸಹಾಯ", new Runnable() { public void run() { HelpFaq.open(Main.this); } });
-        iconItem(box, R.drawable.ic_info, "About & User Guide", "ಆ್ಯಪ್ ಬಗ್ಗೆ & ಯೂಸರ್ ಗೈಡ್", new Runnable() { public void run() { about(); } });
-        iconItem(box, R.drawable.ic_shield, "Privacy Policy", "ಪ್ರೈವಸಿ ಪಾಲಿಸಿ", new Runnable() { public void run() { privacyPolicy(); } });
+        iconItem(box, R.drawable.ic_info, "About & User Guide", "ಆ್ಯಪ್ ಬಗ್ಗೆ & ಯೂಸರ್ ಗೈಡ್",
+                new Runnable() { public void run() { pushNav(new Runnable() { public void run() { navigation(); } }); about(); } });
+        iconItem(box, R.drawable.ic_shield, "Privacy Policy", "ಪ್ರೈವಸಿ ಪಾಲಿಸಿ",
+                new Runnable() { public void run() { pushNav(new Runnable() { public void run() { navigation(); } }); privacyPolicy(); } });
         iconItem(box, R.drawable.ic_update, "Check for update", "ಚೆಕ್ ಫಾರ್ ಅಪ್‌ಡೇಟ್", new Runnable() { public void run() { tools.checkForUpdate(true); } });
         iconItem(box, R.drawable.ic_access, "Permissions Check", "ಅನುಮತಿಗಳ ಪರಿಶೀಲನೆ",
                 new Runnable() { public void run() { prefs.edit().putBoolean("perms_asked_v14", false).apply(); startPermissionWizard(); } });
         iconItem(box, R.drawable.ic_share, "Share App", "ಆ್ಯಪ್ ಶೇರ್ ಮಾಡಿ (Share App)", new Runnable() { public void run() { shareApp(); } });
         styledBtn(box, t("Donate / Support", "ಡೊನೇಷನ್ / ಬೆಂಬಲ"), 0xFF4A148C, Color.WHITE, 0xFFCE93D8, R.drawable.ic_money,
-                new Runnable() { public void run() { openDonateSupportScreen(); } });
+                new Runnable() { public void run() { pushNav(new Runnable() { public void run() { navigation(); } }); openDonateSupportScreen(); } });
 
         sectionLabel(box, t("JOIN OUR GROUPS", "ನಮ್ಮ ಗ್ರೂಪ್‌ಗಳಿಗೆ ಸೇರಿ"));
         styledBtn(box, "Join Our WhatsApp Group", 0xFF1B5E20, Color.WHITE, 0xFF66BB6A, R.drawable.ic_whatsapp,
@@ -779,9 +857,8 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
 
         iconItem(box, R.drawable.ic_phone, "Contact / Feedback", "ಸಂಪರ್ಕಿಸಿ / ಫೀಡ್‌ಬ್ಯಾಕ್",
                 new Runnable() { public void run() { open("https://wa.me/917795805513?text=Tech%20Vision%20feedback%3A%20"); } });
-        styledBtn(box, t("Close", "ಕ್ಲೋಸ್"), 0xFF3E2723, 0xFFFFCDD2, 0x88EF5350, R.drawable.ic_close,
-                new Runnable() { public void run() { home(); } });
-        page(box);
+        pageWithClose(box, t("Back from Navigation", "ಮೆನು ಇಂದ ಹಿಂದಕ್ಕೆ"),
+                new Runnable() { public void run() { goBackFromSubScreen(); } });
     }
 
     private void openDonateSupportScreen() {
@@ -986,11 +1063,29 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         infoCard.addView(tv);
         box.addView(infoCard, pcp);
 
+        LinearLayout whyCard = new LinearLayout(this);
+        whyCard.setOrientation(LinearLayout.VERTICAL);
+        whyCard.setBackground(Ui.roundStroke(0xFF1A2636, 0xCCFFD54F, 1, 14, this));
+        whyCard.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14));
+        TextView whyTv = new TextView(this);
+        whyTv.setText(t(
+                LicenseManager.WHY_49_EN + "\n\n" + LicenseManager.WHY_49_KN,
+                LicenseManager.WHY_49_KN + "\n\n" + LicenseManager.WHY_49_EN));
+        whyTv.setTextColor(0xFFFFF8E1);
+        whyTv.setTextSize(14.5f);
+        whyTv.setLineSpacing(Ui.dp(this, 4), 1.05f);
+        whyTv.setTextIsSelectable(true);
+        whyTv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        whyCard.addView(whyTv);
+        box.addView(whyCard, pcp);
+
+        styledBtn(box, "💳  " + t("Subscription Plan / Activation (₹49)", "ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ ಪ್ಲಾನ್ / ಆಕ್ಟಿವೇಷನ್ (₹49)"),
+                0xFF6A1B9A, Color.WHITE, 0xFFCE93D8,
+                new Runnable() { public void run() { startActivity(new Intent(Main.this, ActivationActivity.class)); } });
         styledBtn(box, "🛡  " + t("Read Privacy Policy", "ಪ್ರೈವಸಿ ಪಾಲಿಸಿ ಓದಿ"), 0xFF1E3A5F, 0xFFFFD54F, 0x88FFD54F,
-                new Runnable() { public void run() { privacyPolicy(); } });
-        styledBtn(box, "✕  " + t("Close", "ಕ್ಲೋಸ್"), 0xFF3E2723, 0xFFFFCDD2, 0x88EF5350,
-                new Runnable() { public void run() { home(); } });
-        page(box);
+                new Runnable() { public void run() { pushNav(new Runnable() { public void run() { about(); } }); privacyPolicy(); } });
+        pageWithClose(box, t("Back from About", "About ಇಂದ ಹಿಂದಕ್ಕೆ"),
+                new Runnable() { public void run() { goBackFromSubScreen(); } });
     }
 
     private void privacyPolicy() {
@@ -1110,7 +1205,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         });
 
         sectionLabel(box, t("GENERAL & VOICE", "ಸಾಮಾನ್ಯ ಮತ್ತು ಧ್ವನಿ"));
-        iconItem(box, R.drawable.ic_search, "Language: " + lang(), "ಭಾಷೆ: " + lang(),
+        iconItem(box, R.drawable.ic_search, "Language: " + Ui.langDisplay(this), "ಭಾಷೆ: " + Ui.langDisplay(this),
                 new Runnable() { public void run() { Ui.pickLanguageDialog(Main.this, new Runnable() { public void run() { settings(); } }); } });
         sectionLabel(box, t("ACTIVATION / SUBSCRIPTION", "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ (ಲೈಸೆನ್ಸ್ ಕೀ)"));
         addInlineLicenseCard(box);

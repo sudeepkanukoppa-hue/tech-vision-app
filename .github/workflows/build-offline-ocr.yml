@@ -90,39 +90,42 @@ jobs:
           unzip -l "$APK" | grep "traineddata"
           echo "=== Bundled native OCR libs ==="
           unzip -l "$APK" | grep -E "libtesseract|libleptonica|libmlkit" || true
-          cp "$APK" TechVision-v39-OfflineOCR.apk
-          ls -lh TechVision-v39-OfflineOCR.apk
-          SHA="$(sha256sum TechVision-v39-OfflineOCR.apk | awk '{print $1}')"
-          SIZE="$(du -h TechVision-v39-OfflineOCR.apk | awk '{print $1}')"
+          cp "$APK" TechVision-v40-OfflineOCR.apk
+          ls -lh TechVision-v40-OfflineOCR.apk
+          SHA="$(sha256sum TechVision-v40-OfflineOCR.apk | awk '{print $1}')"
+          SIZE="$(du -h TechVision-v40-OfflineOCR.apk | awk '{print $1}')"
           echo "APK_SHA256=$SHA" >> "$GITHUB_ENV"
           echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
 
-      - name: Upload TechVision-v39-OfflineOCR.apk artifact
+      - name: Upload TechVision-v40-OfflineOCR.apk artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TechVision-v39-OfflineOCR-APK
-          path: TechVision-v39-OfflineOCR.apk
+          name: TechVision-v40-OfflineOCR-APK
+          path: TechVision-v40-OfflineOCR.apk
           retention-days: 30
 
       - name: Publish direct APK download as GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v39.0-offline-ocr"
+          TAG="v40.0-offline-ocr"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" TechVision-v39-OfflineOCR.apk --clobber
+            gh release upload "$TAG" TechVision-v40-OfflineOCR.apk --clobber
           else
-            gh release create "$TAG" TechVision-v39-OfflineOCR.apk \
-              --title "Tech Vision v39.0 — Server License Only + Direct Human Eye + 5-Style Live Assistant + Google Maps Nav" \
-              --notes "Full v39.0 release signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
+            gh release create "$TAG" TechVision-v40-OfflineOCR.apk \
+              --title "Tech Vision v40.0 — Android 16 16KB Fix + ₹49 Plan + Deep Links + 24 Languages + Disability Jobs + Accessible Nav" \
+              --notes "Full v40.0 release signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
 
           - Size: ${APK_SIZE}
           - SHA-256: \`${APK_SHA256}\`
-          - 1. Removed BYOK ('Use My Own API Key') completely — 100% of REST & WebSocket AI calls route strictly through Cloudflare Worker proxy (https://tech-vision-pro.sudeep-kanukoppa.workers.dev) with X-License-Key & X-Device-ID
-          - 2. Prominent inline License Key / Activation Code input + Activate button added directly inside Settings & Show Navigation with TalkBack focus and clear Kannada message ('ದಯವಿಟ್ಟು ಮಾನ್ಯವಾದ ಲೈಸೆನ್ಸ್ ಕೀ ಎಂಟ್ರಿ ಮಾಡಿ')
-          - 3. Direct Human Eye Live Mode (Walking Assistant & Object Finder): zero robotic intros, lowLatencyMode zero-queue fast frame compression, 50ms instant first-word audio, mid-word turn interrupt, Shake-to-Capture vibrate, natural friend hazard alerts
-          - 4. Live Assistant 5-Style Reading & Explanation Dropdown (Normal/Direct, Human Explanation, Teacher Mode, Story Style, Short & Bullet Summary)
-          - 5. Location Finder upgraded with 4-category dropdown (merged 5503e0c424), 500m-2m chime+TTS alerts, AND Google Maps Search & Voice Turn-by-Turn Navigation Guide
-          - 6. Fixed .github/workflows/build.yml verified green on main" \
+          - 1. OnePlus Nord 4 (Android 16 / OxygenOS 16.0.5) & Oppo/Vivo Install Fix: 16KB page-size alignment (extractNativeLibs=false, jniLibs.useLegacyPackaging=false, zipalign -P 16), arm64-v8a + armeabi-v7a, explicit android:exported, v1+v2+v3 signatures
+          - 2. ₹49/Month Subscription Plan right next to 'Show navigation' on Home Screen: Direct UPI button, WhatsApp screenshot button, 3 clear steps, active expiry status, and '₹49 ಶುಲ್ಕ ಯಾಕೆ?' explanation on both Subscription & About pages
+          - 3. One-Click WhatsApp Deep Link (https://tech-vision-pro.sudeep-kanukoppa.workers.dev/activate?key=... and techvision://activate?key=...) + Manual License Key box + OK dialog & TalkBack announce
+          - 4. Device ID Lock (device_id, device_model, activated_at) & active/paused/revoked(refund) status support (+ reference cloudflare-worker/worker.js in repo)
+          - 5. All 24 Indian Languages in exact priority order (Kannada, English, Hindi, Tamil, Telugu, Malayalam, ... Bodo)
+          - 6. Ad-Free 'Disability Job Search' added inside Smart Tools (Govt SSC/UPSC/Railway/Banking/KPSC & Private IT/WFH/BPO)
+          - 7. Accessible Navigation: Bottom-Left 'Main Menu / Home' + Bottom-Right 'Back' (>=48dp, full TalkBack descriptions) + step-by-step hardware Back stack
+          - 8. Location Finder 'Next Stop' alert chime + System TTS wording (500m-2m) + Google Maps voice turn-by-turn navigation
+          - 9. Includes Direct Human-Eye Live Mode (Walking/Object Finder), 5-Style Live Assistant, Live Documents Reader & Article Reader untouched" \
               --latest
           fi

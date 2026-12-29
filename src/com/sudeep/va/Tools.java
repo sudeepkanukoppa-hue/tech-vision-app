@@ -187,7 +187,7 @@ class Tools {
         } }, new Done() { public void with(String s) { result(s); } });
     }
 
-    static final int CURRENT_VERSION = 39;
+    static final int CURRENT_VERSION = 40;
     static final int REQ_PICK_LOCAL_APK = 77;
     private static final String UPDATE_CHANNEL_ID = "tv_updates";
     private static final int UPDATE_NOTIF_ID = 7735;

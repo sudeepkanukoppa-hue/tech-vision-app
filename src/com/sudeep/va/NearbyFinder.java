@@ -310,9 +310,13 @@ class NearbyFinder {
         content.addView(placeList, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        FrameLayout root = Ui.wrapWithBottomRightClose(a, content,
-                "✕ " + Ui.t(a, "Close", "ಕ್ಲೋಸ್"),
-                Ui.t(a, "Close Nearby Location Finder", "ನಿಯರ್‌ಬೈ ಲೊಕೇಶನ್ ಫೈಂಡರ್ ಕ್ಲೋಸ್"),
+        FrameLayout root = Ui.wrapWithAccessibleNav(a, content,
+                new Runnable() {
+                    public void run() {
+                        close();
+                        a.goBackFromSubScreen();
+                    }
+                },
                 new Runnable() {
                     public void run() {
                         close();
@@ -742,35 +746,33 @@ class NearbyFinder {
     private void announceProximity(Place p, int threshold) {
         String displayName = "Unnamed bus stop".equals(p.name)
                 ? Ui.t(a, "unnamed bus stop", "ಹೆಸರಿಲ್ಲದ ಬಸ್ ನಿಲ್ದಾಣ") : p.name;
-        String label = p.isBusStop ? Ui.t(a, "Bus stop nearby", "ಹತ್ತಿರದಲ್ಲಿ ಬಸ್ ನಿಲ್ದಾಣವಿದೆ")
-                : p.isShopping ? Ui.t(a, "Shopping place nearby", "ಹತ್ತಿರದಲ್ಲಿ ಮಾಲ್/ಶಾಪಿಂಗ್ ಸ್ಥಳವಿದೆ")
-                : p.isPublic ? Ui.t(a, "Public building nearby", "ಹತ್ತಿರದಲ್ಲಿ ಸಾರ್ವಜನಿಕ ಕಟ್ಟಡವಿದೆ")
-                : Ui.t(a, "Place nearby", "ಹತ್ತಿರದಲ್ಲಿ ಸ್ಥಳವಿದೆ");
-        String distanceText;
+        final String message;
         if (threshold <= 2) {
-            distanceText = Ui.t(a,
-                    "about 2 metres away — you have nearly arrived (GPS accuracy ±" + Math.round(accuracy) + " m)",
-                    "ಸುಮಾರು 2 ಮೀಟರ್ ದೂರದಲ್ಲಿದೆ — ನೀವು ತಲುಪುತ್ತಿದ್ದೀರಿ (GPS ನಿಖರತೆ ±" + Math.round(accuracy) + " ಮೀ)");
+            message = Ui.t(a,
+                    "Arriving at next stop: " + displayName + ", about 2 metres away (GPS ±" + Math.round(accuracy) + " m).",
+                    "ಮುಂದಿನ ಸ್ಟಾಪ್ " + displayName + ", ಇನ್ನು ಸುಮಾರು 2 ಮೀಟರ್ ದೂರದಲ್ಲಿದೆ (GPS ±" + Math.round(accuracy) + " ಮೀ).");
         } else {
-            distanceText = Ui.t(a,
-                    "about " + threshold + " metres away (GPS accuracy ±" + Math.round(accuracy) + " m)",
-                    "ಸುಮಾರು " + threshold + " ಮೀಟರ್ ದೂರದಲ್ಲಿದೆ (GPS ನಿಖರತೆ ±" + Math.round(accuracy) + " ಮೀ)");
+            message = Ui.t(a,
+                    "Next stop: " + displayName + ", " + threshold + " metres away (GPS ±" + Math.round(accuracy) + " m).",
+                    "ಮುಂದಿನ ಸ್ಟಾಪ್ " + displayName + ", ಇನ್ನು " + threshold + " ಮೀಟರ್ ದೂರದಲ್ಲಿದೆ (GPS ±" + Math.round(accuracy) + " ಮೀ).");
         }
-        final String message = label + ". " + displayName + " — " + distanceText + ".";
         speakSound("alert");
         showStatus(message);
         handler.postDelayed(new Runnable() {
             public void run() {
                 if (active && proximityMonitoring) Ui.speakAnnouncement(a, message);
             }
-        }, 420L);
+        }, 400L);
     }
 
     private void updateAlertButton() {
         if (alertButton == null) return;
         alertButton.setText(proximityMonitoring
-                ? Ui.t(a, "■ Stop Proximity Alerts", "■ ದೂರದ ಎಚ್ಚರಿಕೆ ನಿಲ್ಲಿಸಿ")
-                : Ui.t(a, "▶ Start Proximity Alerts (500m–2m)", "▶ ದೂರದ ಎಚ್ಚರಿಕೆ ಪ್ರಾರಂಭಿಸಿ (500m–2m)"));
+                ? Ui.t(a, "■ Stop", "■ Stop (ನಿಲ್ಲಿಸಿ)")
+                : Ui.t(a, "▶ Start Next Stop Alerts (500m–2m)", "▶ Start (ಮುಂದಿನ ಸ್ಟಾಪ್ ಅಲರ್ಟ್ 500m–2m)"));
+        alertButton.setContentDescription(proximityMonitoring
+                ? Ui.t(a, "Stop proximity alerts", "ದೂರದ ಎಚ್ಚರಿಕೆ ನಿಲ್ಲಿಸಿ")
+                : Ui.t(a, "Start next stop proximity alerts", "ಮುಂದಿನ ಸ್ಟಾಪ್ ದೂರದ ಎಚ್ಚರಿಕೆ ಪ್ರಾರಂಭಿಸಿ"));
         alertButton.setBackground(Ui.round(proximityMonitoring ? 0xFFC62828 : 0xFF8E24AA, 10, a));
     }
 

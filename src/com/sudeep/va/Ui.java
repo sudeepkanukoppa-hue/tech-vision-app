@@ -41,11 +41,54 @@ class Ui {
         return "Kannada".equals(c.getSharedPreferences("va", Context.MODE_PRIVATE).getString("lang", "English"));
     }
 
+    static final String[] ALL_LANG_LABELS = {
+            "ಕನ್ನಡ (Kannada)",
+            "English",
+            "हिन्दी (Hindi)",
+            "தமிழ் (Tamil)",
+            "తెలుగు (Telugu)",
+            "മലയാളം (Malayalam)",
+            "मराठी (Marathi)",
+            "বাংলা (Bengali)",
+            "ગુજરાતી (Gujarati)",
+            "ਪੰਜਾਬੀ (Punjabi)",
+            "ଓଡ଼ିଆ (Odia)",
+            "অসমীয়া (Assamese)",
+            "اردو (Urdu)",
+            "कोंकणी (Konkani)",
+            "ತುಳು (Tulu)",
+            "नेपाली (Nepali)",
+            "संस्कृतम् (Sanskrit)",
+            "मैथिली (Maithili)",
+            "मणिपुरी (Manipuri)",
+            "कॉशुर (Kashmiri)",
+            "डोगरी (Dogri)",
+            "سنڌي (Sindhi)",
+            "संताली (Santali)",
+            "बोडो (Bodo)"
+    };
+    static final String[] ALL_LANG_VALUES = {
+            "Kannada", "English", "Hindi", "Tamil", "Telugu", "Malayalam",
+            "Marathi", "Bengali", "Gujarati", "Punjabi", "Odia", "Assamese",
+            "Urdu", "Konkani", "Tulu", "Nepali", "Sanskrit", "Maithili",
+            "Manipuri", "Kashmiri", "Dogri", "Sindhi", "Santali", "Bodo"
+    };
+
     static String lang(Context c) {
         String l = c.getSharedPreferences("va", Context.MODE_PRIVATE).getString("lang", "English");
-        if ("Kannada".equals(l)) return "Kannada";
-        if ("Hindi".equals(l)) return "Hindi";
-        return "English";
+        if (l == null || l.trim().length() == 0) return "English";
+        for (String v : ALL_LANG_VALUES) {
+            if (v.equalsIgnoreCase(l.trim())) return v;
+        }
+        return l.trim();
+    }
+
+    static String langDisplay(Context c) {
+        String cur = lang(c);
+        for (int i = 0; i < ALL_LANG_VALUES.length; i++) {
+            if (ALL_LANG_VALUES[i].equalsIgnoreCase(cur)) return ALL_LANG_LABELS[i];
+        }
+        return cur;
     }
 
     static String selectedVoice(Context c) {
@@ -57,8 +100,32 @@ class Ui {
     }
 
     static Locale localeFor(String langName) {
-        if ("Kannada".equalsIgnoreCase(langName)) return new Locale("kn", "IN");
-        if ("Hindi".equalsIgnoreCase(langName)) return new Locale("hi", "IN");
+        if (langName == null) return new Locale("en", "IN");
+        String l = langName.trim().toLowerCase(Locale.US);
+        if (l.equals("kannada")) return new Locale("kn", "IN");
+        if (l.equals("english")) return new Locale("en", "IN");
+        if (l.equals("hindi")) return new Locale("hi", "IN");
+        if (l.equals("tamil")) return new Locale("ta", "IN");
+        if (l.equals("telugu")) return new Locale("te", "IN");
+        if (l.equals("malayalam")) return new Locale("ml", "IN");
+        if (l.equals("marathi")) return new Locale("mr", "IN");
+        if (l.equals("bengali")) return new Locale("bn", "IN");
+        if (l.equals("gujarati")) return new Locale("gu", "IN");
+        if (l.equals("punjabi")) return new Locale("pa", "IN");
+        if (l.equals("odia") || l.equals("oriya")) return new Locale("or", "IN");
+        if (l.equals("assamese")) return new Locale("as", "IN");
+        if (l.equals("urdu")) return new Locale("ur", "IN");
+        if (l.equals("konkani")) return new Locale("kok", "IN");
+        if (l.equals("tulu")) return new Locale("tcy", "IN");
+        if (l.equals("nepali")) return new Locale("ne", "IN");
+        if (l.equals("sanskrit")) return new Locale("sa", "IN");
+        if (l.equals("maithili")) return new Locale("mai", "IN");
+        if (l.equals("manipuri")) return new Locale("mni", "IN");
+        if (l.equals("kashmiri")) return new Locale("ks", "IN");
+        if (l.equals("dogri")) return new Locale("doi", "IN");
+        if (l.equals("sindhi")) return new Locale("sd", "IN");
+        if (l.equals("santali")) return new Locale("sat", "IN");
+        if (l.equals("bodo")) return new Locale("brx", "IN");
         return new Locale("en", "IN");
     }
 
@@ -75,14 +142,18 @@ class Ui {
     }
 
     static void pickLanguageDialog(final Context c, final Runnable onChanged) {
-        final String[] labels = new String[]{"ಕನ್ನಡ (Kannada)", "English", "हिन्दी (Hindi)"};
-        final String[] vals = new String[]{"Kannada", "English", "Hindi"};
+        String current = lang(c);
+        int checked = 0;
+        for (int i = 0; i < ALL_LANG_VALUES.length; i++) {
+            if (ALL_LANG_VALUES[i].equalsIgnoreCase(current)) { checked = i; break; }
+        }
         new AlertDialog.Builder(c)
-                .setTitle(t(c, "Language", "ಭಾಷೆ"))
-                .setItems(labels, new DialogInterface.OnClickListener() {
+                .setTitle(t(c, "Select Language (24 Indian Languages)", "ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ (24 ಭಾರತೀಯ ಭಾಷೆಗಳು)"))
+                .setSingleChoiceItems(ALL_LANG_LABELS, checked, new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int i) {
-                        c.getSharedPreferences("va", Context.MODE_PRIVATE).edit().putString("lang", vals[i]).apply();
-                        shortToast(c, vals[i]);
+                        c.getSharedPreferences("va", Context.MODE_PRIVATE).edit().putString("lang", ALL_LANG_VALUES[i]).apply();
+                        shortToast(c, ALL_LANG_LABELS[i]);
+                        d.dismiss();
                         if (onChanged != null) onChanged.run();
                     }
                 })
@@ -568,6 +639,70 @@ class Ui {
         b.setTextSize(15);
         b.setElevation(dp(c, 6));
         return b;
+    }
+
+    /**
+     * Wraps any sub-menu screen with:
+     * - Bottom-Left: "Main Menu / Home" button (min 48dp x 48dp)
+     * - Bottom-Right: "Back" button (min 48dp x 48dp)
+     * with exact TalkBack / Jieshuo contentDescriptions.
+     */
+    static FrameLayout wrapWithAccessibleNav(Context c, View content, final Runnable onBack, final Runnable onHome) {
+        FrameLayout root = new FrameLayout(c);
+        root.setBackgroundColor(0xFF0B1220);
+        root.setFitsSystemWindows(true);
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        cp.bottomMargin = dp(c, 74);
+        root.addView(content, cp);
+
+        LinearLayout bottomBar = new LinearLayout(c);
+        bottomBar.setOrientation(LinearLayout.HORIZONTAL);
+        bottomBar.setGravity(Gravity.CENTER_VERTICAL);
+        bottomBar.setBackgroundColor(0xFF0F172A);
+        bottomBar.setPadding(dp(c, 10), dp(c, 8), dp(c, 10), dp(c, 10));
+
+        Button homeBtn = new Button(c);
+        homeBtn.setText("🏠 " + t(c, "Main Menu / Home", "ಮುಖ್ಯ ಮೆನು"));
+        homeBtn.setAllCaps(false);
+        homeBtn.setTextSize(14);
+        homeBtn.setTextColor(0xFF4FC3F7);
+        homeBtn.setBackground(roundStroke(0xFF1E3A5F, 0xFF4FC3F7, 1, 12, c));
+        homeBtn.setMinimumWidth(dp(c, 48));
+        homeBtn.setMinimumHeight(dp(c, 48));
+        homeBtn.setPadding(dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 8));
+        homeBtn.setContentDescription(t(c, "Go to Main Menu", "ಮುಖ್ಯ ಮೆನುಗೆ ಹೋಗಿ"));
+        homeBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { if (onHome != null) onHome.run(); }
+        });
+
+        Button backBtn = new Button(c);
+        backBtn.setText("← " + t(c, "Back", "ಹಿಂದೆ"));
+        backBtn.setAllCaps(false);
+        backBtn.setTextSize(15);
+        backBtn.setTextColor(0xFFFFCDD2);
+        backBtn.setBackground(roundStroke(0xFF3E2723, 0xFFEF5350, 1, 12, c));
+        backBtn.setMinimumWidth(dp(c, 48));
+        backBtn.setMinimumHeight(dp(c, 48));
+        backBtn.setPadding(dp(c, 18), dp(c, 8), dp(c, 18), dp(c, 8));
+        backBtn.setContentDescription(t(c, "Back to previous menu", "ಹಿಂದಿನ ಮೆನುಗೆ ಹೋಗಿ"));
+        backBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { if (onBack != null) onBack.run(); }
+        });
+
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(0, dp(c, 50), 1f);
+        hp.rightMargin = dp(c, 8);
+        bottomBar.addView(homeBtn, hp);
+
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, dp(c, 50), 1f);
+        bp.leftMargin = dp(c, 8);
+        bottomBar.addView(backBtn, bp);
+
+        FrameLayout.LayoutParams barParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM);
+        root.addView(bottomBar, barParams);
+        return root;
     }
 
     /** Wraps any content view with a consistent Bottom-Right Close button (Gravity.BOTTOM | Gravity.END). */

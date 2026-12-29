@@ -1,86 +1,205 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fillViewport="true">
+    android:orientation="vertical"
+    android:background="#0B1220"
+    android:fitsSystemWindows="true">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Tech Vision Pro — ₹49 / Month"
+                android:textColor="#4FC3F7"
+                android:textSize="23sp"
+                android:textStyle="bold"
+                android:contentDescription="Tech Vision Pro Subscription Plan, 49 rupees per month"/>
+
+            <TextView
+                android:id="@+id/status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:padding="12dp"
+                android:background="#1A2636"
+                android:textColor="#FFD54F"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:accessibilityLiveRegion="polite"
+                android:contentDescription="Subscription status"/>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="ಹಂತ 1: ₹49 UPI ಮೂಲಕ ಪಾವತಿಸಿ (PhonePe / Google Pay / Paytm)"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp"
+                android:textStyle="bold"/>
+
+            <Button
+                android:id="@+id/payUpiButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
+                android:layout_marginTop="6dp"
+                android:backgroundTint="#2E7D32"
+                android:textColor="#FFFFFF"
+                android:textAllCaps="false"
+                android:textSize="15sp"
+                android:text="Pay ₹49 via UPI (PhonePe / Google Pay)"
+                android:contentDescription="Step 1: Pay 49 rupees via UPI using PhonePe, Google Pay, or Paytm"/>
+
+            <ImageView
+                android:id="@+id/upiQr"
+                android:layout_width="180dp"
+                android:layout_height="180dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="12dp"
+                android:src="@drawable/upi_qr"
+                android:contentDescription="UPI QR code for Tech Vision 49 rupees monthly subscription"/>
+
+            <TextView
+                android:id="@+id/upiId"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center"
+                android:text="UPI ID: 7795805513@ybl"
+                android:textColor="#FFE082"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:contentDescription="UPI ID 7795805513 at ybl"/>
+
+            <Button
+                android:id="@+id/copyUpi"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:layout_marginTop="6dp"
+                android:backgroundTint="#37474F"
+                android:textColor="#FFFFFF"
+                android:textAllCaps="false"
+                android:text="Copy UPI ID"
+                android:contentDescription="Copy UPI ID 7795805513 at ybl"/>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="ಹಂತ 2: ಪಾವತಿ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು WhatsApp ಗೆ ಕಳುಹಿಸಿ"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp"
+                android:textStyle="bold"/>
+
+            <Button
+                android:id="@+id/openWhatsApp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
+                android:layout_marginTop="6dp"
+                android:backgroundTint="#1B5E20"
+                android:textColor="#FFFFFF"
+                android:textAllCaps="false"
+                android:textSize="15sp"
+                android:text="Send Screenshot on WhatsApp"
+                android:contentDescription="Step 2: Send payment screenshot on WhatsApp to receive your license code"/>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="ಹಂತ 3: ಲೈಸೆನ್ಸ್ ಕೋಡ್ ಎಂಟ್ರಿ ಮಾಡಿ ಆಕ್ಟಿವೇಟ್ ಮಾಡಿ (ಅಥವಾ WhatsApp One-Click ಲಿಂಕ್ ಒತ್ತಿ)"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp"
+                android:textStyle="bold"/>
+
+            <EditText
+                android:id="@+id/activationCode"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
+                android:layout_marginTop="8dp"
+                android:padding="12dp"
+                android:background="#1A2636"
+                android:textColor="#FFFFFF"
+                android:textColorHint="#90A4AE"
+                android:hint="License Key (e.g. TV-PRO-1002)"
+                android:inputType="textCapCharacters"
+                android:singleLine="true"
+                android:contentDescription="Step 3: Enter or paste your Tech Vision license key"/>
+
+            <Button
+                android:id="@+id/activateButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
+                android:layout_marginTop="8dp"
+                android:backgroundTint="#0288D1"
+                android:textColor="#FFFFFF"
+                android:textAllCaps="false"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:text="Submit / Activate"
+                android:contentDescription="Submit and activate Tech Vision license key"/>
+
+            <TextView
+                android:id="@+id/whyFeeText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:padding="12dp"
+                android:background="#121E33"
+                android:textColor="#CFD8DC"
+                android:textSize="14sp"
+                android:lineSpacingExtra="4dp"
+                android:importantForAccessibility="yes"/>
+        </LinearLayout>
+    </ScrollView>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="20dp">
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Tech Vision Activation"
-            android:textSize="24sp"
-            android:textStyle="bold"
-            android:contentDescription="Tech Vision Activation screen"/>
-
-        <ImageView
-            android:id="@+id/upiQr"
-            android:layout_width="220dp"
-            android:layout_height="220dp"
-            android:layout_gravity="center_horizontal"
-            android:layout_marginTop="16dp"
-            android:src="@drawable/upi_qr"
-            android:contentDescription="UPI QR code for Tech Vision payment"/>
-
-        <TextView
-            android:id="@+id/upiId"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:text="7795805513@ybl"
-            android:textSize="18sp"
-            android:contentDescription="UPI ID 7795805513 at ybl"/>
+        android:orientation="horizontal"
+        android:padding="10dp"
+        android:background="#0F172A">
 
         <Button
-            android:id="@+id/copyUpi"
-            android:layout_width="match_parent"
+            android:id="@+id/subHomeButton"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:text="Copy UPI ID"
-            android:contentDescription="Copy UPI ID to clipboard"/>
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="PhonePe/GPay/Paytm ಮೂಲಕ ₹20 ಪಾವತಿಸಿ, ಆ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು WhatsApp ಗೆ ಕಳಿಸಿ ನಿಮ್ಮ Activation Code ಪಡೆಯಿರಿ."
-            android:textSize="16sp"
-            android:contentDescription="Instructions: Pay 20 rupees using PhonePe, GPay or Paytm, and send the payment screenshot on WhatsApp to receive your activation code"/>
+            android:layout_weight="1"
+            android:minHeight="50dp"
+            android:layout_marginEnd="6dp"
+            android:backgroundTint="#1E3A5F"
+            android:textColor="#4FC3F7"
+            android:textAllCaps="false"
+            android:text="🏠 Main Menu / Home"
+            android:contentDescription="Go to Main Menu / ಮುಖ್ಯ ಮೆನುಗೆ ಹೋಗಿ"/>
 
         <Button
-            android:id="@+id/openWhatsApp"
-            android:layout_width="match_parent"
+            android:id="@+id/subBackButton"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="Send payment screenshot on WhatsApp"
-            android:contentDescription="Open WhatsApp and prepare a message for sending the payment screenshot"/>
-
-        <EditText
-            android:id="@+id/activationCode"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:hint="Activation Code"
-            android:inputType="textCapCharacters"
-            android:contentDescription="Enter your Tech Vision activation code"/>
-
-        <Button
-            android:id="@+id/activateButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Activate"
-            android:contentDescription="Activate Tech Vision with the entered activation code"/>
-
-        <TextView
-            android:id="@+id/status"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text=""
-            android:contentDescription="Activation status"/>
+            android:layout_weight="1"
+            android:minHeight="50dp"
+            android:layout_marginStart="6dp"
+            android:backgroundTint="#3E2723"
+            android:textColor="#FFCDD2"
+            android:textAllCaps="false"
+            android:text="← Back"
+            android:contentDescription="Back to previous menu / ಹಿಂದಿನ ಮೆನುಗೆ ಹೋಗಿ"/>
     </LinearLayout>
-</ScrollView>
+</LinearLayout>
