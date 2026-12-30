@@ -84,9 +84,10 @@ jobs:
             echo "=== Verifying $APK ==="
             "$BT/zipalign" -c 4 "$APK" && echo "ZIPALIGN_OK: $APK"
             CERT_OUT="$("$BT/apksigner" verify --verbose --print-certs "$APK")"
-            echo "$CERT_OUT" | grep -q "$EXPECTED_FP"
-            echo "$CERT_OUT" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
-            echo "$CERT_OUT" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
+            echo "$CERT_OUT"
+            echo "$CERT_OUT" | grep -q "$EXPECTED_FP" || { echo "::error::Cert fingerprint mismatch for $APK"; exit 1; }
+            echo "$CERT_OUT" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" || { echo "::error::v2 signing missing for $APK"; exit 1; }
+            echo "$CERT_OUT" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" || { echo "::error::v3 signing missing for $APK"; exit 1; }
             echo "SIGNATURE_OK: $APK"
           done
           test -s TechVision-Play.aab
@@ -97,10 +98,18 @@ jobs:
             echo "::error::REQUEST_INSTALL_PACKAGES must not be present in Play flavor!"
             exit 1
           fi
+          echo "=== Play APK xmltree audit ==="
+          PLAY_XML="$("$BT/aapt" dump xmltree TechVision-Play.apk AndroidManifest.xml)"
+          if echo "$PLAY_XML" | grep -q "ActivationActivity"; then
+            echo "::error::ActivationActivity must not be present in Play flavor!"
+            exit 1
+          fi
           echo "=== Play APK badging ==="
-          "$BT/aapt" dump badging TechVision-Play.apk | head -n 6
+          BADGE_PLAY="$("$BT/aapt" dump badging TechVision-Play.apk)"
+          echo "$BADGE_PLAY" | head -n 6
           echo "=== Direct APK badging ==="
-          "$BT/aapt" dump badging TechVision-Direct.apk | head -n 6
+          BADGE_DIRECT="$("$BT/aapt" dump badging TechVision-Direct.apk)"
+          echo "$BADGE_DIRECT" | head -n 6
 
       - name: Upload TechVision-Direct.apk artifact
         uses: actions/upload-artifact@v4
