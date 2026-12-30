@@ -1,4 +1,4 @@
-name = "tech-vision-api-proxy"
+name = "tech-vision-pro"
 main = "cloudflare-worker/worker.js"
 compatibility_date = "2026-12-29"
 
@@ -6,5 +6,12 @@ compatibility_date = "2026-12-29"
 # Replace with the Firebase Realtime Database root URL before deploying.
 FIREBASE_DATABASE_URL = "https://YOUR-PROJECT-ID-default-rtdb.firebaseio.com"
 
-# Store the Gemini key as a Cloudflare secret, never in this file:
+# Optional Cloudflare KV namespace binding for device activations:
+# [[kv_namespaces]]
+# binding = "TECH_VISION_KV"
+# id = "YOUR_KV_NAMESPACE_ID"
+
+# Store secrets in Cloudflare Dashboard (or via Wrangler CLI), NEVER in this file:
 # npx wrangler secret put GEMINI_API_KEY
+# npx wrangler secret put FIREBASE_SERVICE_ACCOUNT_JSON
+# npx wrangler secret put ADMIN_SECRET
