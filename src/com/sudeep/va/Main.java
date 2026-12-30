@@ -89,6 +89,9 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
             waitingSettingsReturn = false;
             ui.postDelayed(new Runnable() { public void run() { nextPermissionStep(); } }, 300);
         }
+        if (!FlavorConfig.IS_PLAY_STORE) {
+            LicenseManager.syncDeviceActivationAsync(this, false, null);
+        }
     }
 
     @Override protected void onDestroy() {

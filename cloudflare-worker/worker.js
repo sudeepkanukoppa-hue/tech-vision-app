@@ -512,15 +512,15 @@ function renderAdminHtml({ adminKey, flashMsg, flashOk, prefillDeviceId, usersLi
     ${flashMsg ? `<div role="status" aria-live="polite" class="flash ${flashOk ? "flash-ok" : "flash-err"}">${esc(flashMsg)}</div>` : ""}
 
     <section class="card" aria-label="Activate or Block Device">
-      <h2>Activate / Block Device ID</h2>
+      <h2>Activate Device ID</h2>
       <form method="POST" action="/admin?key=${encodeURIComponent(adminKey)}" id="adminForm">
         <input type="hidden" name="key" value="${esc(adminKey)}" />
 
-        <label for="device_id">Device ID (ಉದಾ: a0b1b274eea94921)</label>
+        <label for="device_id">1. Device ID (ಉದಾ: a0b1b274eea94921)</label>
         <input type="text" id="device_id" name="device_id" value="${esc(prefillDeviceId)}"
                placeholder="a0b1b274eea94921" autocomplete="off" spellcheck="false" required />
 
-        <label for="duration">Duration / Expiry</label>
+        <label for="duration">2. Expiry Date / Days</label>
         <select id="duration" name="duration" onchange="toggleCustomDate()">
           <option value="30">30 Days</option>
           <option value="90">90 Days</option>
@@ -533,15 +533,18 @@ function renderAdminHtml({ adminKey, flashMsg, flashOk, prefillDeviceId, usersLi
           <input type="date" id="custom_date" name="custom_date" value="${todayIso}" />
         </div>
 
-        <label for="license_key">License Key (Optional — leave blank for Device ID only)</label>
-        <input type="text" id="license_key" name="license_key"
-               placeholder="TV-PRO-1001" autocomplete="off" spellcheck="false" />
-
         <div class="btn-row">
-          <button type="submit" name="action" value="activate" class="btn btn-green">Activate / Extend</button>
+          <button type="submit" name="action" value="activate" class="btn btn-green">Submit / Activate</button>
           <button type="submit" name="action" value="block" class="btn btn-red"
                   onclick="return confirm('Block / Deactivate this Device ID?');">Block / Deactivate</button>
         </div>
+
+        <details style="margin-top:14px;color:#cfd8dc">
+          <summary style="cursor:pointer;font-weight:700">Optional: License Key</summary>
+          <label for="license_key">License Key (leave blank for Device ID only)</label>
+          <input type="text" id="license_key" name="license_key"
+                 placeholder="TV-PRO-1001" autocomplete="off" spellcheck="false" />
+        </details>
       </form>
     </section>
 

@@ -92,6 +92,21 @@ public class ActivationActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        refreshStatusBanner();
+        LicenseManager.syncDeviceActivationAsync(this, true, new Runnable() {
+            public void run() {
+                if (isFinishing()) return;
+                refreshStatusBanner();
+                if (LicenseManager.isActivatedLocally(ActivationActivity.this)) {
+                    goToMainMenu();
+                }
+            }
+        });
+    }
+
+    @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
@@ -129,7 +144,8 @@ public class ActivationActivity extends Activity {
                     .getString(LicenseManager.PREF_LICENSE_EXPIRY, "");
             String savedKey = getSharedPreferences("va", MODE_PRIVATE)
                     .getString(LicenseManager.PREF_LICENSE_KEY, "");
-            if (savedKey.length() > 0 && codeInput.getText().toString().trim().length() == 0) {
+            if (savedKey.length() > 0 && !savedKey.startsWith("DEVICE-")
+                    && codeInput.getText().toString().trim().length() == 0) {
                 codeInput.setText(savedKey);
             }
             status.setText(Ui.t(this,
@@ -139,12 +155,13 @@ public class ActivationActivity extends Activity {
         } else {
             String st = getSharedPreferences("va", MODE_PRIVATE)
                     .getString(LicenseManager.PREF_LICENSE_STATUS, "");
+            String devId = LicenseManager.getDeviceId(this);
             String msg = "paused".equalsIgnoreCase(st)
                     ? Ui.t(this, LicenseManager.MSG_PAUSED_EN, LicenseManager.MSG_PAUSED_KN)
                     : "revoked".equalsIgnoreCase(st)
                     ? Ui.t(this, LicenseManager.MSG_REVOKED_EN, LicenseManager.MSG_REVOKED_KN)
                     : Ui.t(this, LicenseManager.MSG_INVALID_LICENSE_EN, LicenseManager.MSG_INVALID_LICENSE_KN);
-            status.setText(msg);
+            status.setText(msg + "\nDevice ID: " + devId);
             status.setTextColor(0xFFFFD54F);
         }
     }

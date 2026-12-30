@@ -2,16 +2,18 @@ name = "tech-vision-pro"
 main = "cloudflare-worker/worker.js"
 compatibility_date = "2026-12-29"
 
-[vars]
-# Replace with the Firebase Realtime Database root URL before deploying.
-FIREBASE_DATABASE_URL = "https://YOUR-PROJECT-ID-default-rtdb.firebaseio.com"
-
-# Optional Cloudflare KV namespace binding for device activations:
+# NOTE: Do NOT hardcode placeholder vars here — `wrangler deploy --keep-vars`
+# preserves your existing FIREBASE_DATABASE_URL, GEMINI_API_KEY, and
+# FIREBASE_SERVICE_ACCOUNT_JSON already saved in Cloudflare Dashboard.
+#
+# Optional Cloudflare KV namespace binding:
 # [[kv_namespaces]]
 # binding = "TECH_VISION_KV"
 # id = "YOUR_KV_NAMESPACE_ID"
-
-# Store secrets in Cloudflare Dashboard (or via Wrangler CLI), NEVER in this file:
-# npx wrangler secret put GEMINI_API_KEY
-# npx wrangler secret put FIREBASE_SERVICE_ACCOUNT_JSON
-# npx wrangler secret put ADMIN_SECRET
+#
+# GitHub Secrets used by .github/workflows/deploy-worker.yml:
+#   CLOUDFLARE_API_TOKEN   (required)
+#   CLOUDFLARE_ACCOUNT_ID  (required)
+#   ADMIN_SECRET           (recommended — auto-synced to Cloudflare)
+#   FIREBASE_DATABASE_URL  (optional — only if you want GitHub to override it)
+#   GEMINI_API_KEY         (optional — keeps existing Cloudflare secret if omitted)

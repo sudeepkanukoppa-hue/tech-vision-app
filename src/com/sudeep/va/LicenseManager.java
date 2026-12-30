@@ -176,6 +176,98 @@ final class LicenseManager {
                 .apply();
     }
 
+    static final String PREF_LAST_SYNC_MS = "license_last_sync_ms";
+    private static volatile boolean syncInFlight = false;
+
+    /**
+     * Direct-flavor only: silently checks Cloudflare Worker for Device ID activation or block.
+     * Lets users auto-unlock as soon as the admin submits their Device ID on /admin,
+     * with ZERO License Key pasting required. Never affects the Play Store flavor.
+     */
+    static void syncDeviceActivationAsync(final Context context, final boolean force, final Runnable onStateChanged) {
+        if (context == null || FlavorConfig.IS_PLAY_STORE || FlavorConfig.USE_PLAY_BYOK) return;
+        final Context appCtx = context.getApplicationContext();
+        final SharedPreferences prefs = appCtx.getSharedPreferences("va", Context.MODE_PRIVATE);
+        final boolean wasActive = isActivatedLocally(appCtx);
+        long now = System.currentTimeMillis();
+        long lastSync = prefs.getLong(PREF_LAST_SYNC_MS, 0L);
+        long minInterval = wasActive ? (30L * 60L * 1000L) : 15000L;
+        if (!force && (now - lastSync) < minInterval) return;
+        if (syncInFlight) return;
+
+        syncInFlight = true;
+        prefs.edit().putLong(PREF_LAST_SYNC_MS, now).apply();
+        new Thread("TV_DeviceAutoSync") {
+            public void run() {
+                try {
+                    String deviceId = getDeviceId(appCtx);
+                    String savedKey = prefs.getString(PREF_LICENSE_KEY, "").trim();
+                    org.json.JSONObject body = new org.json.JSONObject()
+                            .put("device_id", deviceId)
+                            .put("device_model", getDeviceModel())
+                            .put("activated_at", nowIsoTimestamp());
+                    if (savedKey.length() > 0 && !savedKey.startsWith("DEVICE-")) {
+                        body.put("license_key", savedKey);
+                    }
+                    java.net.HttpURLConnection conn = (java.net.HttpURLConnection)
+                            new java.net.URL(CLOUDFLARE_WORKER_URL + "/activate").openConnection();
+                    conn.setRequestMethod("POST");
+                    conn.setConnectTimeout(8000);
+                    conn.setReadTimeout(8000);
+                    conn.setDoOutput(true);
+                    conn.setRequestProperty("Content-Type", "application/json");
+                    java.io.OutputStream os = conn.getOutputStream();
+                    os.write(body.toString().getBytes("UTF-8"));
+                    os.close();
+
+                    int code = conn.getResponseCode();
+                    java.io.InputStream is = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+                    if (is == null) return;
+                    java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(is, "UTF-8"));
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                    br.close();
+                    org.json.JSONObject resp = new org.json.JSONObject(sb.toString());
+                    String status = resp.optString("status", "").toLowerCase(Locale.US);
+                    String expiry = resp.optString("expiry_date", "");
+
+                    boolean changed = false;
+                    if (code >= 200 && code < 300 && resp.optBoolean("active", false) && isValidExpiryDate(expiry)) {
+                        String keyToSave = (savedKey.length() > 0 && !savedKey.startsWith("DEVICE-"))
+                                ? savedKey : ("DEVICE-" + deviceId);
+                        String oldExp = prefs.getString(PREF_LICENSE_EXPIRY, "");
+                        saveActivation(appCtx, keyToSave, expiry);
+                        changed = !wasActive || !expiry.equals(oldExp);
+                    } else if ("blocked".equals(status) || "paused".equals(status) || "revoked".equals(status)) {
+                        clearActivation(appCtx, status);
+                        changed = wasActive;
+                    }
+
+                    if (changed) {
+                        final boolean nowActive = isActivatedLocally(appCtx);
+                        new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
+                            public void run() {
+                                if (!wasActive && nowActive) {
+                                    String okMsg = Ui.t(appCtx,
+                                            "Tech Vision Pro is now active!",
+                                            "ನಿಮ್ಮ Tech Vision Pro ಆಟೋಮ್ಯಾಟಿಕ್ ಆಗಿ ಆಕ್ಟಿವೇಟ್ ಆಗಿದೆ!");
+                                    try { Ui.toast(appCtx, okMsg); } catch (Throwable ignored) { }
+                                    try { Ui.speakAnnouncement(appCtx, okMsg); } catch (Throwable ignored) { }
+                                }
+                                if (onStateChanged != null) onStateChanged.run();
+                            }
+                        });
+                    }
+                } catch (Throwable ignored) {
+                    // Network error — keep existing local activation state untouched
+                } finally {
+                    syncInFlight = false;
+                }
+            }
+        }.start();
+    }
+
     static void clearActivation(Context context, String status) {
         context.getSharedPreferences("va", Context.MODE_PRIVATE).edit()
                 .putBoolean(PREF_LICENSE_ACTIVE, false)

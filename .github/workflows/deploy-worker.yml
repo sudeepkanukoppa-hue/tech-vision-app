@@ -1,0 +1,75 @@
+name: Deploy Cloudflare Worker (tech-vision-pro)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "cloudflare-worker/**"
+      - "wrangler.toml"
+      - ".github/workflows/deploy-worker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Check required Cloudflare secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in GitHub repo Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Deploy tech-vision-pro worker (preserving existing vars & secrets)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+        run: |
+          npm install -g wrangler@3
+          if [ -n "$FIREBASE_DATABASE_URL" ]; then
+            wrangler deploy --var "FIREBASE_DATABASE_URL:${FIREBASE_DATABASE_URL}"
+          else
+            wrangler deploy --keep-vars
+          fi
+
+      - name: Sync ADMIN_SECRET to Cloudflare (if set in GitHub Secrets)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ADMIN_SECRET: ${{ secrets.ADMIN_SECRET }}
+        run: |
+          if [ -n "$ADMIN_SECRET" ]; then
+            printf '%s' "$ADMIN_SECRET" | wrangler secret put ADMIN_SECRET
+            echo "ADMIN_SECRET synced to tech-vision-pro."
+          else
+            echo "::warning::GitHub Secret ADMIN_SECRET not set. Set it in GitHub Secrets or Cloudflare Dashboard to enable /admin."
+          fi
+
+      - name: Sync GEMINI_API_KEY (optional, if set in GitHub Secrets)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -n "$GEMINI_API_KEY" ]; then
+            printf '%s' "$GEMINI_API_KEY" | wrangler secret put GEMINI_API_KEY
+            echo "GEMINI_API_KEY synced."
+          else
+            echo "Keeping existing GEMINI_API_KEY secret in Cloudflare."
+          fi
