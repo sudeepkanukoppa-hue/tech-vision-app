@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tech Vision</string>
+    <string name="about">ಧ್ವನಿ ಮೂಲಕ ಕೇಳಿದಾಗ Tech Vision Live Assistant ಸ್ಕ್ರೀನ್ ಓದಲು, ಬಟನ್ ಒತ್ತಲು ಮತ್ತು ಎಡಿಟ್ ಬಾಕ್ಸ್‌ನಲ್ಲಿ ನೇರವಾಗಿ ಟೈಪ್ ಮಾಡಲು ಸಹಾಯ ಮಾಡುತ್ತದೆ. ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್ ಸಕ್ರಿಯವಾಗಿರುವಾಗ ಮಾತ್ರ ಸ್ಕ್ರೀನ್ ಟೆಕ್ಸ್ಟ್ ಬಳಸಲಾಗುತ್ತದೆ.</string>
+    <string name="accessibility_service_description">ದೃಷ್ಟಿ ವಿಕಲಚೇತನರು ಮತ್ತು PwD ಬಳಕೆದಾರರಿಗೆ ಸ್ಕ್ರೀನ್ ಮೇಲಿನ ವಿಷಯವನ್ನು ಓದಿ ಹೇಳಲು, ಬಟನ್/ಅಂಶಗಳನ್ನು ವಿವರಿಸಲು ಮತ್ತು ಧ್ವನಿ ಆಜ್ಞೆಗಳ ಮೂಲಕ ಆ್ಯಪ್‌ಗಳನ್ನು ನ್ಯಾವಿಗೇಟ್ ಮಾಡಲು ಮಾತ್ರ Tech Vision Android AccessibilityService API ಬಳಸುತ್ತದೆ. ಯಾವುದೇ ಪಾಸ್‌ವರ್ಡ್‌ಗಳು ಅಥವಾ ಹಿನ್ನೆಲೆ ಡೇಟಾವನ್ನು ಸಂಗ್ರಹಿಸುವುದಿಲ್ಲ.</string>
+</resources>
