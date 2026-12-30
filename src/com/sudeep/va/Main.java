@@ -212,24 +212,21 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                 return;
             }
         }
-        // Step 5: Accessibility Permission
+        // Step 5: Accessibility Permission (with mandatory Prominent Disclosure)
         if (permStep == 5) {
             permStep = 6;
             if (!Ui.isAccessibilityEnabled(this)) {
-                askPermDialog(t("Accessibility Permission (6/6)", "ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಅನುಮತಿ (6/6)"),
-                        t("Needed for Live Assistant control and direct Voice Typing paste into edit boxes.",
-                                "ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್ ಮತ್ತು ಎಡಿಟ್ ಬಾಕ್ಸ್‌ನಲ್ಲಿ ನೇರ ವಾಯ್ಸ್ ಟೈಪಿಂಗ್‌ಗಾಗಿ ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಅನುಮತಿ ಅಗತ್ಯವಿದೆ."),
-                        new Runnable() {
-                            public void run() {
-                                waitingSettingsReturn = true;
-                                try {
-                                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-                                } catch (Throwable e) {
-                                    waitingSettingsReturn = false;
-                                    nextPermissionStep();
-                                }
-                            }
-                        });
+                Ui.showAccessibilityDisclosure(this, new Runnable() {
+                    public void run() {
+                        waitingSettingsReturn = true;
+                        try {
+                            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                        } catch (Throwable e) {
+                            waitingSettingsReturn = false;
+                            nextPermissionStep();
+                        }
+                    }
+                });
                 return;
             }
         }
@@ -544,15 +541,25 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         navBtn.setContentDescription(t("Show navigation menu", "ಮೆನು ತೋರಿಸಿ (Show navigation)"));
         topMenuRow.addView(navBtn, tlp);
 
-        boolean isActive = LicenseManager.isActivatedLocally(this);
-        Button subBtn = Ui.styledButton(this,
-                isActive ? "✓ " + t("Active Plan", "ಸಕ್ರಿಯ ಪ್ಲಾನ್") : "💳 " + t("Subscription (₹49)", "Subscription / ₹49"),
-                isActive ? 0xFF2E7D32 : 0xFF6A1B9A, Color.WHITE,
-                new Runnable() { public void run() { startActivity(new Intent(Main.this, ActivationActivity.class)); } });
+        boolean isActive = LicenseManager.hasProAccess(this);
+        Button subBtn;
+        if (FlavorConfig.IS_PLAY_STORE) {
+            subBtn = Ui.styledButton(this,
+                    isActive ? "✓ " + t("API Key Ready", "API ಕೀ ಸಿದ್ಧ") : "🔑 " + t("Gemini API Key", "Gemini API Key"),
+                    isActive ? 0xFF2E7D32 : 0xFF0288D1, Color.WHITE,
+                    new Runnable() { public void run() { startActivity(new Intent(Main.this, PlayByokActivity.class)); } });
+            subBtn.setContentDescription(t("Google Gemini API Key settings, free mode",
+                    "Google Gemini API Key ಸೆಟ್ಟಿಂಗ್ಸ್, ಉಚಿತ ಮೋಡ್"));
+        } else {
+            subBtn = Ui.styledButton(this,
+                    isActive ? "✓ " + t("Active Plan", "ಸಕ್ರಿಯ ಪ್ಲಾನ್") : "💳 " + t("Subscription (₹49)", "Subscription / ₹49"),
+                    isActive ? 0xFF2E7D32 : 0xFF6A1B9A, Color.WHITE,
+                    new Runnable() { public void run() { startActivity(new Intent(Main.this, ActivationActivity.class)); } });
+            subBtn.setContentDescription(t("Subscription Plan and Activation, 49 rupees per month",
+                    "ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ ಪ್ಲಾನ್ ಮತ್ತು ಆಕ್ಟಿವೇಷನ್, ತಿಂಗಳಿಗೆ 49 ರೂಪಾಯಿ"));
+        }
         subBtn.setMinimumHeight(Ui.dp(this, 54));
         subBtn.setTextSize(Ui.textScale(this, 13.5f));
-        subBtn.setContentDescription(t("Subscription Plan and Activation, 49 rupees per month",
-                "ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ ಪ್ಲಾನ್ ಮತ್ತು ಆಕ್ಟಿವೇಷನ್, ತಿಂಗಳಿಗೆ 49 ರೂಪಾಯಿ"));
         topMenuRow.addView(subBtn, trp);
 
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
@@ -824,15 +831,29 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         // Automatically HIDE Accessibility Permission once enabled; show ONLY when OFF!
         if (!Ui.isAccessibilityEnabled(this)) {
             styledBtn(box, t("Accessibility Permission", "ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಅನುಮತಿ"), 0xFFE65100, Color.WHITE, 0xFFFFB74D, R.drawable.ic_access,
-                    new Runnable() { public void run() { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); } });
+                    new Runnable() {
+                        public void run() {
+                            Ui.showAccessibilityDisclosure(Main.this, new Runnable() {
+                                public void run() { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
+                            });
+                        }
+                    });
         }
 
-        boolean navLicActive = LicenseManager.isActivatedLocally(this);
-        String navLicExp = prefs.getString(LicenseManager.PREF_LICENSE_EXPIRY, "").trim();
-        iconItem(box, R.drawable.ic_shield,
-                navLicActive ? "Activation / Subscription (Active till " + navLicExp + ")" : "Activation / Subscription (Enter License Key)",
-                navLicActive ? "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ (ಸಕ್ರಿಯ: " + navLicExp + ")" : "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ (ಲೈಸೆನ್ಸ್ ಕೀ ಎಂಟ್ರಿ ಮಾಡಿ)",
-                new Runnable() { public void run() { startActivity(new Intent(Main.this, ActivationActivity.class)); } });
+        if (FlavorConfig.IS_PLAY_STORE) {
+            boolean hasKey = LicenseManager.hasOwnApiKey(this);
+            iconItem(box, R.drawable.ic_shield,
+                    hasKey ? "Google Gemini API Key (Saved · Free Mode)" : "Google Gemini API Key (100% Free Setup)",
+                    hasKey ? "Google Gemini API Key (ಸೇವ್ ಆಗಿದೆ · ಉಚಿತ ಮೋಡ್)" : "Google Gemini API Key (100% ಉಚಿತ ಸೆಟಪ್)",
+                    new Runnable() { public void run() { startActivity(new Intent(Main.this, PlayByokActivity.class)); } });
+        } else {
+            boolean navLicActive = LicenseManager.isActivatedLocally(this);
+            String navLicExp = prefs.getString(LicenseManager.PREF_LICENSE_EXPIRY, "").trim();
+            iconItem(box, R.drawable.ic_shield,
+                    navLicActive ? "Activation / Subscription (Active till " + navLicExp + ")" : "Activation / Subscription (Enter License Key)",
+                    navLicActive ? "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ (ಸಕ್ರಿಯ: " + navLicExp + ")" : "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ (ಲೈಸೆನ್ಸ್ ಕೀ ಎಂಟ್ರಿ ಮಾಡಿ)",
+                    new Runnable() { public void run() { startActivity(new Intent(Main.this, ActivationActivity.class)); } });
+        }
         iconItem(box, R.drawable.ic_bolt, "Floating quick buttons (Enable / Disable)", "ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳು (ಆನ್ / ಆಫ್)",
                 new Runnable() { public void run() { pushNav(new Runnable() { public void run() { navigation(); } }); quickSettings(); } });
         iconItem(box, R.drawable.ic_settings, "Settings", "ಸೆಟ್ಟಿಂಗ್ಸ್",
@@ -842,12 +863,16 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                 new Runnable() { public void run() { pushNav(new Runnable() { public void run() { navigation(); } }); about(); } });
         iconItem(box, R.drawable.ic_shield, "Privacy Policy", "ಪ್ರೈವಸಿ ಪಾಲಿಸಿ",
                 new Runnable() { public void run() { pushNav(new Runnable() { public void run() { navigation(); } }); privacyPolicy(); } });
-        iconItem(box, R.drawable.ic_update, "Check for update", "ಚೆಕ್ ಫಾರ್ ಅಪ್‌ಡೇಟ್", new Runnable() { public void run() { tools.checkForUpdate(true); } });
+        if (!FlavorConfig.IS_PLAY_STORE) {
+            iconItem(box, R.drawable.ic_update, "Check for update", "ಚೆಕ್ ಫಾರ್ ಅಪ್‌ಡೇಟ್", new Runnable() { public void run() { tools.checkForUpdate(true); } });
+        }
         iconItem(box, R.drawable.ic_access, "Permissions Check", "ಅನುಮತಿಗಳ ಪರಿಶೀಲನೆ",
                 new Runnable() { public void run() { prefs.edit().putBoolean("perms_asked_v14", false).apply(); startPermissionWizard(); } });
         iconItem(box, R.drawable.ic_share, "Share App", "ಆ್ಯಪ್ ಶೇರ್ ಮಾಡಿ (Share App)", new Runnable() { public void run() { shareApp(); } });
-        styledBtn(box, t("Donate / Support", "ಡೊನೇಷನ್ / ಬೆಂಬಲ"), 0xFF4A148C, Color.WHITE, 0xFFCE93D8, R.drawable.ic_money,
-                new Runnable() { public void run() { pushNav(new Runnable() { public void run() { navigation(); } }); openDonateSupportScreen(); } });
+        if (FlavorConfig.ALLOW_DIRECT_UPI_BILLING) {
+            styledBtn(box, t("Donate / Support", "ಡೊನೇಷನ್ / ಬೆಂಬಲ"), 0xFF4A148C, Color.WHITE, 0xFFCE93D8, R.drawable.ic_money,
+                    new Runnable() { public void run() { pushNav(new Runnable() { public void run() { navigation(); } }); openDonateSupportScreen(); } });
+        }
 
         sectionLabel(box, t("JOIN OUR GROUPS", "ನಮ್ಮ ಗ್ರೂಪ್‌ಗಳಿಗೆ ಸೇರಿ"));
         styledBtn(box, "Join Our WhatsApp Group", 0xFF1B5E20, Color.WHITE, 0xFF66BB6A, R.drawable.ic_whatsapp,
@@ -862,6 +887,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     }
 
     private void openDonateSupportScreen() {
+        if (!FlavorConfig.ALLOW_DIRECT_UPI_BILLING) return;
         LinearLayout box = column();
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -1063,30 +1089,42 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         infoCard.addView(tv);
         box.addView(infoCard, pcp);
 
-        LinearLayout whyCard = new LinearLayout(this);
-        whyCard.setOrientation(LinearLayout.VERTICAL);
-        whyCard.setBackground(Ui.roundStroke(0xFF1A2636, 0xCCFFD54F, 1, 14, this));
-        whyCard.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14));
-        TextView whyTv = new TextView(this);
-        whyTv.setText(t(
-                LicenseManager.WHY_49_EN + "\n\n" + LicenseManager.WHY_49_KN,
-                LicenseManager.WHY_49_KN + "\n\n" + LicenseManager.WHY_49_EN));
-        whyTv.setTextColor(0xFFFFF8E1);
-        whyTv.setTextSize(14.5f);
-        whyTv.setLineSpacing(Ui.dp(this, 4), 1.05f);
-        whyTv.setTextIsSelectable(true);
-        whyTv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-        whyCard.addView(whyTv);
-        box.addView(whyCard, pcp);
+        if (FlavorConfig.ALLOW_DIRECT_UPI_BILLING) {
+            LinearLayout whyCard = new LinearLayout(this);
+            whyCard.setOrientation(LinearLayout.VERTICAL);
+            whyCard.setBackground(Ui.roundStroke(0xFF1A2636, 0xCCFFD54F, 1, 14, this));
+            whyCard.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14));
+            TextView whyTv = new TextView(this);
+            whyTv.setText(t(
+                    LicenseManager.WHY_49_EN + "\n\n" + LicenseManager.WHY_49_KN,
+                    LicenseManager.WHY_49_KN + "\n\n" + LicenseManager.WHY_49_EN));
+            whyTv.setTextColor(0xFFFFF8E1);
+            whyTv.setTextSize(14.5f);
+            whyTv.setLineSpacing(Ui.dp(this, 4), 1.05f);
+            whyTv.setTextIsSelectable(true);
+            whyTv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            whyCard.addView(whyTv);
+            box.addView(whyCard, pcp);
 
-        styledBtn(box, "💳  " + t("Subscription Plan / Activation (₹49)", "ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ ಪ್ಲಾನ್ / ಆಕ್ಟಿವೇಷನ್ (₹49)"),
-                0xFF6A1B9A, Color.WHITE, 0xFFCE93D8,
-                new Runnable() { public void run() { startActivity(new Intent(Main.this, ActivationActivity.class)); } });
+            styledBtn(box, "💳  " + t("Subscription Plan / Activation (₹49)", "ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ ಪ್ಲಾನ್ / ಆಕ್ಟಿವೇಷನ್ (₹49)"),
+                    0xFF6A1B9A, Color.WHITE, 0xFFCE93D8,
+                    new Runnable() { public void run() { startActivity(new Intent(Main.this, ActivationActivity.class)); } });
+        } else {
+            styledBtn(box, "🔑  " + t("Google Gemini API Key (100% Free Mode)", "Google Gemini API Key (100% ಉಚಿತ ಮೋಡ್)"),
+                    0xFF0288D1, Color.WHITE, 0xFF4FC3F7,
+                    new Runnable() { public void run() { startActivity(new Intent(Main.this, PlayByokActivity.class)); } });
+        }
         styledBtn(box, "🛡  " + t("Read Privacy Policy", "ಪ್ರೈವಸಿ ಪಾಲಿಸಿ ಓದಿ"), 0xFF1E3A5F, 0xFFFFD54F, 0x88FFD54F,
                 new Runnable() { public void run() { pushNav(new Runnable() { public void run() { about(); } }); privacyPolicy(); } });
+        styledBtn(box, "🌐  " + t("Open Online Privacy Policy", "ಆನ್‌ಲೈನ್ ಪ್ರೈವಸಿ ಪಾಲಿಸಿ ತೆರೆಯಿರಿ"), 0xFF00695C, Color.WHITE, 0xFF4DB6AC,
+                new Runnable() { public void run() { open(PRIVACY_POLICY_URL); } });
         pageWithClose(box, t("Back from About", "About ಇಂದ ಹಿಂದಕ್ಕೆ"),
                 new Runnable() { public void run() { goBackFromSubScreen(); } });
     }
+
+    static final String PRIVACY_POLICY_URL = "https://sudeepkanukoppa-hue.github.io/TECH-VISION-PRO/privacy-policy.html";
+    static final String TERMS_URL = "https://sudeepkanukoppa-hue.github.io/TECH-VISION-PRO/terms.html";
+    static final String DEV_EMAIL = "Sudeep.kanukoppa@gmail.com";
 
     private void privacyPolicy() {
         LinearLayout box = column();
@@ -1116,48 +1154,61 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         cp.bottomMargin = Ui.dp(this, 14);
         box.addView(card, cp);
 
-        styledBtn(box, "✕  " + t("Close", "ಕ್ಲೋಸ್"), 0xFF3E2723, 0xFFFFCDD2, 0x88EF5350,
-                new Runnable() { public void run() { home(); } });
-        page(box);
+        styledBtn(box, "🌐  " + t("Open Online Privacy Policy", "ಆನ್‌ಲೈನ್ ಪ್ರೈವಸಿ ಪಾಲಿಸಿ ತೆರೆಯಿರಿ"), 0xFF0288D1, Color.WHITE, 0xFF4FC3F7,
+                new Runnable() { public void run() { open(PRIVACY_POLICY_URL); } });
+        styledBtn(box, "🗑  " + t("Clear API Key / Saved Local Data", "API ಕೀ / ಡೇಟಾ ಅಳಿಸಿ"), 0xFF4E342E, 0xFFFFCDD2, 0x88EF5350,
+                new Runnable() {
+                    public void run() {
+                        Ui.clearLocalUserData(Main.this);
+                        String m = t("Saved API key / license data cleared from this device.",
+                                "ಈ ಫೋನ್‌ನಲ್ಲಿರುವ API ಕೀ / ಲೈಸೆನ್ಸ್ ಡೇಟಾ ಅಳಿಸಲಾಗಿದೆ.");
+                        say(m);
+                        Ui.speakAnnouncement(Main.this, m);
+                    }
+                });
+        pageWithClose(box, t("Back from Privacy Policy", "ಪ್ರೈವಸಿ ಪಾಲಿಸಿ ಇಂದ ಹಿಂದಕ್ಕೆ"),
+                new Runnable() { public void run() { goBackFromSubScreen(); } });
     }
 
     private static final String PRIVACY_EN =
         "Effective Date: December 2026\n" +
-        "App Name: Tech Vision (Developer: Sudeep)\n\n" +
+        "App Name: Tech Vision\n" +
+        "Developer: Sudeep K M, Thirthahalli Taluk, Shivamogga District, Karnataka, India\n" +
+        "Contact Email: Sudeep.kanukoppa@gmail.com\n\n" +
         "1. Data We Process\n" +
-        "Tech Vision sends camera images, voice audio, screen text, or document pages to its connected reading service ONLY when you actively use live vision, reading, voice typing, or Q&A features. Your personal key stays locally on your device.\n\n" +
+        "Tech Vision sends camera images, voice audio, screen text, or document pages encrypted in transit (HTTPS/WSS) to Google Gemini AI / Cloudflare Worker ONLY while you actively use live vision, reading, voice typing, or Q&A features. Nothing is permanently stored on developer servers.\n\n" +
         "2. Camera Permission\n" +
         "Used exclusively for Walking Assistant, Object Identifier, Photo Guider (saving photos locally to Pictures/TechVision/), and Live Assistant visual help. No background camera recording happens when closed.\n\n" +
         "3. Microphone & Internal Audio\n" +
-        "Used when you tap Voice Typer, Live Assistant, Notepad voice input, or Voice Commands. On Android 10+, optional capture lets Voice Typer transcribe playing device audio only while you actively record.\n\n" +
-        "4. Accessibility Service\n" +
-        "Used solely to let Live Assistant read/operate the screen when asked by voice and to paste transcribed Voice Typer text into a focused Edit Box. It never collects passwords or silently monitors your phone.\n\n" +
-        "5. Location Permission\n" +
-        "Used only when you open Nearby Location Finder or Check Internet Speed to find nearby places and your local address.\n\n" +
-        "6. Notifications & Storage\n" +
-        "Notification access (optional) is used only to announce incoming UPI payment received alerts aloud. Saved TXT files, WAV audio, edited media, and captured photos stay strictly on your device (Downloads/TechVision/ and Pictures/TechVision/).\n\n" +
-        "7. Local-Only Data & Security\n" +
-        "Notes, live history, article queue, and settings stay only on your phone and are never uploaded to developer servers. Release builds use R8 code protection.\n\n" +
-        "8. Contact\n" +
-        "For privacy questions or support, contact the developer, Sudeep, via the Feedback option inside Tech Vision.";
+        "Used when you tap Voice Typer, Live Assistant, Notepad voice input, or Voice Commands.\n\n" +
+        "4. AccessibilityService API\n" +
+        "Used solely to assist visually impaired and PwD users by reading on-screen content aloud, describing interface elements, and helping navigate apps via voice commands. Passwords and sensitive fields are NEVER collected.\n\n" +
+        "5. Location Permission (GPS)\n" +
+        "Used ONLY in the foreground when you open Nearby Location Finder and tap Start for Next Stop alerts. Zero background location tracking.\n\n" +
+        "6. Third-Party AI Disclosure\n" +
+        "AI descriptions, reading, translation, and Q&A are processed using Google Gemini AI APIs.\n\n" +
+        "7. Data & Account Deletion\n" +
+        "Tap 'Clear API Key / Saved Local Data' below anytime inside the app, or email Sudeep.kanukoppa@gmail.com to request deletion of any license/support records.\n\n" +
+        "8. Online Policy\n" +
+        PRIVACY_POLICY_URL;
 
     private static final String PRIVACY_KN =
         "ಜಾರಿ ದಿನಾಂಕ: ಡಿಸೆಂಬರ್ 2026\n" +
-        "ಆ್ಯಪ್ ಹೆಸರು: Tech Vision (ಡೆವಲಪರ್: ಸುದೀಪ್)\n\n" +
+        "ಆ್ಯಪ್ ಹೆಸರು: Tech Vision\n" +
+        "ಡೆವಲಪರ್: ಸುದೀಪ್ ಕೆ ಎಂ, ತೀರ್ಥಹಳ್ಳಿ ತಾಲೂಕು, ಶಿವಮೊಗ್ಗ ಜಿಲ್ಲೆ, ಕರ್ನಾಟಕ, ಭಾರತ\n" +
+        "ಇಮೇಲ್: Sudeep.kanukoppa@gmail.com\n\n" +
         "1. ಡೇಟಾ ಬಳಕೆ\n" +
-        "ನೀವು ವಾಕಿಂಗ್ ಅಸಿಸ್ಟೆಂಟ್, ಫೋಟೋ ಗೈಡರ್, ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್, ವಾಯ್ಸ್ ಟೈಪರ್, OCR ಅಥವಾ Q&A ಬಳಸಿದಾಗ ಮಾತ್ರ ಕ್ಯಾಮೆರಾ ಚಿತ್ರ, ಧ್ವನಿ ಅಥವಾ ಡಾಕ್ಯುಮೆಂಟ್ ಪಠ್ಯವನ್ನು ಪ್ರಕ್ರಿಯೆಗೊಳಿಸಲಾಗುತ್ತದೆ. ನಿಮ್ಮ ಸೆಟ್ಟಿಂಗ್ಸ್ ಕೀ ನಿಮ್ಮ ಫೋನ್‌ನಲ್ಲೇ ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಯುತ್ತದೆ.\n\n" +
+        "ನೀವು ವಾಕಿಂಗ್ ಅಸಿಸ್ಟೆಂಟ್, ಫೋಟೋ ಗೈಡರ್, ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್, ವಾಯ್ಸ್ ಟೈಪರ್, OCR ಅಥವಾ Q&A ಬಳಸಿದಾಗ ಮಾತ್ರ ಕ್ಯಾಮೆರಾ ಚಿತ್ರ, ಧ್ವನಿ ಅಥವಾ ಡಾಕ್ಯುಮೆಂಟ್ ಪಠ್ಯವನ್ನು ಸುರಕ್ಷಿತವಾಗಿ (HTTPS/WSS) Google Gemini AI / Cloudflare Worker ಗೆ ಕಳುಹಿಸಲಾಗುತ್ತದೆ; ನಮ್ಮ ಸರ್ವರ್‌ನಲ್ಲಿ ಶಾಶ್ವತವಾಗಿ ಉಳಿಸಲಾಗುವುದಿಲ್ಲ.\n\n" +
         "2. ಕ್ಯಾಮೆರಾ ಅನುಮತಿ\n" +
-        "ವಾಕಿಂಗ್ ಅಸಿಸ್ಟೆಂಟ್, ವಸ್ತು ಗುರುತಿಸುವಿಕೆ ಮತ್ತು ಫೋಟೋ ಗೈಡರ್‌ಗಾಗಿ (Pictures/TechVision/ ನಲ್ಲಿ ಸೇವ್ ಆಗುತ್ತದೆ) ಮಾತ್ರ ಕ್ಯಾಮೆರಾ ಬಳಸಲಾಗುತ್ತದೆ. ಆ್ಯಪ್ ಮುಚ್ಚಿದಾಗ ಯಾವುದೇ ರೆಕಾರ್ಡಿಂಗ್ ನಡೆಯುವುದಿಲ್ಲ.\n\n" +
-        "3. ಮೈಕ್ರೋಫೋನ್ ಮತ್ತು ಇಂಟರ್ನಲ್ ಆಡಿಯೋ\n" +
+        "ವಾಕಿಂಗ್ ಅಸಿಸ್ಟೆಂಟ್, ವಸ್ತು ಗುರುತಿಸುವಿಕೆ ಮತ್ತು ಫೋಟೋ ಗೈಡರ್‌ಗಾಗಿ ಮಾತ್ರ ಕ್ಯಾಮೆರಾ ಬಳಸಲಾಗುತ್ತದೆ.\n\n" +
+        "3. ಮೈಕ್ರೋಫೋನ್\n" +
         "ವಾಯ್ಸ್ ಟೈಪರ್, ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್ ಮತ್ತು ನೋಟ್‌ಪ್ಯಾಡ್ ಧ್ವನಿ ಇನ್‌ಪುಟ್‌ಗೆ ಮಾತ್ರ ಬಳಸಲಾಗುತ್ತದೆ.\n\n" +
-        "4. ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಸೇವೆ (Accessibility Service)\n" +
-        "ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್ ನಿಮ್ಮ ಧ್ವನಿ ಆಜ್ಞೆಯಂತೆ ಸ್ಕ್ರೀನ್ ಓದಲು/ಬಟನ್ ಒತ್ತಲು ಮತ್ತು ವಾಯ್ಸ್ ಟೈಪರ್ ಟೆಕ್ಸ್ಟ್ ಅನ್ನು ಎಡಿಟ್ ಬಾಕ್ಸ್‌ನಲ್ಲಿ ನೇರವಾಗಿ ಪೇಸ್ಟ್ ಮಾಡಲು ಮಾತ್ರ ಬಳಸಲಾಗುತ್ತದೆ. ಯಾವುದೇ ಪಾಸ್‌ವರ್ಡ್‌ಗಳನ್ನು ಸಂಗ್ರಹಿಸುವುದಿಲ್ಲ.\n\n" +
-        "5. ಲೊಕೇಶನ್ ಅನುಮತಿ\n" +
-        "ನೀವು Nearby Location Finder ತೆರೆದಾಗ ಹತ್ತಿರದ ಸ್ಥಳಗಳನ್ನು ತೋರಿಸಲು ಮಾತ್ರ ಬಳಸಲಾಗುತ್ತದೆ.\n\n" +
-        "6. ನೋಟಿಫಿಕೇಶನ್ ಮತ್ತು ಸ್ಟೋರೇಜ್\n" +
-        "UPI ಪೇಮೆಂಟ್ ಬಂದಾಗ ಜೋರಾಗಿ ಓದಲು ಮಾತ್ರ ನೋಟಿಫಿಕೇಶನ್ ಅನುಮತಿ ಬಳಸಲಾಗುತ್ತದೆ. ನೀವು ಸೇವ್ ಮಾಡಿದ TXT, ಆಡಿಯೋ, ಫೋಟೋಗಳು ನಿಮ್ಮ ಫೋನ್‌ನಲ್ಲೇ (Downloads/TechVision/ ಮತ್ತು Pictures/TechVision/) ಉಳಿಯುತ್ತವೆ.\n\n" +
-        "7. ಸುರಕ್ಷತೆ\n" +
-        "ನೋಟ್ಸ್, ಹಿಸ್ಟರಿ, ಲೇಖನ ಪಟ್ಟಿ ಮತ್ತು ಸೆಟ್ಟಿಂಗ್ಸ್ ನಿಮ್ಮ ಫೋನ್‌ನಲ್ಲೇ ಇರುತ್ತವೆ; ಡೆವಲಪರ್ ಸರ್ವರ್‌ಗೆ ಅಪ್‌ಲೋಡ್ ಆಗುವುದಿಲ್ಲ. ರಿಲೀಸ್ APK ಗೆ R8 ಕೋಡ್ ಸುರಕ್ಷತೆ ಅಳವಡಿಸಲಾಗಿದೆ.";
+        "4. AccessibilityService API\n" +
+        "ದೃಷ್ಟಿಹೀನ ಮತ್ತು ವಿಶೇಷ ಚೇತನ (PwD) ಬಳಕೆದಾರರಿಗೆ ಸ್ಕ್ರೀನ್ ಓದಲು, ಬಟನ್‌ಗಳನ್ನು ವಿವರಿಸಲು ಮತ್ತು ಧ್ವನಿ ಮೂಲಕ ನ್ಯಾವಿಗೇಟ್ ಮಾಡಲು ಮಾತ್ರ ಬಳಸಲಾಗುತ್ತದೆ. ಪಾಸ್‌ವರ್ಡ್‌ಗಳನ್ನು ಎಂದಿಗೂ ಸಂಗ್ರಹಿಸುವುದಿಲ್ಲ.\n\n" +
+        "5. ಲೊಕೇಶನ್ (GPS)\n" +
+        "Nearby Location Finder ನಲ್ಲಿ ನೀವು Start ಒತ್ತಿದಾಗ ಮಾತ್ರ ಹತ್ತಿರದ ಸ್ಟಾಪ್ ತಿಳಿಸಲು ಬಳಸಲಾಗುತ್ತದೆ. ಹಿನ್ನೆಲೆಯಲ್ಲಿ ಟ್ರ್ಯಾಕ್ ಮಾಡುವುದಿಲ್ಲ.\n\n" +
+        "6. ಡೇಟಾ ಅಳಿಸುವಿಕೆ (Data Deletion)\n" +
+        "ಕೆಳಗಿರುವ 'API ಕೀ / ಡೇಟಾ ಅಳಿಸಿ' ಬಟನ್ ಒತ್ತಿ ನಿಮ್ಮ ಸ್ಥಳೀಯ ಡೇಟಾವನ್ನು ತಕ್ಷಣ ಅಳಿಸಬಹುದು ಅಥವಾ Sudeep.kanukoppa@gmail.com ಗೆ ಇಮೇಲ್ ಮಾಡಬಹುದು.";
 
     private static final String ABOUT_EN =
         "DEVELOPER\n" +
@@ -1207,12 +1258,21 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         sectionLabel(box, t("GENERAL & VOICE", "ಸಾಮಾನ್ಯ ಮತ್ತು ಧ್ವನಿ"));
         iconItem(box, R.drawable.ic_search, "Language: " + Ui.langDisplay(this), "ಭಾಷೆ: " + Ui.langDisplay(this),
                 new Runnable() { public void run() { Ui.pickLanguageDialog(Main.this, new Runnable() { public void run() { settings(); } }); } });
-        sectionLabel(box, t("ACTIVATION / SUBSCRIPTION", "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ (ಲೈಸೆನ್ಸ್ ಕೀ)"));
-        addInlineLicenseCard(box);
-        iconItem(box, R.drawable.ic_shield,
-                "Activation / Subscription (QR & WhatsApp)",
-                "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ (QR & WhatsApp)",
-                new Runnable() { public void run() { startActivity(new Intent(Main.this, ActivationActivity.class)); } });
+        if (FlavorConfig.IS_PLAY_STORE) {
+            sectionLabel(box, t("GOOGLE GEMINI API KEY (100% FREE MODE)", "GOOGLE GEMINI API KEY (100% ಉಚಿತ ಮೋಡ್)"));
+            boolean hasKey = LicenseManager.hasOwnApiKey(this);
+            iconItem(box, R.drawable.ic_shield,
+                    hasKey ? "Google Gemini API Key (Saved · Free Mode)" : "Setup Google Gemini API Key (Free)",
+                    hasKey ? "Google Gemini API Key (ಸೇವ್ ಆಗಿದೆ · ಉಚಿತ ಮೋಡ್)" : "Google Gemini API Key ಸೆಟಪ್ ಮಾಡಿ (ಉಚಿತ)",
+                    new Runnable() { public void run() { startActivity(new Intent(Main.this, PlayByokActivity.class)); } });
+        } else {
+            sectionLabel(box, t("ACTIVATION / SUBSCRIPTION", "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ (ಲೈಸೆನ್ಸ್ ಕೀ)"));
+            addInlineLicenseCard(box);
+            iconItem(box, R.drawable.ic_shield,
+                    "Activation / Subscription (QR & WhatsApp)",
+                    "ಆ್ಯಕ್ಟಿವೇಷನ್ / ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ (QR & WhatsApp)",
+                    new Runnable() { public void run() { startActivity(new Intent(Main.this, ActivationActivity.class)); } });
+        }
 
         sectionLabel(box, t("LIVE ASSISTANT READING STYLE", "ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್ ಓದುವ & ವಿವರಿಸುವ ಶೈಲಿ"));
         addLiveStyleSpinner(box);
@@ -1302,22 +1362,57 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
 
         sectionLabel(box, t("PERMISSIONS & HELP", "ಅನುಮತಿಗಳು ಮತ್ತು ಸಹಾಯ"));
         iconItem(box, R.drawable.ic_camera, "Allow microphone and camera", "ಮೈಕ್ ಮತ್ತು ಕ್ಯಾಮೆರಾ ಅನುಮತಿ",
-                new Runnable() { public void run() { requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA}, 1); } });
+                new Runnable() {
+                    public void run() {
+                        String msg = t(
+                                "Camera is used for Walking Assistant, Object Identifier, and Photo Guider. Microphone is used for Voice Typer and Live Assistant.",
+                                "ವಾಕಿಂಗ್ ಅಸಿಸ್ಟೆಂಟ್, ವಸ್ತು ಗುರುತಿಸುವಿಕೆ ಮತ್ತು ಫೋಟೋ ಗೈಡರ್‌ಗೆ ಕ್ಯಾಮೆರಾ; ವಾಯ್ಸ್ ಟೈಪರ್ ಮತ್ತು ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್‌ಗೆ ಮೈಕ್ರೋಫೋನ್ ಅಗತ್ಯವಿದೆ.");
+                        Ui.speakAnnouncement(Main.this, msg);
+                        askPermDialog(t("Camera & Microphone Permission", "ಕ್ಯಾಮೆರಾ & ಮೈಕ್ರೋಫೋನ್ ಅನುಮತಿ"), msg,
+                                new Runnable() {
+                                    public void run() {
+                                        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA}, 1);
+                                    }
+                                });
+                    }
+                });
         iconItem(box, R.drawable.ic_access, "Accessibility settings", "ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಸೆಟ್ಟಿಂಗ್ಸ್",
-                new Runnable() { public void run() { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); } });
+                new Runnable() {
+                    public void run() {
+                        Ui.showAccessibilityDisclosure(Main.this, new Runnable() {
+                            public void run() { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
+                        });
+                    }
+                });
         iconItem(box, R.drawable.ic_help, "Help / FAQ", "ಹೆಲ್ಪ್ / ಸಹಾಯ",
                 new Runnable() { public void run() { HelpFaq.open(Main.this); } });
         iconItem(box, R.drawable.ic_shield, "Privacy Policy", "ಪ್ರೈವಸಿ ಪಾಲಿಸಿ",
-                new Runnable() { public void run() { privacyPolicy(); } });
-        iconItem(box, R.drawable.ic_update, "Check for update", "ಚೆಕ್ ಫಾರ್ ಅಪ್‌ಡೇಟ್",
-                new Runnable() { public void run() { tools.checkForUpdate(true); } });
+                new Runnable() { public void run() { pushNav(new Runnable() { public void run() { settings(); } }); privacyPolicy(); } });
+        iconItem(box, R.drawable.ic_shield, "Open Online Privacy Policy", "ಆನ್‌ಲೈನ್ ಪ್ರೈವಸಿ ಪಾಲಿಸಿ ತೆರೆಯಿರಿ",
+                new Runnable() { public void run() { open(PRIVACY_POLICY_URL); } });
+        iconItem(box, R.drawable.ic_close, "Clear API Key / Delete Local Data", "API ಕೀ / ಡೇಟಾ ಅಳಿಸಿ",
+                new Runnable() {
+                    public void run() {
+                        Ui.clearLocalUserData(Main.this);
+                        String m = t("Saved API key / license data cleared.", "API ಕೀ / ಲೈಸೆನ್ಸ್ ಡೇಟಾ ಅಳಿಸಲಾಗಿದೆ.");
+                        say(m);
+                        Ui.speakAnnouncement(Main.this, m);
+                        settings();
+                    }
+                });
+        if (!FlavorConfig.IS_PLAY_STORE) {
+            iconItem(box, R.drawable.ic_update, "Check for update", "ಚೆಕ್ ಫಾರ್ ಅಪ್‌ಡೇಟ್",
+                    new Runnable() { public void run() { tools.checkForUpdate(true); } });
+        }
         iconItem(box, R.drawable.ic_share, "Share App", "ಆ್ಯಪ್ ಶೇರ್ ಮಾಡಿ",
                 new Runnable() { public void run() { shareApp(); } });
 
-        sectionLabel(box, t("SUPPORT & DONATION (UPI)", "ಬೆಂಬಲ ಮತ್ತು ಡೊನೇಶನ್ (UPI)"));
-        styledBtn(box, t("Donate / Pay via UPI", "UPI ಮೂಲಕ ಡೊನೇಶನ್ / ಪೇಮೆಂಟ್"),
-                0xFF00695C, Color.WHITE, 0x8826A69A, R.drawable.ic_money,
-                new Runnable() { public void run() { openDonationUpi(); } });
+        if (FlavorConfig.ALLOW_DIRECT_UPI_BILLING) {
+            sectionLabel(box, t("SUPPORT & DONATION (UPI)", "ಬೆಂಬಲ ಮತ್ತು ಡೊನೇಶನ್ (UPI)"));
+            styledBtn(box, t("Donate / Pay via UPI", "UPI ಮೂಲಕ ಡೊನೇಶನ್ / ಪೇಮೆಂಟ್"),
+                    0xFF00695C, Color.WHITE, 0x8826A69A, R.drawable.ic_money,
+                    new Runnable() { public void run() { openDonationUpi(); } });
+        }
 
         sectionLabel(box, t("JOIN OUR GROUPS", "ನಮ್ಮ ಗ್ರೂಪ್‌ಗಳಿಗೆ ಸೇರಿ"));
         styledBtn(box, "Join Our WhatsApp Group", 0xFF1B5E20, Color.WHITE, 0xFF66BB6A, R.drawable.ic_whatsapp,
@@ -1692,9 +1787,11 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                         "ಸರ್ವೀಸ್ ರೀ-ಕನೆಕ್ಟ್ ಆಗುತ್ತಿದೆ, 2 ಸೆಕೆಂಡ್‌ನಲ್ಲಿ ಮತ್ತೆ ಒತ್ತಿ."));
                 return;
             }
-            say(t("Enable Tech Vision Accessibility Service first to use Screen Reader.",
-                    "ಸ್ಕ್ರೀನ್ ರೀಡರ್ ಬಳಸಲು ಮೊದಲು ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ Tech Vision ಆನ್ ಮಾಡಿ."));
-            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            Ui.showAccessibilityDisclosure(this, new Runnable() {
+                public void run() {
+                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                }
+            });
             return;
         }
         String focused = Assist.running.readFocusedItemText();
@@ -1789,11 +1886,13 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         return read(c.getInputStream());
     }
     private void preview(final String v) {
-        if (!LicenseManager.isActivatedLocally(this)) {
-            String msg = t(LicenseManager.MSG_INVALID_LICENSE_EN, LicenseManager.MSG_INVALID_LICENSE_KN);
+        if (!LicenseManager.hasProAccess(this)) {
+            String msg = FlavorConfig.IS_PLAY_STORE
+                    ? t(LicenseManager.MSG_NEED_GEMINI_KEY_EN, LicenseManager.MSG_NEED_GEMINI_KEY_KN)
+                    : t(LicenseManager.MSG_INVALID_LICENSE_EN, LicenseManager.MSG_INVALID_LICENSE_KN);
             say(msg);
             Ui.speakAnnouncement(this, msg);
-            startActivity(new Intent(this, ActivationActivity.class));
+            LicenseManager.openAccessSettings(this);
             return;
         }
         say(t("Loading sample", "ಸ್ಯಾಂಪಲ್ ಬರುತ್ತಿದೆ"));
@@ -1874,15 +1973,25 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     }
 
     private boolean allowed() {
-        if (!LicenseManager.isActivatedLocally(this)) {
-            String msg = t(LicenseManager.MSG_INVALID_LICENSE_EN, LicenseManager.MSG_INVALID_LICENSE_KN);
+        if (!LicenseManager.hasProAccess(this)) {
+            String msg = FlavorConfig.IS_PLAY_STORE
+                    ? t(LicenseManager.MSG_NEED_GEMINI_KEY_EN, LicenseManager.MSG_NEED_GEMINI_KEY_KN)
+                    : t(LicenseManager.MSG_INVALID_LICENSE_EN, LicenseManager.MSG_INVALID_LICENSE_KN);
             say(msg);
             Ui.speakAnnouncement(this, msg);
-            startActivity(new Intent(this, ActivationActivity.class));
+            LicenseManager.openAccessSettings(this);
             return false;
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != 0 || checkSelfPermission(Manifest.permission.CAMERA) != 0) {
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA}, 1);
+            String msg = t(
+                    "Tech Vision needs Camera permission to describe scenes, objects, and documents, and Microphone permission for voice commands and voice typing. Permissions are used only while you use those features.",
+                    "ದೃಶ್ಯಗಳು, ವಸ್ತುಗಳು ಮತ್ತು ಡಾಕ್ಯುಮೆಂಟ್‌ಗಳನ್ನು ವಿವರಿಸಲು ಕ್ಯಾಮೆರಾ ಅನುಮತಿ, ಹಾಗೂ ಧ್ವನಿ ಆದೇಶಗಳು ಮತ್ತು ವಾಯ್ಸ್ ಟೈಪಿಂಗ್‌ಗಾಗಿ ಮೈಕ್ರೋಫೋನ್ ಅನುಮತಿ ಬೇಕಾಗುತ್ತದೆ. ನೀವು ಆ ಫೀಚರ್ ಬಳಸುವಾಗ ಮಾತ್ರ ಇವು ಬಳಕೆಯಾಗುತ್ತವೆ.");
+            askPermDialog(t("Camera & Microphone Permission", "ಕ್ಯಾಮೆರಾ & ಮೈಕ್ರೋಫೋನ್ ಅನುಮತಿ"), msg,
+                    new Runnable() {
+                        public void run() {
+                            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA}, 1);
+                        }
+                    });
             return false;
         }
         return true;
@@ -1895,8 +2004,11 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                         "ಸರ್ವೀಸ್ ರೀ-ಕನೆಕ್ಟ್ ಆಗುತ್ತಿದೆ, 2 ಸೆಕೆಂಡ್‌ನಲ್ಲಿ ಮತ್ತೆ ಒತ್ತಿ."));
                 return;
             }
-            say(t("Turn on accessibility first", "ಮೊದಲು ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಆನ್ ಮಾಡಿ"));
-            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            Ui.showAccessibilityDisclosure(this, new Runnable() {
+                public void run() {
+                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                }
+            });
             return;
         }
         Assist.running.start(key(), lang(), voice());

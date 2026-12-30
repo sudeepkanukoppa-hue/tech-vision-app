@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">Tech Vision</string>
-    <string name="about">Lets Tech Vision Live Assistant read the screen, press buttons, and type directly into edit boxes when you ask by voice. Screen text goes to Google Gemini only while Live is on.</string>
+    <string name="about">Lets Tech Vision Live Assistant read the screen, press buttons, and type directly into edit boxes when you ask by voice. Screen text is processed only while Live Assistant is active.</string>
+    <string name="accessibility_service_description">Tech Vision uses the Android AccessibilityService API solely to assist visually impaired and PwD users by reading on-screen content aloud, describing interface elements, and helping navigate apps via voice commands. No passwords or background data are collected.</string>
 </resources>

@@ -295,10 +295,12 @@ public class Quick extends Service {
                 return;
             }
             Ui.toast(this, Ui.t(this,
-                    "Turn on Accessibility for Tech Vision first",
-                    "ಮೊದಲು ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ Tech Vision ಆನ್ ಮಾಡಿ"));
-            startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    "Open Tech Vision > Settings > Accessibility to review disclosure and enable.",
+                    "Tech Vision > Settings > Accessibility ತೆರೆದು ಮಾಹಿತಿ ಒಪ್ಪಿ ಆನ್ ಮಾಡಿ."));
+            Ui.speakAnnouncement(this, Ui.t(this,
+                    "Tech Vision uses the Android AccessibilityService API solely to assist visually impaired and PwD users. Open Tech Vision settings to agree and enable.",
+                    "ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಸೇವೆ ಮಾಹಿತಿ ಓದಿ ಒಪ್ಪಲು Tech Vision ಸೆಟ್ಟಿಂಗ್ಸ್ ತೆರೆಯಿರಿ."));
+            startActivity(new Intent(this, Main.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             return;
         }
         if (Assist.running.isLive()) {

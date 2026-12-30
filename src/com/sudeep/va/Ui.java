@@ -705,6 +705,61 @@ class Ui {
         return root;
     }
 
+    /**
+     * Mandatory Google Play AccessibilityService Prominent Disclosure Dialog.
+     * Opens Accessibility Settings ONLY when the user taps "Agree & Continue".
+     * Declining never crashes and leaves Walking Assistant, Location Finder, Documents Reader working.
+     */
+    static void showAccessibilityDisclosure(final Context c, final Runnable onAgreed) {
+        if (c == null) return;
+        final String enMsg = "Tech Vision uses the Android AccessibilityService API solely to assist visually impaired and PwD users by reading on-screen content aloud, describing interface elements, and helping navigate apps.\n\n"
+                + "• Data is processed ONLY while you actively use Live Assistant or Voice Typing.\n"
+                + "• Passwords and private fields are NEVER collected or stored.\n"
+                + "• You can turn this off anytime in Android Settings.";
+        final String knMsg = "Tech Vision ಆ್ಯಪ್ Android AccessibilityService API ಅನ್ನು ಕೇವಲ ದೃಷ್ಟಿಹೀನ ಮತ್ತು ವಿಶೇಷ ಚೇತನ (PwD) ಬಳಕೆದಾರರಿಗೆ ಸ್ಕ್ರೀನ್ ಮೇಲಿನ ವಿಷಯವನ್ನು ಜೋರಾಗಿ ಓದಲು, ಬಟನ್‌ಗಳನ್ನು ವಿವರಿಸಲು ಮತ್ತು ಧ್ವನಿ ಮೂಲಕ ಆ್ಯಪ್‌ಗಳನ್ನು ನ್ಯಾವಿಗೇಟ್ ಮಾಡಲು ಮಾತ್ರ ಬಳಸುತ್ತದೆ.\n\n"
+                + "• Live Assistant ಅಥವಾ Voice Typing ಆನ್ ಇದ್ದಾಗ ಮಾತ್ರ ಡೇಟಾ ಪ್ರಕ್ರಿಯೆಯಾಗುತ್ತದೆ.\n"
+                + "• ಪಾಸ್‌ವರ್ಡ್‌ಗಳನ್ನು ಎಂದಿಗೂ ಸಂಗ್ರಹಿಸುವುದಿಲ್ಲ.\n"
+                + "• Android ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ಯಾವಾಗ ಬೇಕಾದರೂ ಆಫ್ ಮಾಡಬಹುದು.";
+        try {
+            speakAnnouncement(c, t(c,
+                    "Tech Vision uses the Android AccessibilityService API solely to assist visually impaired and PwD users by reading on-screen content aloud, describing interface elements, and helping navigate apps.",
+                    knMsg));
+            new AlertDialog.Builder(c)
+                    .setTitle(t(c, "Accessibility Service Disclosure", "ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಸೇವೆ ಮಾಹಿತಿ (Disclosure)"))
+                    .setMessage(t(c, enMsg + "\n\n" + knMsg, knMsg + "\n\n" + enMsg))
+                    .setCancelable(true)
+                    .setPositiveButton(t(c, "Agree & Continue", "ಸಮ್ಮತಿಸಿ & ಮುಂದುವರಿಸಿ"),
+                            new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface d, int w) {
+                                    c.getSharedPreferences("va", Context.MODE_PRIVATE).edit()
+                                            .putBoolean("accessibility_disclosed", true).apply();
+                                    if (onAgreed != null) onAgreed.run();
+                                }
+                            })
+                    .setNegativeButton(t(c, "Cancel / Decline", "ರದ್ದು / ನಿರಾಕರಿಸಿ"),
+                            new DialogInterface.OnClickListener() {
+                                public void onClick(DialogInterface d, int w) {
+                                    shortToast(c, t(c,
+                                            "Accessibility declined. Walking Assistant, Location Finder & Documents Reader still work.",
+                                            "ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ನಿರಾಕರಿಸಲಾಗಿದೆ. Walking Assistant, Location Finder ಮತ್ತು Documents Reader ಎಂದಿನಂತೆ ಕೆಲಸ ಮಾಡುತ್ತವೆ."));
+                                }
+                            })
+                    .show();
+        } catch (Throwable ignored) { }
+    }
+
+    /** Clears saved API key / license data and local history (Google Play Data Deletion support). */
+    static void clearLocalUserData(Context c) {
+        if (c == null) return;
+        c.getSharedPreferences("va", Context.MODE_PRIVATE).edit()
+                .remove("key")
+                .remove(LicenseManager.PREF_LICENSE_ACTIVE)
+                .remove(LicenseManager.PREF_LICENSE_KEY)
+                .remove(LicenseManager.PREF_LICENSE_EXPIRY)
+                .remove(LicenseManager.PREF_LICENSE_STATUS)
+                .apply();
+    }
+
     /** Wraps any content view with a consistent Bottom-Right Close button (Gravity.BOTTOM | Gravity.END). */
     static FrameLayout wrapWithBottomRightClose(Context c, View content, String closeLabel, String closeDesc, Runnable onClose) {
         FrameLayout root = new FrameLayout(c);

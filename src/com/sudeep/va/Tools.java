@@ -29,12 +29,7 @@ class Tools {
     interface Text { void got(String s); }
 
     private boolean ready() {
-        if (LicenseManager.isActivatedLocally(a)) return true;
-        String msg = Ui.t(a, LicenseManager.MSG_INVALID_LICENSE_EN, LicenseManager.MSG_INVALID_LICENSE_KN);
-        say(msg);
-        Ui.speakAnnouncement(a, msg);
-        a.startActivity(new Intent(a, ActivationActivity.class));
-        return false;
+        return LicenseManager.requireProAccess(a);
     }
 
     interface Done { void with(String s); }
@@ -187,7 +182,7 @@ class Tools {
         } }, new Done() { public void with(String s) { result(s); } });
     }
 
-    static final int CURRENT_VERSION = 40;
+    static final int CURRENT_VERSION = 41;
     static final int REQ_PICK_LOCAL_APK = 77;
     private static final String UPDATE_CHANNEL_ID = "tv_updates";
     private static final int UPDATE_NOTIF_ID = 7735;

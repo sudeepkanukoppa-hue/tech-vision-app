@@ -780,12 +780,24 @@ class NearbyFinder {
         if (!active) return;
         if (!hasPermission()) {
             pendingAlertStart = true;
-            showStatus(Ui.t(a, "Allow location permission to start proximity alerts.",
-                    "ದೂರದ ಎಚ್ಚರಿಕೆಗಾಗಿ ಲೊಕೇಶನ್ ಅನುಮತಿ ನೀಡಿ."));
-            a.requestPermissions(new String[]{
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-            }, REQ_LOC);
+            String msg = Ui.t(a,
+                    "Location is used ONLY while you tap Start here to announce nearby stops and directions. It is never tracked in the background.",
+                    "ಹತ್ತಿರದ ಬಸ್ ಸ್ಟಾಪ್ ಮತ್ತು ದಿಕ್ಕುಗಳನ್ನು ತಿಳಿಸಲು ನೀವು Start ಒತ್ತಿದಾಗ ಮಾತ್ರ ಲೊಕೇಶನ್ ಬಳಸಲಾಗುತ್ತದೆ. ಹಿನ್ನೆಲೆಯಲ್ಲಿ ಟ್ರ್ಯಾಕ್ ಮಾಡುವುದಿಲ್ಲ.");
+            showStatus(msg);
+            Ui.speakAnnouncement(a, msg);
+            new android.app.AlertDialog.Builder(a)
+                    .setTitle(Ui.t(a, "Location Permission", "ಲೊಕೇಶನ್ ಅನುಮತಿ"))
+                    .setMessage(msg)
+                    .setPositiveButton(Ui.t(a, "Allow", "ಅನುಮತಿಸಿ"), new DialogInterface.OnClickListener() {
+                        public void onClick(DialogInterface d, int w) {
+                            a.requestPermissions(new String[]{
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                            }, REQ_LOC);
+                        }
+                    })
+                    .setNegativeButton(Ui.t(a, "Cancel", "ರದ್ದು"), null)
+                    .show();
             return;
         }
         pendingAlertStart = false;

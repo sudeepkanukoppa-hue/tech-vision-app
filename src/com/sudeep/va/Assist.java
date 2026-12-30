@@ -167,12 +167,14 @@ public class Assist extends AccessibilityService {
 
     void start(String rawKey, String language, String voice) {
         stop();
-        if (!LicenseManager.isActivatedLocally(this)) {
-            String msg = Ui.t(this, LicenseManager.MSG_INVALID_LICENSE_EN, LicenseManager.MSG_INVALID_LICENSE_KN);
+        if (!LicenseManager.hasProAccess(this)) {
+            String msg = FlavorConfig.USE_PLAY_BYOK
+                    ? Ui.t(this, LicenseManager.MSG_NEED_GEMINI_KEY_EN, LicenseManager.MSG_NEED_GEMINI_KEY_KN)
+                    : Ui.t(this, LicenseManager.MSG_INVALID_LICENSE_EN, LicenseManager.MSG_INVALID_LICENSE_KN);
             Ui.toast(this, msg);
             Ui.speakAnnouncement(this, msg);
             try {
-                startActivity(new Intent(this, ActivationActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                LicenseManager.openAccessSettings(this);
             } catch (Throwable ignored) { }
             return;
         }
@@ -194,7 +196,7 @@ public class Assist extends AccessibilityService {
                 + "immediately use the freshest screen picture and answer concisely. "
                 + "Never mention internal model or API names — refer to yourself only as Tech Vision.";
 
-        final FastLiveSession s = new FastLiveSession("", instruction);
+        final FastLiveSession s = new FastLiveSession(AiProxy.getOwnKey(this), instruction);
         session = s;
 
         // Exact red Close button matching the fast Lua Live Assistant:
@@ -268,10 +270,17 @@ public class Assist extends AccessibilityService {
         SSLSocket sock = null;
         AudioTrack track = null;
         try {
-            if (!LicenseManager.isActivatedLocally(this)) {
+            boolean useDirectGemini = FlavorConfig.USE_PLAY_BYOK;
+            String ownKey = useDirectGemini ? AiProxy.getOwnKey(this) : "";
+            if (useDirectGemini && ownKey.length() == 0) {
+                throw new IOException(LicenseManager.MSG_NEED_GEMINI_KEY_KN);
+            }
+            if (!useDirectGemini && !LicenseManager.isActivatedLocally(this)) {
                 throw new IOException(LicenseManager.MSG_INVALID_LICENSE_KN);
             }
-            String host = new java.net.URL(LicenseManager.CLOUDFLARE_WORKER_URL).getHost();
+            String host = useDirectGemini
+                    ? "generativelanguage.googleapis.com"
+                    : new java.net.URL(LicenseManager.CLOUDFLARE_WORKER_URL).getHost();
             sock = (SSLSocket) SSLSocketFactory.getDefault().createSocket(host, 443);
             try { sock.setTcpNoDelay(true); } catch (Throwable ignored) { }
             SSLParameters sp = sock.getSSLParameters();
@@ -284,12 +293,19 @@ public class Assist extends AccessibilityService {
             DataInputStream inp = new DataInputStream(new BufferedInputStream(sock.getInputStream()));
 
             String path = "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
-            String licenseKey = getSharedPreferences("va", MODE_PRIVATE)
-                    .getString(LicenseManager.PREF_LICENSE_KEY, "");
-            String req = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                    + "X-License-Key: " + licenseKey + "\r\n"
-                    + "X-Device-ID: " + LicenseManager.getDeviceId(this) + "\r\n"
-                    + "Sec-WebSocket-Key: dmlzaW9uYXNzaXN0YW50MQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
+            String req;
+            if (useDirectGemini) {
+                path += "?key=" + ownKey;
+                req = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                        + "Sec-WebSocket-Key: dmlzaW9uYXNzaXN0YW50MQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
+            } else {
+                String licenseKey = getSharedPreferences("va", MODE_PRIVATE)
+                        .getString(LicenseManager.PREF_LICENSE_KEY, "");
+                req = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                        + "X-License-Key: " + licenseKey + "\r\n"
+                        + "X-Device-ID: " + LicenseManager.getDeviceId(this) + "\r\n"
+                        + "Sec-WebSocket-Key: dmlzaW9uYXNzaXN0YW50MQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
+            }
             out.write(req.getBytes("UTF-8"));
             out.flush();
             String status = inp.readLine();

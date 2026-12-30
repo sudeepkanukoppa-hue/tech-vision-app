@@ -209,7 +209,7 @@ class DisabilityJobs {
                         public void run() {
                             String msg = LicenseManager.mapServerError(a, e.getMessage(), "");
                             if (msg.equals(Ui.t(a, LicenseManager.MSG_INVALID_LICENSE_EN, LicenseManager.MSG_INVALID_LICENSE_KN))
-                                    && LicenseManager.isActivatedLocally(a)) {
+                                    && LicenseManager.hasProAccess(a)) {
                                 msg = Ui.t(a, "Could not load jobs right now: " + e.getMessage(),
                                         "ಉದ್ಯೋಗ ಮಾಹಿತಿ ಪಡೆಯಲು ಆಗಲಿಲ್ಲ: " + e.getMessage());
                             }

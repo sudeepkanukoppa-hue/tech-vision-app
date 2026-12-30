@@ -25,17 +25,28 @@ tasks.register("prepareGradleManifest") {
 
 android {
     namespace 'com.sudeep.va'
-    compileSdk 34
+    compileSdk 35
 
     defaultConfig {
         applicationId "com.sudeep.va"
         minSdk 24
-        targetSdk 34
-        versionCode 40
-        versionName "40.0"
+        targetSdk 35
+        versionCode 41
+        versionName "41.0"
 
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+    }
+
+    flavorDimensions 'distribution'
+
+    productFlavors {
+        direct {
+            dimension 'distribution'
+        }
+        play {
+            dimension 'distribution'
         }
     }
 
@@ -53,6 +64,12 @@ android {
             java.srcDirs = ['../src']
             res.srcDirs = ['../res']
             assets.srcDirs = ['../assets']
+        }
+        direct {
+            java.srcDirs = ['../flavors/direct']
+        }
+        play {
+            java.srcDirs = ['../flavors/play']
         }
     }
 

@@ -27,6 +27,8 @@ final class LicenseManager {
 
     static final String MSG_INVALID_LICENSE_KN = "ದಯವಿಟ್ಟು ಮಾನ್ಯವಾದ ಲೈಸೆನ್ಸ್ ಕೀ ಎಂಟ್ರಿ ಮಾಡಿ";
     static final String MSG_INVALID_LICENSE_EN = "Please enter a valid license key";
+    static final String MSG_NEED_GEMINI_KEY_KN = "ದಯವಿಟ್ಟು ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ನಿಮ್ಮ Google Gemini API Key ಎಂಟ್ರಿ ಮಾಡಿ";
+    static final String MSG_NEED_GEMINI_KEY_EN = "Please enter your Google Gemini API Key in Settings";
     static final String MSG_DEVICE_LOCKED_KN = "ಈ ಲೈಸೆನ್ಸ್ ಕೀ ಈಗಾಗಲೇ ಬೇರೆ ಫೋನ್‌ನಲ್ಲಿ ಆಕ್ಟಿವೇಟ್ ಆಗಿದೆ";
     static final String MSG_DEVICE_LOCKED_EN = "This license key is already activated on another phone";
     static final String MSG_PAUSED_KN = "ನಿಮ್ಮ ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ ತಾತ್ಕಾಲಿಕವಾಗಿ ನಿಲ್ಲಿಸಲಾಗಿದೆ (Paused). ದಯವಿಟ್ಟು ಬೆಂಬಲವನ್ನು ಸಂಪರ್ಕಿಸಿ.";
@@ -40,15 +42,29 @@ final class LicenseManager {
     private LicenseManager() {}
 
     static boolean hasOwnApiKey(Context context) {
-        return false; // BYOK removed — all AI requests route strictly via Cloudflare Worker license proxy
+        if (!FlavorConfig.USE_PLAY_BYOK || context == null) return false;
+        return context.getSharedPreferences("va", Context.MODE_PRIVATE)
+                .getString("key", "").trim().length() > 0;
     }
 
     static boolean hasProAccess(Context context) {
+        if (FlavorConfig.USE_PLAY_BYOK) {
+            return hasOwnApiKey(context) || BillingHook.hasActivePlaySubscription(context);
+        }
         return isActivatedLocally(context);
     }
 
     static boolean requireProAccess(Context context) {
         if (hasProAccess(context)) return true;
+        if (FlavorConfig.USE_PLAY_BYOK) {
+            String msg = Ui.t(context, MSG_NEED_GEMINI_KEY_EN, MSG_NEED_GEMINI_KEY_KN);
+            try { Ui.toast(context, msg); } catch (Throwable ignored) { }
+            try { Ui.speakAnnouncement(context, msg); } catch (Throwable ignored) { }
+            Intent intent = new Intent(context, PlayByokActivity.class);
+            if (!(context instanceof android.app.Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(intent);
+            return false;
+        }
         String msg = Ui.t(context, MSG_INVALID_LICENSE_EN, MSG_INVALID_LICENSE_KN);
         try { Ui.toast(context, msg); } catch (Throwable ignored) { }
         try { Ui.speakAnnouncement(context, msg); } catch (Throwable ignored) { }
@@ -56,6 +72,18 @@ final class LicenseManager {
         if (!(context instanceof android.app.Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         context.startActivity(intent);
         return false;
+    }
+
+    static void openAccessSettings(Context context) {
+        if (FlavorConfig.IS_PLAY_STORE) {
+            Intent i = new Intent(context, PlayByokActivity.class);
+            if (!(context instanceof android.app.Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(i);
+        } else {
+            Intent i = new Intent(context, ActivationActivity.class);
+            if (!(context instanceof android.app.Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(i);
+        }
     }
 
     static String getDeviceId(Context context) {
@@ -87,6 +115,9 @@ final class LicenseManager {
     }
 
     static boolean isActivatedLocally(Context context) {
+        if (FlavorConfig.USE_PLAY_BYOK) {
+            return hasOwnApiKey(context) || BillingHook.hasActivePlaySubscription(context);
+        }
         SharedPreferences prefs = context.getSharedPreferences("va", Context.MODE_PRIVATE);
         if (!prefs.getBoolean(PREF_LICENSE_ACTIVE, false)) return false;
         String status = prefs.getString(PREF_LICENSE_STATUS, "active");
@@ -117,6 +148,9 @@ final class LicenseManager {
     }
 
     static String mapServerError(Context ctx, String rawError, String statusValue) {
+        if (FlavorConfig.USE_PLAY_BYOK) {
+            return Ui.t(ctx, MSG_NEED_GEMINI_KEY_EN, MSG_NEED_GEMINI_KEY_KN);
+        }
         String low = rawError == null ? "" : rawError.toLowerCase(Locale.US);
         String st = statusValue == null ? "" : statusValue.toLowerCase(Locale.US);
         if ("paused".equals(st) || low.contains("paused")) {

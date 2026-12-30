@@ -327,10 +327,17 @@ class Live {
     }
 
     private boolean receiveOnce(String key, String model, String instruction, String tools) throws Exception {
-        if (!LicenseManager.isActivatedLocally(VaApp.context())) {
+        String ownKey = FlavorConfig.USE_PLAY_BYOK ? AiProxy.getOwnKey(VaApp.context()) : "";
+        boolean useDirectGemini = FlavorConfig.USE_PLAY_BYOK;
+        if (useDirectGemini && ownKey.length() == 0) {
+            throw new IOException(LicenseManager.MSG_NEED_GEMINI_KEY_KN);
+        }
+        if (!useDirectGemini && !LicenseManager.isActivatedLocally(VaApp.context())) {
             throw new IOException(LicenseManager.MSG_INVALID_LICENSE_KN);
         }
-        String host = new java.net.URL(LicenseManager.CLOUDFLARE_WORKER_URL).getHost();
+        String host = useDirectGemini
+                ? "generativelanguage.googleapis.com"
+                : new java.net.URL(LicenseManager.CLOUDFLARE_WORKER_URL).getHost();
         socket = (SSLSocket) SSLSocketFactory.getDefault().createSocket(host, 443);
         try { socket.setTcpNoDelay(true); } catch (Throwable ignored) { }
         SSLParameters p = socket.getSSLParameters();
@@ -340,11 +347,17 @@ class Live {
         out = socket.getOutputStream();
         DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
         String path = "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
-        String licenseKey = VaApp.context().getSharedPreferences("va", android.content.Context.MODE_PRIVATE)
-                .getString(LicenseManager.PREF_LICENSE_KEY, "");
-        String headers = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                + "X-License-Key: " + licenseKey + "\r\n"
-                + "X-Device-ID: " + LicenseManager.getDeviceId(VaApp.context()) + "\r\n";
+        String headers;
+        if (useDirectGemini) {
+            path += "?key=" + ownKey;
+            headers = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n";
+        } else {
+            String licenseKey = VaApp.context().getSharedPreferences("va", android.content.Context.MODE_PRIVATE)
+                    .getString(LicenseManager.PREF_LICENSE_KEY, "");
+            headers = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                    + "X-License-Key: " + licenseKey + "\r\n"
+                    + "X-Device-ID: " + LicenseManager.getDeviceId(VaApp.context()) + "\r\n";
+        }
         out.write((headers
                 + "Sec-WebSocket-Key: dmlzaW9uYXNzaXN0YW50MQ==\r\nSec-WebSocket-Version: 13\r\n\r\n").getBytes("UTF-8"));
         String status = in.readLine();

@@ -10,11 +10,10 @@ class Trial {
     }
 
     boolean allowed() {
-        if (LicenseManager.hasOwnApiKey(activity)) return true;
-        return LicenseManager.isActivatedLocally(activity);
+        return LicenseManager.hasProAccess(activity);
     }
 
     void block() {
-        activity.startActivity(new Intent(activity, ActivationActivity.class));
+        LicenseManager.openAccessSettings(activity);
     }
 }

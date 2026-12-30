@@ -22,7 +22,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configure pre-installed Android SDK (Platform 34 & Build-Tools 34.0.0)
+      - name: Configure pre-installed Android SDK (Platform 35 & Build-Tools 35.0.0)
         run: |
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
@@ -30,7 +30,7 @@ jobs:
           SDKMGR="$(command -v sdkmanager || ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | tail -n 1 || true)"
           if [ -n "$SDKMGR" ]; then
             yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
-            "$SDKMGR" "platforms;android-34" "build-tools;34.0.0"
+            "$SDKMGR" "platforms;android-35" "build-tools;35.0.0" "platforms;android-34" "build-tools;34.0.0"
           fi
 
       - name: Set up Gradle 8.9
@@ -68,16 +68,16 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 --decode > sudeep.keystore
           chmod 600 sudeep.keystore
 
-      - name: Build signed release APK with Tesseract4Android & ML Kit
+      - name: Build signed direct release APK with Tesseract4Android & ML Kit
         env:
           KSPASS: ${{ secrets.KEYSTORE_PASSWORD }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'va' }}
-        run: gradle :app:assembleRelease --no-daemon --stacktrace
+        run: gradle :app:assembleDirectRelease --no-daemon --stacktrace
 
       - name: Verify APK signature, badging, and Offline OCR engines
         run: |
-          APK="app/build/outputs/apk/release/app-release.apk"
+          APK="app/build/outputs/apk/direct/release/app-direct-release.apk"
           test -f "$APK"
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
           "$BT/aapt" dump badging "$APK" | head -n 6
@@ -90,42 +90,39 @@ jobs:
           unzip -l "$APK" | grep "traineddata"
           echo "=== Bundled native OCR libs ==="
           unzip -l "$APK" | grep -E "libtesseract|libleptonica|libmlkit" || true
-          cp "$APK" TechVision-v40-OfflineOCR.apk
-          ls -lh TechVision-v40-OfflineOCR.apk
-          SHA="$(sha256sum TechVision-v40-OfflineOCR.apk | awk '{print $1}')"
-          SIZE="$(du -h TechVision-v40-OfflineOCR.apk | awk '{print $1}')"
+          cp "$APK" TechVision-v41-OfflineOCR.apk
+          ls -lh TechVision-v41-OfflineOCR.apk
+          SHA="$(sha256sum TechVision-v41-OfflineOCR.apk | awk '{print $1}')"
+          SIZE="$(du -h TechVision-v41-OfflineOCR.apk | awk '{print $1}')"
           echo "APK_SHA256=$SHA" >> "$GITHUB_ENV"
           echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
 
-      - name: Upload TechVision-v40-OfflineOCR.apk artifact
+      - name: Upload TechVision-v41-OfflineOCR.apk artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TechVision-v40-OfflineOCR-APK
-          path: TechVision-v40-OfflineOCR.apk
+          name: TechVision-v41-OfflineOCR-APK
+          path: TechVision-v41-OfflineOCR.apk
           retention-days: 30
 
       - name: Publish direct APK download as GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="v40.0-offline-ocr"
+          TAG="v41.0-offline-ocr"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" TechVision-v40-OfflineOCR.apk --clobber
+            gh release upload "$TAG" TechVision-v41-OfflineOCR.apk --clobber
           else
-            gh release create "$TAG" TechVision-v40-OfflineOCR.apk \
-              --title "Tech Vision v40.0 — Android 16 16KB Fix + ₹49 Plan + Deep Links + 24 Languages + Disability Jobs + Accessible Nav" \
-              --notes "Full v40.0 release signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
+            gh release create "$TAG" TechVision-v41-OfflineOCR.apk \
+              --title "Tech Vision v41.0 — Direct + Play Store Flavors, Android 15 (API 35), Accessibility Disclosure & BYOK Free Mode" \
+              --notes "Full v41.0 release signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
 
           - Size: ${APK_SIZE}
           - SHA-256: \`${APK_SHA256}\`
-          - 1. OnePlus Nord 4 (Android 16 / OxygenOS 16.0.5) & Oppo/Vivo Install Fix: 16KB page-size alignment (extractNativeLibs=false, jniLibs.useLegacyPackaging=false, zipalign -P 16), arm64-v8a + armeabi-v7a, explicit android:exported, v1+v2+v3 signatures
-          - 2. ₹49/Month Subscription Plan right next to 'Show navigation' on Home Screen: Direct UPI button, WhatsApp screenshot button, 3 clear steps, active expiry status, and '₹49 ಶುಲ್ಕ ಯಾಕೆ?' explanation on both Subscription & About pages
-          - 3. One-Click WhatsApp Deep Link (https://tech-vision-pro.sudeep-kanukoppa.workers.dev/activate?key=... and techvision://activate?key=...) + Manual License Key box + OK dialog & TalkBack announce
-          - 4. Device ID Lock (device_id, device_model, activated_at) & active/paused/revoked(refund) status support (+ reference cloudflare-worker/worker.js in repo)
-          - 5. All 24 Indian Languages in exact priority order (Kannada, English, Hindi, Tamil, Telugu, Malayalam, ... Bodo)
-          - 6. Ad-Free 'Disability Job Search' added inside Smart Tools (Govt SSC/UPSC/Railway/Banking/KPSC & Private IT/WFH/BPO)
-          - 7. Accessible Navigation: Bottom-Left 'Main Menu / Home' + Bottom-Right 'Back' (>=48dp, full TalkBack descriptions) + step-by-step hardware Back stack
-          - 8. Location Finder 'Next Stop' alert chime + System TTS wording (500m-2m) + Google Maps voice turn-by-turn navigation
-          - 9. Includes Direct Human-Eye Live Mode (Walking/Object Finder), 5-Style Live Assistant, Live Documents Reader & Article Reader untouched" \
+          - 1. Dual Build Flavors: direct (TechVision-Direct.apk with ₹49 UPI, WhatsApp screenshot, deep link, License Key & Device ID lock) and play (TechVision-Play.aab + TechVision-Play.apk for Google Play Store, 100% Free + BYOK Google Gemini API Key, zero UPI/WhatsApp/license billing)
+          - 2. Android 15 (targetSdk 35) + 16KB page-size alignment + v1/v2/v3 signatures
+          - 3. Google Play AccessibilityService Prominent Disclosure dialog (Agree & Continue / Cancel) + android:isAccessibilityTool=true
+          - 4. Runtime permission rationale dialogs for Camera, Microphone, and foreground-only Location
+          - 5. GitHub Pages-ready privacy-policy.html, terms.html, and PLAY_STORE_CHECKLIST.md included in repo
+          - 6. All existing v40.0 features preserved untouched (Walking Assistant Human-Eye mode, Live Assistant 5 Styles, Live Documents Reader, Location Finder Next-Stop Chime + Google Maps, 24 Indian Languages, Disability Jobs, Bottom-Left Home / Bottom-Right Back)" \
               --latest
           fi

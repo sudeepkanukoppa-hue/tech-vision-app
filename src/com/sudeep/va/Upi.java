@@ -41,7 +41,7 @@ public class Upi extends NotificationListenerService {
         final int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
         final int old = am.getStreamVolume(AudioManager.STREAM_MUSIC);
         am.setStreamVolume(AudioManager.STREAM_MUSIC, Math.max(old, max * volPercent / 100), 0);
-        if (!LicenseManager.isActivatedLocally(this)) { fallback(text, lang); return; }
+        if (!LicenseManager.hasProAccess(this)) { fallback(text, lang); return; }
         new Thread() { public void run() {
             try {
                 JSONObject body = new JSONObject().put("contents", new JSONArray().put(new JSONObject().put("parts", new JSONArray().put(

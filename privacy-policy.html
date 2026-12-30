@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tech Vision — Privacy Policy</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --card: #121e33;
+      --text: #f5f7fa;
+      --muted: #cfd8dc;
+      --accent: #4fc3f7;
+      --highlight: #ffd54f;
+      --border: #2c4366;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Kannada", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.68;
+      padding: 20px 14px 48px;
+    }
+    main {
+      max-width: 860px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px 24px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      color: var(--accent);
+      font-size: 1.9rem;
+    }
+    h2 {
+      margin: 26px 0 8px;
+      color: var(--highlight);
+      font-size: 1.22rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 4px;
+    }
+    p, li { color: var(--text); font-size: 1rem; }
+    .meta { color: var(--muted); font-size: 0.95rem; margin-bottom: 18px; }
+    a { color: var(--accent); }
+    .box {
+      background: #0d1728;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin: 14px 0;
+    }
+    .warn {
+      border-left-color: var(--highlight);
+    }
+    ul { padding-left: 22px; }
+    footer {
+      margin-top: 32px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    @media (max-width: 600px) {
+      main { padding: 20px 16px; }
+      h1 { font-size: 1.55rem; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Tech Vision — Privacy Policy</h1>
+    <p class="meta">
+      <strong>Package:</strong> <code>com.sudeep.va</code> &nbsp;|&nbsp;
+      <strong>Effective Date:</strong> December 30, 2026 &nbsp;|&nbsp;
+      <strong>Version:</strong> 41.0
+    </p>
+
+    <div class="box">
+      <p style="margin:0;">
+        <strong>Developer:</strong> Sudeep K M<br />
+        <strong>Location:</strong> Thirthahalli Taluk, Shivamogga District, Karnataka, India<br />
+        <strong>Contact Email:</strong> <a href="mailto:Sudeep.kanukoppa@gmail.com">Sudeep.kanukoppa@gmail.com</a>
+      </p>
+    </div>
+
+    <p>
+      Tech Vision is an assistive Android application designed to help blind, visually impaired, and everyday users read documents, recognize surroundings, navigate with voice guidance, type by voice, and interact with their device screens more independently. Your privacy and safety are fundamental to how Tech Vision is built.
+    </p>
+
+    <h2>1. Information &amp; Permissions We Use</h2>
+    <p>Tech Vision requests permissions only when you choose to use the related feature:</p>
+    <ul>
+      <li><strong>Camera (<code>CAMERA</code>):</strong> Used strictly on-demand for Walking Assistant, Object Finder, Currency Finder, Live Assistant, and OCR scanning. Camera frames are processed in real time to generate spoken descriptions and are never permanently stored on developer servers.</li>
+      <li><strong>Microphone (<code>RECORD_AUDIO</code>):</strong> Used strictly on-demand for Voice Commands, Voice Typer, Voice Translate, Live Assistant conversations, Live Documents Reader Q&amp;A, and Voice Recording (saved locally on your device only when you explicitly record).</li>
+      <li><strong>Location (<code>ACCESS_FINE_LOCATION</code> / <code>ACCESS_COARSE_LOCATION</code>):</strong> Used strictly in the <strong>foreground only</strong> for Nearby Location Finder, bus stop proximity alerts, and Google Maps navigation handoff. Tech Vision does not track your location in the background and does not store your location history on developer servers.</li>
+      <li><strong>Storage / Files:</strong> Used only when you choose to open a PDF, image, or text document, or when you save OCR results, notes, audio, or TXT exports to your own device storage.</li>
+      <li><strong>Notifications &amp; Overlay (<code>POST_NOTIFICATIONS</code>, <code>SYSTEM_ALERT_WINDOW</code>):</strong> Used to display optional floating quick-action buttons (Voice Typer, Live Assistant, Article Reader) and foreground service notifications while assistive features are active.</li>
+    </ul>
+
+    <h2>2. AccessibilityService API Disclosure</h2>
+    <div class="box warn">
+      <p style="margin-top:0;">
+        <strong>Tech Vision is an accessibility tool (<code>android:isAccessibilityTool="true"</code>).</strong> It uses the Android <code>AccessibilityService</code> API solely to help blind and visually impaired users interact with their phones:
+      </p>
+      <ul style="margin-bottom:0;">
+        <li>Read on-screen text aloud when you invoke Screen Reader or Live Assistant.</li>
+        <li>Paste dictated text from Voice Typer directly into the currently focused input field (<code>ACTION_SET_TEXT</code> / clipboard fallback).</li>
+        <li>Perform screen gestures or navigation actions only when explicitly requested by you.</li>
+      </ul>
+      <p style="margin-bottom:0;">
+        Tech Vision <strong>never</strong> uses the AccessibilityService API to change user settings without permission, collect passwords or financial details, record phone calls, bypass Android privacy controls, or transmit background screen data. A prominent disclosure dialog is shown before you are sent to Android Accessibility Settings, and declining it leaves core features such as Walking Assistant, Location Finder, and Document Reader usable.
+      </p>
+    </div>
+
+    <h2>3. How Data Is Processed (Google Gemini AI &amp; Encryption)</h2>
+    <ul>
+      <li><strong>Encrypted in Transit:</strong> All network requests made by Tech Vision use encrypted HTTPS / WSS (TLS) connections.</li>
+      <li><strong>Google Play Store Edition (BYOK Free Mode):</strong> When you enter your own <strong>Google Gemini API Key</strong> in the Play Store build, your API key is stored locally on your device inside private app storage (<code>SharedPreferences</code>). AI prompts, camera snapshots, audio snippets, or documents you explicitly submit are sent directly from your device to Google's official Gemini API (<code>generativelanguage.googleapis.com</code>) under Google's Terms of Service and Privacy Policy (<a href="https://policies.google.com/privacy" target="_blank" rel="noopener">policies.google.com/privacy</a>).</li>
+      <li><strong>Direct Distribution Edition (Optional License Mode):</strong> Requests pass securely via HTTPS/WSS through our Cloudflare Worker proxy solely to verify license status (<code>license_key</code>, anonymous <code>device_id</code>, device model, activation timestamp) in Firebase Realtime Database and forward the active request to Google Gemini API. No camera frames, audio recordings, or document contents are permanently stored on our servers.</li>
+      <li><strong>No Permanent Server Storage &amp; No Ads:</strong> Tech Vision contains no third-party advertising SDKs, does not sell or rent user data, and does not share personal information with data brokers.</li>
+    </ul>
+
+    <h2>4. Data Retention &amp; Deletion (In-App &amp; Email)</h2>
+    <ul>
+      <li><strong>Instant In-App Deletion:</strong> Open <em>Tech Vision → Settings → Clear API Key / Delete Local Data</em> (or inside <em>Google Gemini API Key</em> settings on the Play Store edition) to immediately wipe your locally saved API key, history, saved preferences, and cached files.</li>
+      <li><strong>Uninstall Deletion:</strong> Uninstalling Tech Vision permanently deletes all locally stored app data inside its private sandbox.</li>
+      <li><strong>Email Deletion Request:</strong> To request deletion of any license/device record or optional support submission (if you used the Direct edition or contacted support), email <a href="mailto:Sudeep.kanukoppa@gmail.com">Sudeep.kanukoppa@gmail.com</a> with the subject <strong>"Tech Vision Data Deletion Request"</strong>. Requests are processed within 7 days.</li>
+    </ul>
+
+    <h2>5. Restricted Permissions Statement</h2>
+    <p>
+      Tech Vision does <strong>not</strong> request or use <code>READ_SMS</code>, <code>SEND_SMS</code>, <code>READ_CALL_LOG</code>, <code>READ_CONTACTS</code>, <code>QUERY_ALL_PACKAGES</code>, or <code>ACCESS_BACKGROUND_LOCATION</code>. The Google Play Store edition also removes <code>REQUEST_INSTALL_PACKAGES</code> and all direct UPI or external payment intents.
+    </p>
+
+    <h2>6. Children's Privacy</h2>
+    <p>
+      Tech Vision is not directed at children under 13 and does not knowingly collect personal information from children.
+    </p>
+
+    <h2>7. Changes to This Policy</h2>
+    <p>
+      We may update this Privacy Policy as features evolve (for example, if optional Google Play Billing is introduced in a future update). The latest version will always be hosted at this URL with an updated Effective Date.
+    </p>
+
+    <h2>8. Contact</h2>
+    <p>
+      For any privacy questions, accessibility feedback, or deletion requests, please contact:<br />
+      <strong>Sudeep K M</strong><br />
+      Thirthahalli Taluk, Shivamogga District, Karnataka, India<br />
+      Email: <a href="mailto:Sudeep.kanukoppa@gmail.com">Sudeep.kanukoppa@gmail.com</a>
+    </p>
+
+    <footer>
+      &copy; 2026 Tech Vision — Developed by Sudeep K M &nbsp;|&nbsp; <a href="terms.html">Terms of Service</a>
+    </footer>
+  </main>
+</body>
+</html>

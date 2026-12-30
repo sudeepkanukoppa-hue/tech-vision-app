@@ -1,4 +1,4 @@
-name: Build Tech Vision APK
+name: Build Tech Vision (Direct APK + Play AAB/APK)
 
 on:
   push:
@@ -9,20 +9,20 @@ permissions:
   contents: read
 
 jobs:
-  build-apk:
+  build-flavors:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Configure pre-installed Android SDK
+      - name: Configure pre-installed Android SDK (API 35 & 34)
         run: |
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
@@ -30,8 +30,27 @@ jobs:
           SDKMGR="$(command -v sdkmanager || ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | tail -n 1 || true)"
           if [ -n "$SDKMGR" ]; then
             yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
-            "$SDKMGR" "platforms;android-34" "build-tools;34.0.0" "build-tools;35.0.0"
+            "$SDKMGR" "platforms;android-35" "build-tools;35.0.0" "platforms;android-34" "build-tools;34.0.0"
           fi
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Fetch tessdata_best models (Kannada, English, Hindi)
+        run: |
+          mkdir -p assets/tessdata
+          curl -fL --retry 3 -o /tmp/kan_best.traineddata "https://github.com/tesseract-ocr/tessdata_best/raw/main/kan.traineddata" && \
+            [ "$(stat -c%s /tmp/kan_best.traineddata)" -gt 5000000 ] && mv /tmp/kan_best.traineddata assets/tessdata/kan.traineddata || \
+            echo "Keeping bundled kan.traineddata"
+          curl -fL --retry 3 -o /tmp/eng_best.traineddata "https://github.com/tesseract-ocr/tessdata_best/raw/main/eng.traineddata" && \
+            [ "$(stat -c%s /tmp/eng_best.traineddata)" -gt 5000000 ] && mv /tmp/eng_best.traineddata assets/tessdata/eng.traineddata || \
+            echo "Keeping bundled eng.traineddata"
+          curl -fL --retry 3 -o /tmp/hin_best.traineddata "https://github.com/tesseract-ocr/tessdata_best/raw/main/hin.traineddata" && \
+            [ "$(stat -c%s /tmp/hin_best.traineddata)" -gt 1000000 ] && mv /tmp/hin_best.traineddata assets/tessdata/hin.traineddata || \
+            echo "Optional hin.traineddata skipped"
+          ls -lh assets/tessdata/
 
       - name: Restore signing keystore
         env:
@@ -44,23 +63,65 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > sudeep.keystore
           chmod 600 sudeep.keystore
 
-      - name: Build APK with build.sh
+      - name: Build Direct APK, Play AAB, and Play APK
         env:
           KSPASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'va' }}
-        run: bash build.sh
-
-      - name: Verify APK signature
         run: |
-          test -s TechVision.apk
-          BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
-          "$BUILD_TOOLS/apksigner" verify --verbose TechVision.apk
-          "$BUILD_TOOLS/zipalign" -c 4 TechVision.apk
+          gradle :app:assembleDirectRelease :app:bundlePlayRelease :app:assemblePlayRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/direct/release/app-direct-release.apk TechVision-Direct.apk
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab TechVision-Play.aab
+          cp app/build/outputs/apk/play/release/app-play-release.apk TechVision-Play.apk
+          ls -lh TechVision-Direct.apk TechVision-Play.aab TechVision-Play.apk
 
-      - name: Upload APK artifact
+      - name: Verify signatures, alignment & Play manifest compliance
+        run: |
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          EXPECTED_FP="90e7cf582cba409d463fa11de79776809d1f26bd3c278dc9f532d67f8a8a35bb"
+          for APK in TechVision-Direct.apk TechVision-Play.apk; do
+            test -s "$APK"
+            echo "=== Verifying $APK ==="
+            "$BT/zipalign" -c 4 "$APK" && echo "ZIPALIGN_OK: $APK"
+            CERT_OUT="$("$BT/apksigner" verify --verbose --print-certs "$APK")"
+            echo "$CERT_OUT" | grep -q "$EXPECTED_FP"
+            echo "$CERT_OUT" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
+            echo "$CERT_OUT" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
+            echo "SIGNATURE_OK: $APK"
+          done
+          test -s TechVision-Play.aab
+          echo "=== Play APK permissions audit ==="
+          PLAY_PERMS="$("$BT/aapt" dump permissions TechVision-Play.apk)"
+          echo "$PLAY_PERMS"
+          if echo "$PLAY_PERMS" | grep -q "REQUEST_INSTALL_PACKAGES"; then
+            echo "::error::REQUEST_INSTALL_PACKAGES must not be present in Play flavor!"
+            exit 1
+          fi
+          echo "=== Play APK badging ==="
+          "$BT/aapt" dump badging TechVision-Play.apk | head -n 6
+          echo "=== Direct APK badging ==="
+          "$BT/aapt" dump badging TechVision-Direct.apk | head -n 6
+
+      - name: Upload TechVision-Direct.apk artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TechVision-APK
-          path: TechVision.apk
+          name: TechVision-Direct.apk
+          path: TechVision-Direct.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload TechVision-Play.aab artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TechVision-Play.aab
+          path: TechVision-Play.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload TechVision-Play.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TechVision-Play.apk
+          path: TechVision-Play.apk
           if-no-files-found: error
           retention-days: 30
