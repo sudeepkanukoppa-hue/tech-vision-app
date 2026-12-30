@@ -99,7 +99,7 @@
       <li><strong>Microphone (<code>RECORD_AUDIO</code>):</strong> Used strictly on-demand for Voice Commands, Voice Typer, Voice Translate, Live Assistant conversations, and Live Documents Reader Q&amp;A.</li>
       <li><strong>Location (<code>ACCESS_FINE_LOCATION</code> / <code>ACCESS_COARSE_LOCATION</code>):</strong> Used strictly in the <strong>foreground only</strong> for Nearby Location Finder, bus stop proximity alerts, and Google Maps navigation handoff. Tech Vision does not track your location in the background and does not store your location history on developer servers.</li>
       <li><strong>Storage / Files:</strong> Used only when you choose to open a PDF, image, or text document, or when you save OCR results, notes, audio, or TXT exports to your own device storage.</li>
-      <li><strong>Notifications &amp; Overlay (<code>POST_NOTIFICATIONS</code>, <code>SYSTEM_ALERT_WINDOW</code>):</strong> Used only when explicitly enabled by you to display optional floating quick-action buttons (Voice Typer, Live Assistant, Article Reader) and foreground service notifications. Floating overlays automatically hide when Google Pay, PhonePe, Paytm, BHIM, or banking apps are opened.</li>
+      <li><strong>Notifications &amp; Overlay (<code>POST_NOTIFICATIONS</code>, <code>SYSTEM_ALERT_WINDOW</code>):</strong> Used only when explicitly enabled by you to display optional floating quick-action buttons (Voice Typer, Live Assistant, Article Reader) and foreground service notifications. Floating overlays automatically hide when payment and banking apps are opened.</li>
     </ul>
 
     <h2>2. AccessibilityService API Disclosure</h2>
@@ -108,12 +108,12 @@
         <strong>Tech Vision is an accessibility tool (<code>android:isAccessibilityTool="true"</code>).</strong> It uses the Android <code>AccessibilityService</code> API solely to help blind and visually impaired users interact with their phones:
       </p>
       <ul style="margin-bottom:0;">
-        <li>Read on-screen text aloud and assist users with taps, swipes, and navigation in third-party apps (such as food ordering or messaging) strictly via explicit user voice commands.</li>
+        <li>Read on-screen text aloud and guide users with step-by-step, user-confirmed taps, swipes, and navigation in third-party apps (such as food delivery apps or messaging apps) strictly via explicit user voice commands.</li>
         <li>Paste dictated text from Voice Typer directly into the currently focused input field (<code>ACTION_SET_TEXT</code> / clipboard fallback).</li>
-        <li>Automatically suspend reading, gestures, and floating overlays whenever payment or banking apps (Google Pay, PhonePe, Paytm, BHIM, YONO SBI, iMobile, HDFC, Axis, Kotak, etc.) are in the foreground.</li>
+        <li>Automatically suspend reading, gestures, and floating overlays whenever payment and banking apps are in the foreground.</li>
       </ul>
       <p style="margin-bottom:0;">
-        Tech Vision <strong>never</strong> collects, stores, or transmits personal data, passwords, OTPs, or financial information, never records phone calls, and never bypasses Android privacy controls. A prominent disclosure dialog is shown before you are sent to Android Accessibility Settings, and you can disable it anytime in Android Settings.
+        Tech Vision <strong>never</strong> collects, stores, or transmits personal data, passwords, OTPs, or payment details, never records phone calls, and never bypasses Android privacy controls. A prominent disclosure dialog with <strong>Agree &amp; Continue</strong> and <strong>Cancel / Decline</strong> buttons is shown before you are sent to Android Accessibility Settings, and you can disable it anytime in Android Settings.
       </p>
     </div>
 

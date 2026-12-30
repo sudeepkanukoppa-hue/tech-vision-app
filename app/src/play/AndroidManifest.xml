@@ -1,7 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-  <!-- Play Store flavor: strictly remove sideload APK installer permission & direct UPI intents -->
+  <!-- Play Store flavor: remove sideload installer, unused broad media permissions, and direct UPI intents -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove"/>
+  <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove"/>
+  <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" tools:node="remove"/>
 
   <queries>
     <intent tools:node="remove">
@@ -11,7 +13,7 @@
   </queries>
 
   <application>
-    <!-- ActivationActivity is unused in Play flavor (no UPI / WhatsApp screenshot / license key deep link) -->
+    <!-- ActivationActivity is unused in Play flavor (no direct payment / license key deep link) -->
     <activity android:name=".ActivationActivity" tools:node="remove"/>
   </application>
 </manifest>

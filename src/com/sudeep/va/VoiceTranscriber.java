@@ -499,7 +499,7 @@ class VoiceTranscriber {
         String prompt = "You are an expert multilingual Indian speech transcriber (Kannada, English, Hindi, and mixed code-switching / Kanglish).\n"
                 + "Transcribe ALL speech in this audio verbatim:\n"
                 + "- Every KANNADA word MUST be written in proper KANNADA script (ಕನ್ನಡ ಲಿಪಿ) — NEVER write Kannada words in English/Latin letters!\n"
-                + "- Every ENGLISH word/phrase/name (e.g., meeting, phone, good morning, WhatsApp, email, call me, OK, thank you, file, app, update) MUST be written in clean standard ENGLISH letters — NEVER write English words in Kannada script!\n"
+                + "- Every ENGLISH word/phrase/name (e.g., meeting, phone, good morning, message, email, call me, OK, thank you, file, app, update) MUST be written in clean standard ENGLISH letters — NEVER write English words in Kannada script!\n"
                 + "- Every HINDI word MUST be written in proper Devanagari script.\n"
                 + "- In mixed Kannada+English (Kanglish) sentences, preserve EACH word in its own native script naturally (example: 'ನಾನು ನಾಳೆ morning meeting ಗೆ ಬರ್ತೀನಿ, please send the file.').\n"
                 + "- Add accurate natural punctuation: commas (,), full stops (.), question marks (?), exclamation marks (!).\n"

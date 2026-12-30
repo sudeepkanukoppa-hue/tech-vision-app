@@ -56,6 +56,8 @@ import re
 with open("AndroidManifest.xml", "r", encoding="utf-8") as f:
     xml = f.read()
 xml = re.sub(r'\s*<uses-permission\s+android:name="android\.permission\.REQUEST_INSTALL_PACKAGES"\s*/>', '', xml)
+xml = re.sub(r'\s*<uses-permission\s+android:name="android\.permission\.READ_MEDIA_IMAGES"\s*/>', '', xml)
+xml = re.sub(r'\s*<uses-permission\s+android:name="android\.permission\.READ_MEDIA_VIDEO"\s*/>', '', xml)
 xml = re.sub(r'\s*<intent>\s*<action\s+android:name="android\.intent\.action\.VIEW"\s*/>\s*<data\s+android:scheme="upi"\s*/>\s*</intent>', '', xml, flags=re.S)
 xml = re.sub(r'\s*<activity\s+android:name="\.ActivationActivity".*?</activity>', '', xml, flags=re.S)
 with open("gen_manifest/AndroidManifest.xml", "w", encoding="utf-8") as f:

@@ -166,7 +166,9 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
             permStep = 3;
             final String[] storagePerms;
             if (Build.VERSION.SDK_INT >= 33) {
-                storagePerms = new String[]{"android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO", "android.permission.READ_MEDIA_AUDIO"};
+                storagePerms = FlavorConfig.IS_PLAY_STORE
+                        ? new String[]{"android.permission.READ_MEDIA_AUDIO"}
+                        : new String[]{"android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO", "android.permission.READ_MEDIA_AUDIO"};
             } else if (Build.VERSION.SDK_INT >= 29) {
                 storagePerms = new String[]{"android.permission.READ_EXTERNAL_STORAGE"};
             } else {
@@ -705,7 +707,20 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
             public void run() { navigation(); }
         });
         TextView info = new TextView(this);
-        info.setText(t(
+        info.setText(FlavorConfig.IS_PLAY_STORE
+                ? t(
+                "Three non-focusable floating buttons on the LEFT EDGE, right above Overview / Back:\n"
+                        + "• Top: Article Reader (shows analyzed text first, NO auto-TTS, Voice/TXT/Audio save)\n"
+                        + "• Middle: Live Assistant (screen reading, camera, sounds, status)\n"
+                        + "• Bottom: Voice Typer (start/end sounds, punctuated typing)\n\n"
+                        + "Banking & Payment Safety: Floating buttons stay OFF unless you enable them, and automatically hide when you open payment and banking apps. You can also turn them off temporarily anytime.\n\n"
+                        + "Drag vertically to reposition. All Close buttons appear at Bottom Right.",
+                "ಮೊಬೈಲ್‌ನ ಎಡಭಾಗದ ಅಂಚಿನಲ್ಲಿ (Overview / Back ಬಟನ್‌ಗಳ ಮೇಲೆ) 3 ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳು:\n"
+                        + "• ಮೇಲ್ಗಡೆ: ಆರ್ಟಿಕಲ್ ರೀಡಿಂಗ್ (ಮೊದಲು ಟೆಕ್ಸ್ಟ್ ತೋರಿಸುತ್ತದೆ, ಆಟೋ-TTS ಇಲ್ಲ, ವಾಯ್ಸ್/TXT/ಆಡಿಯೋ ಸೇವ್)\n"
+                        + "• ಮಧ್ಯ: ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್ (ಸ್ಕ್ರೀನ್ ರೀಡಿಂಗ್ + ಕ್ಯಾಮೆರಾ + ಸೌಂಡ್ + ಸ್ಟೇಟಸ್)\n"
+                        + "• ಕೆಳಗಡೆ: ವಾಯ್ಸ್ ಟೈಪರ್ (ಸ್ಟಾರ್ಟ್/ಎಂಡ್ ಸೌಂಡ್ + ಕನ್ನಡ/ಇಂಗ್ಲಿಷ್ ಪಂಕ್ಚುವೇಷನ್)\n\n"
+                        + "ಬ್ಯಾಂಕಿಂಗ್ ಸುರಕ್ಷತೆ: ಪಾವತಿ ಮತ್ತು ಬ್ಯಾಂಕಿಂಗ್ ಆ್ಯಪ್ ಓಪನ್ ಮಾಡಿದಾಗ ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳು ತಾನಾಗಿಯೇ ಹೈಡ್ ಆಗುತ್ತವೆ.")
+                : t(
                 "Three non-focusable floating buttons on the LEFT EDGE, right above Overview / Back:\n"
                         + "• Top: Article Reader (shows analyzed text first, NO auto-TTS, Voice/TXT/Audio save)\n"
                         + "• Middle: Live Assistant (screen share, dual camera, working sounds, open chime & status)\n"
@@ -883,14 +898,19 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                     new Runnable() { public void run() { pushNav(new Runnable() { public void run() { navigation(); } }); openDonateSupportScreen(); } });
         }
 
-        sectionLabel(box, t("JOIN OUR GROUPS", "ನಮ್ಮ ಗ್ರೂಪ್‌ಗಳಿಗೆ ಸೇರಿ"));
-        styledBtn(box, "Join Our WhatsApp Group", 0xFF1B5E20, Color.WHITE, 0xFF66BB6A, R.drawable.ic_whatsapp,
-                new Runnable() { public void run() { open(WHATSAPP_GROUP_URL); } });
-        styledBtn(box, "Our YouTube Channel", 0xFFB71C1C, Color.WHITE, 0xFFEF5350, R.drawable.ic_youtube,
-                new Runnable() { public void run() { open(YOUTUBE_CHANNEL_URL); } });
-
-        iconItem(box, R.drawable.ic_phone, "Contact / Feedback", "ಸಂಪರ್ಕಿಸಿ / ಫೀಡ್‌ಬ್ಯಾಕ್",
-                new Runnable() { public void run() { open("https://wa.me/917795805513?text=Tech%20Vision%20feedback%3A%20"); } });
+        if (FlavorConfig.IS_PLAY_STORE) {
+            sectionLabel(box, t("SUPPORT & COMMUNITY", "ಸಹಾಯ ಮತ್ತು ಸಮುದಾಯ"));
+            styledBtn(box, t("Email Support & Feedback", "ಇಮೇಲ್ ಬೆಂಬಲ & ಫೀಡ್‌ಬ್ಯಾಕ್"), 0xFF1565C0, Color.WHITE, 0xFF64B5F6, R.drawable.ic_phone,
+                    new Runnable() { public void run() { open("mailto:" + DEV_EMAIL + "?subject=Tech%20Vision%20Feedback"); } });
+        } else {
+            sectionLabel(box, t("JOIN OUR GROUPS", "ನಮ್ಮ ಗ್ರೂಪ್‌ಗಳಿಗೆ ಸೇರಿ"));
+            styledBtn(box, "Join Our WhatsApp Group", 0xFF1B5E20, Color.WHITE, 0xFF66BB6A, R.drawable.ic_whatsapp,
+                    new Runnable() { public void run() { open(WHATSAPP_GROUP_URL); } });
+            styledBtn(box, "Our YouTube Channel", 0xFFB71C1C, Color.WHITE, 0xFFEF5350, R.drawable.ic_youtube,
+                    new Runnable() { public void run() { open(YOUTUBE_CHANNEL_URL); } });
+            iconItem(box, R.drawable.ic_phone, "Contact / Feedback", "ಸಂಪರ್ಕಿಸಿ / ಫೀಡ್‌ಬ್ಯಾಕ್",
+                    new Runnable() { public void run() { open("https://wa.me/917795805513?text=Tech%20Vision%20feedback%3A%20"); } });
+        }
         pageWithClose(box, t("Back from Navigation", "ಮೆನು ಇಂದ ಹಿಂದಕ್ಕೆ"),
                 new Runnable() { public void run() { goBackFromSubScreen(); } });
     }
@@ -1213,7 +1233,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         "1. Overview\n" +
         "Tech Vision is an assistive app for blind and visually impaired users, committed to protecting user privacy.\n\n" +
         "2. AccessibilityService API Disclosure\n" +
-        "Used solely to read on-screen text and assist users with taps, swipes, and navigation in third-party apps (such as food ordering or messaging) strictly via explicit user voice commands. It does NOT collect, store, or transmit personal data, passwords, OTPs, or financial information. Floating overlays automatically hide when Google Pay, PhonePe, Paytm, BHIM, or banking apps are open. Users can disable it anytime in Android Settings.\n\n" +
+        "Used solely to read on-screen text and guide users with step-by-step, user-confirmed taps, swipes, and navigation in third-party apps (such as food delivery apps or messaging apps) strictly via explicit user voice commands. It does NOT collect, store, or transmit personal data, passwords, OTPs, or payment details. Floating overlays automatically hide when payment and banking apps are open. Users can disable it anytime in Android Settings.\n\n" +
         "3. Camera & Microphone\n" +
         "Used only in real time when actively triggered by the user for Walking Assistant, Photo Guider, OCR, and voice commands. Live camera frames are not stored on developer servers.\n\n" +
         "4. Data Storage\n" +
@@ -1235,7 +1255,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         "1. ಅವಲೋಕನ\n" +
         "Tech Vision ಅಂಧ ಮತ್ತು ದೃಷ್ಟಿಹೀನ ಬಳಕೆದಾರರಿಗಾಗಿ ವಿನ್ಯಾಸಗೊಳಿಸಲಾದ ಸಹಾಯಕ ಆ್ಯಪ್ ಆಗಿದ್ದು, ಬಳಕೆದಾರರ ಗೌಪ್ಯತೆಯನ್ನು ರಕ್ಷಿಸಲು ಬದ್ಧವಾಗಿದೆ.\n\n" +
         "2. AccessibilityService API ವಿವರ\n" +
-        "ಬಳಕೆದಾರರ ಸ್ಪಷ್ಟ ಧ್ವನಿ ಆದೇಶಗಳ ಮೂಲಕ ಮಾತ್ರ ಸ್ಕ್ರೀನ್ ಮೇಲಿನ ಟೆಕ್ಸ್ಟ್ ಓದಲು ಮತ್ತು ಥರ್ಡ್-ಪಾರ್ಟಿ ಆ್ಯಪ್‌ಗಳಲ್ಲಿ (ಆಹಾರ ಆರ್ಡರ್ / ಮೆಸೇಜಿಂಗ್ ಇತ್ಯಾದಿ) ಟ್ಯಾಪ್, ಸ್ವೈಪ್ ಮತ್ತು ನ್ಯಾವಿಗೇಷನ್ ಸಹಾಯ ಮಾಡಲು ಮಾತ್ರ ಬಳಸಲಾಗುತ್ತದೆ. ವೈಯಕ್ತಿಕ ಡೇಟಾ, ಪಾಸ್‌ವರ್ಡ್, OTP ಅಥವಾ ಬ್ಯಾಂಕಿಂಗ್ ಮಾಹಿತಿಯನ್ನು ಎಂದಿಗೂ ಸಂಗ್ರಹಿಸುವುದಿಲ್ಲ ಅಥವಾ ಕಳುಹಿಸುವುದಿಲ್ಲ. Google Pay, PhonePe, Paytm, BHIM ಮತ್ತು ಬ್ಯಾಂಕಿಂಗ್ ಆ್ಯಪ್‌ಗಳಲ್ಲಿ ಫ್ಲೋಟಿಂಗ್ ಓವರ್‌ಲೇ ತಾನಾಗಿಯೇ ಹೈಡ್ ಆಗುತ್ತದೆ.\n\n" +
+        "ಬಳಕೆದಾರರ ಸ್ಪಷ್ಟ ಧ್ವನಿ ಆದೇಶಗಳ ಮೂಲಕ ಮಾತ್ರ ಸ್ಕ್ರೀನ್ ಮೇಲಿನ ಟೆಕ್ಸ್ಟ್ ಓದಲು ಮತ್ತು ಥರ್ಡ್-ಪಾರ್ಟಿ ಆ್ಯಪ್‌ಗಳಲ್ಲಿ (ಆಹಾರ ವಿತರಣೆ / ಮೆಸೇಜಿಂಗ್ ಆ್ಯಪ್‌ಗಳು) ಟ್ಯಾಪ್, ಸ್ವೈಪ್ ಮತ್ತು ನ್ಯಾವಿಗೇಷನ್ ಸಹಾಯ ಮಾಡಲು ಮಾತ್ರ ಬಳಸಲಾಗುತ್ತದೆ. ವೈಯಕ್ತಿಕ ಡೇಟಾ, ಪಾಸ್‌ವರ್ಡ್, OTP ಅಥವಾ ಬ್ಯಾಂಕಿಂಗ್ ಮಾಹಿತಿಯನ್ನು ಎಂದಿಗೂ ಸಂಗ್ರಹಿಸುವುದಿಲ್ಲ ಅಥವಾ ಕಳುಹಿಸುವುದಿಲ್ಲ. ಪಾವತಿ ಮತ್ತು ಬ್ಯಾಂಕಿಂಗ್ ಆ್ಯಪ್‌ಗಳಲ್ಲಿ ಫ್ಲೋಟಿಂಗ್ ಓವರ್‌ಲೇ ತಾನಾಗಿಯೇ ಹೈಡ್ ಆಗುತ್ತದೆ.\n\n" +
         "3. ಕ್ಯಾಮೆರಾ & ಮೈಕ್ರೋಫೋನ್\n" +
         "ವಾಕಿಂಗ್ ಅಸಿಸ್ಟೆಂಟ್, ಫೋಟೋ ಗೈಡರ್, OCR ಮತ್ತು ಧ್ವನಿ ಆದೇಶಗಳನ್ನು ನೀವು ಬಳಸಿದಾಗ ಮಾತ್ರ ನೈಜ ಸಮಯದಲ್ಲಿ ಬಳಸಲಾಗುತ್ತದೆ. ಲೈವ್ ಕ್ಯಾಮೆರಾ ಫ್ರೇಮ್‌ಗಳನ್ನು ಡೆವಲಪರ್ ಸರ್ವರ್‌ನಲ್ಲಿ ಉಳಿಸಲಾಗುವುದಿಲ್ಲ.\n\n" +
         "4. ಡೇಟಾ ಸಂಗ್ರಹಣೆ\n" +
@@ -1253,8 +1273,8 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         "Tech Vision empowers blind, low-vision, and everyday users with fast visual assistance, voice-controlled phone operation, document reading, ad-free News Articles, voice typing, Quiz Master, and daily smart tools.\n\n" +
         "WALKING SAFETY\n" +
         "Hold the phone upright with the camera facing forward. Always keep your white cane or sighted helper with you. Never cross a road solely on app advice.\n\n" +
-        "BANKING & UPI COMPATIBILITY\n" +
-        "Floating overlay buttons stay OFF unless enabled by you, and automatically hide when Google Pay, PhonePe, Paytm, BHIM, or banking apps open. If a strict banking app asks, temporarily turn off the overlay or Accessibility Service in Settings.\n\n" +
+        "BANKING & PAYMENT COMPATIBILITY\n" +
+        "Floating overlay buttons stay OFF unless enabled by you, and automatically hide when payment and banking apps open. If a strict banking app asks, temporarily turn off the overlay or Accessibility Service in Settings.\n\n" +
         "QUICK SETUP\n" +
         "1. Open Show Navigation > Settings to complete setup.\n" +
         "2. Allow Camera, Microphone, Storage, Notifications, Overlay, and Accessibility when prompted.\n" +
@@ -1278,8 +1298,8 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         "Tech Vision (ಟೆಕ್ ವಿಷನ್) ಅಂಧರು, ಮಂದದೃಷ್ಟಿಯವರು ಮತ್ತು ಎಲ್ಲಾ ಬಳಕೆದಾರರಿಗೆ ವೇಗದ ದೃಷ್ಟಿ ಸಹಾಯ, ಧ್ವನಿ ನಿಯಂತ್ರಣ, ಡಾಕ್ಯುಮೆಂಟ್ ರೀಡಿಂಗ್, ಆ್ಯಡ್-ಫ್ರೀ ನ್ಯೂಸ್ ಆರ್ಟಿಕಲ್ಸ್, ವಾಯ್ಸ್ ಟೈಪಿಂಗ್, ಕ್ವಿಜ್ ಮಾಸ್ಟರ್ ಮತ್ತು ದೈನಂದಿನ ಸ್ಮಾರ್ಟ್ ಟೂಲ್‌ಗಳನ್ನು ನೀಡುತ್ತದೆ.\n\n" +
         "ವಾಕಿಂಗ್ ಸುರಕ್ಷತೆ\n" +
         "ಫೋನ್ ನೇರವಾಗಿ ಕ್ಯಾಮೆರಾ ಮುಂದಕ್ಕೆ ಹಿಡಿಯಿರಿ. ವೈಟ್ ಕೇನ್ ಅಥವಾ ಸಹಾಯಕರನ್ನು ಜೊತೆಗೂ ಬಳಸಿ. ಆ್ಯಪ್ ಮಾತು ಕೇಳಿ ಮಾತ್ರ ರಸ್ತೆ ದಾಟಬೇಡಿ.\n\n" +
-        "ಬ್ಯಾಂಕಿಂಗ್ & UPI ಸುರಕ್ಷತೆ\n" +
-        "Google Pay, PhonePe, Paytm, BHIM ಅಥವಾ ಬ್ಯಾಂಕ್ ಆ್ಯಪ್ ಓಪನ್ ಮಾಡಿದಾಗ ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳು ತಾನಾಗಿಯೇ ಹೈಡ್ ಆಗುತ್ತವೆ. ಅಗತ್ಯವಿದ್ದರೆ ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ತಾತ್ಕಾಲಿಕವಾಗಿ ಆಫ್ ಮಾಡಬಹುದು.\n\n" +
+        "ಬ್ಯಾಂಕಿಂಗ್ & ಪಾವತಿ ಸುರಕ್ಷತೆ\n" +
+        "ಪಾವತಿ ಮತ್ತು ಬ್ಯಾಂಕಿಂಗ್ ಆ್ಯಪ್ ಓಪನ್ ಮಾಡಿದಾಗ ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳು ತಾನಾಗಿಯೇ ಹೈಡ್ ಆಗುತ್ತವೆ. ಅಗತ್ಯವಿದ್ದರೆ ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ತಾತ್ಕಾಲಿಕವಾಗಿ ಆಫ್ ಮಾಡಬಹುದು.\n\n" +
         "ವಿವರವಾದ ಯೂಸರ್ ಗೈಡ್\n" +
         "• ಫೋಟೋ ಗೈಡರ್: ಲೈವ್ ಗೈಡೆನ್ಸ್ (ಮೇಲೆ, ಹತ್ರ/ಜೂಮ್, ಎಡ, ಬಲ, ಬೆಳಕು) — Pictures/TechVision/ ನಲ್ಲಿ ಸೇವ್ ಆಗುತ್ತದೆ.\n" +
         "• ಡಾಕ್ಯುಮೆಂಟ್ಸ್ ರೀಡರ್: OCR ಡಾಕ್ಯುಮೆಂಟ್ಸ್, ಲೈವ್ ರೀಡರ್ (Play/Pause/Stop/Rewind/Forward, Ask, Save TXT/Audio) ಮತ್ತು ಇಮೇಜ್ ರೀಡರ್.\n" +
@@ -1451,13 +1471,19 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                     new Runnable() { public void run() { openDonationUpi(); } });
         }
 
-        sectionLabel(box, t("JOIN OUR GROUPS", "ನಮ್ಮ ಗ್ರೂಪ್‌ಗಳಿಗೆ ಸೇರಿ"));
-        styledBtn(box, "Join Our WhatsApp Group", 0xFF1B5E20, Color.WHITE, 0xFF66BB6A, R.drawable.ic_whatsapp,
-                new Runnable() { public void run() { open(WHATSAPP_GROUP_URL); } });
-        styledBtn(box, "Our YouTube Channel", 0xFFB71C1C, Color.WHITE, 0xFFEF5350, R.drawable.ic_youtube,
-                new Runnable() { public void run() { open(YOUTUBE_CHANNEL_URL); } });
-        iconItem(box, R.drawable.ic_phone, "Contact and feedback", "ಸಂಪರ್ಕಿಸಿ ಮತ್ತು ಫೀಡ್‌ಬ್ಯಾಕ್",
-                new Runnable() { public void run() { open("https://wa.me/917795805513?text=Tech%20Vision%20feedback%3A%20"); } });
+        if (FlavorConfig.IS_PLAY_STORE) {
+            sectionLabel(box, t("SUPPORT & COMMUNITY", "ಸಹಾಯ ಮತ್ತು ಸಮುದಾಯ"));
+            styledBtn(box, t("Email Support & Feedback", "ಇಮೇಲ್ ಬೆಂಬಲ & ಫೀಡ್‌ಬ್ಯಾಕ್"), 0xFF1565C0, Color.WHITE, 0xFF64B5F6, R.drawable.ic_phone,
+                    new Runnable() { public void run() { open("mailto:" + DEV_EMAIL + "?subject=Tech%20Vision%20Feedback"); } });
+        } else {
+            sectionLabel(box, t("JOIN OUR GROUPS", "ನಮ್ಮ ಗ್ರೂಪ್‌ಗಳಿಗೆ ಸೇರಿ"));
+            styledBtn(box, "Join Our WhatsApp Group", 0xFF1B5E20, Color.WHITE, 0xFF66BB6A, R.drawable.ic_whatsapp,
+                    new Runnable() { public void run() { open(WHATSAPP_GROUP_URL); } });
+            styledBtn(box, "Our YouTube Channel", 0xFFB71C1C, Color.WHITE, 0xFFEF5350, R.drawable.ic_youtube,
+                    new Runnable() { public void run() { open(YOUTUBE_CHANNEL_URL); } });
+            iconItem(box, R.drawable.ic_phone, "Contact and feedback", "ಸಂಪರ್ಕಿಸಿ ಮತ್ತು ಫೀಡ್‌ಬ್ಯಾಕ್",
+                    new Runnable() { public void run() { open("https://wa.me/917795805513?text=Tech%20Vision%20feedback%3A%20"); } });
+        }
 
         pageWithClose(box, t("Close Settings", "ಸೆಟ್ಟಿಂಗ್ಸ್ ಕ್ಲೋಸ್"), new Runnable() {
             public void run() { home(); }

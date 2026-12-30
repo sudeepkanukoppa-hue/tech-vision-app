@@ -79,7 +79,7 @@ Google Play ಆವೃತ್ತಿಯು ನಿಮ್ಮ ಸ್ವಂತ Google G
 | Photos / Videos (Camera frames) | **Processed ephemerally for AI descriptions** | Never stored permanently on developer servers. |
 | Audio (Microphone) | **Processed ephemerally for voice typing / AI Q&A** | Voice recordings stay only on user's local device. |
 | Personal Info (Name / Email / Phone) | **No (Play BYOK edition does not require registration)** | Only optional if user emails support directly. |
-| Financial Info / Payment Info | **No** | Play flavor has zero UPI/WhatsApp/license billing. |
+| Financial Info / Payment Info | **No** | Play flavor has zero direct payment or license billing. |
 | App Activity / Crash Logs / Device IDs | **No** (Play flavor) | No analytics or advertising ID SDKs bundled. |
 
 ---
@@ -88,42 +88,43 @@ Google Play ಆವೃತ್ತಿಯು ನಿಮ್ಮ ಸ್ವಂತ Google G
 
 - **Is this app an accessibility tool (`android:isAccessibilityTool="true"`)?** **Yes**
 - **Declaration Text (copy-paste into Play Console):**
-  > Tech Vision is a dedicated assistive technology app built for blind and visually impaired users (`isAccessibilityTool="true"`). It uses the Android AccessibilityService API strictly for three user-initiated accessibility tasks: (1) reading on-screen text aloud when the user activates Screen Reader or Live Assistant, (2) pasting dictated multilingual speech from Voice Typer directly into the currently focused text box, and (3) performing navigation/gesture actions only upon explicit user request. A prominent disclosure dialog with "Agree & Continue" and "Cancel / Decline" buttons is presented before opening Android Accessibility Settings. Tech Vision never changes user settings without permission, never collects passwords or sensitive data, never records calls, and never transmits background screen data without user action. Declining Accessibility leaves Walking Assistant, Location Finder, and Document Reader functional.
+  > Tech Vision is a dedicated assistive technology app built for blind and visually impaired users (`isAccessibilityTool="true"`). It uses the Android AccessibilityService API strictly for user-initiated assistive tasks: (1) reading on-screen text aloud when the user activates Live Assistant, (2) pasting dictated multilingual speech from Voice Typer directly into the currently focused text box, and (3) guiding step-by-step navigation/actions in third-party apps (such as food delivery apps or messaging apps) ONLY after explicit spoken user confirmation (no autonomous multi-step tasks or auto-booking in the Play build). A prominent disclosure dialog with "Agree & Continue" and "Cancel / Decline" buttons is presented before opening Android Accessibility Settings. Tech Vision never changes user settings without permission, never collects passwords, OTPs, or payment details, never records calls, and automatically hides overlays and suspends scanning whenever payment and banking apps are in the foreground. Declining Accessibility leaves Walking Assistant, Location Finder, and Document Reader functional.
 
-- **Restricted Permissions Audit:**
-  - `READ_SMS`: **Not used**
-  - `SEND_SMS`: **Not used**
+- **Restricted Permissions Audit (Play Flavor):**
+  - `READ_SMS` / `SEND_SMS` / `RECEIVE_SMS`: **Not used**
   - `READ_CALL_LOG`: **Not used**
   - `READ_CONTACTS`: **Not used**
+  - `MANAGE_EXTERNAL_STORAGE`: **Not used** (all document/PDF/image picking uses Android SAF `ACTION_OPEN_DOCUMENT`)
   - `QUERY_ALL_PACKAGES`: **Not used**
-  - `ACCESS_BACKGROUND_LOCATION`: **Not used**
+  - `ACCESS_BACKGROUND_LOCATION`: **Not used** (`ACCESS_FINE_LOCATION` requested strictly at runtime when opening Location Finder / Speed Check)
+  - `READ_MEDIA_IMAGES` & `READ_MEDIA_VIDEO`: **Removed in `play` flavor** (`app/src/play/AndroidManifest.xml`)
   - `REQUEST_INSTALL_PACKAGES`: **Removed in `play` flavor** (`app/src/play/AndroidManifest.xml`)
   - `upi://` `<queries>` & `ActivationActivity`: **Removed in `play` flavor**
 
 ---
 
-## 4. 1–2 Minute YouTube Unlisted Demo Video Script (with English Subtitles)
+## 4. 1–2 Minute Unlisted Demo Video Script (with English Subtitles)
 
-Upload as **Unlisted** on YouTube and paste the link into Play Console → App Content → AccessibilityService declaration.
+Upload as **Unlisted** and paste the link (`https://youtu.be/K7V9k1s6jY4`) into Play Console → App Content → AccessibilityService declaration.
 
 | Time | Action on Screen | Narration / English Subtitle |
 | --- | --- | --- |
 | **0:00 – 0:15** | Launch **Tech Vision** with TalkBack ON. Show Home screen (`Show navigation`, `Gemini API Key`). | *"Hello, this is Tech Vision, an accessibility app built for blind and visually impaired users. This Play Store edition is 100% free using the user's own Google Gemini API key."* |
-| **0:15 – 0:30** | Tap **Settings → Google Gemini API Key**. Show the input field, **Get API Key (Google AI Studio)** button, tutorial link, and **Clear API Key / Delete Local Data** button. | *"Users enter their own Google Gemini API key here. No external UPI, WhatsApp payment, or license key is present. Users can clear their key and local data at any time."* |
-| **0:30 – 0:55** | Tap **Show navigation → Accessibility Permission** (or **Screen Reader**). Pause clearly on the **Accessibility Prominent Disclosure Dialog** showing what is accessed and both **Agree & Continue** and **Cancel / Decline** buttons. | *"Before opening Android Accessibility Settings, Tech Vision displays this prominent disclosure explaining why AccessibilityService is used. Users may tap Cancel/Decline and still use Walking Assistant, Location Finder, and Document Reader."* |
-| **0:55 – 1:15** | Tap **Agree & Continue** → enable **Tech Vision** in Android Accessibility Settings → return to app. Trigger **Screen Reader** on a sample screen. | *"After enabling Tech Vision, Screen Reader reads focused and on-screen text aloud only when invoked by the user."* |
+| **0:15 – 0:30** | Tap **Settings → Google Gemini API Key**. Show the input field, **Get API Key (Google AI Studio)** button, tutorial link, and **Clear API Key / Delete Local Data** button. | *"Users enter their own Google Gemini API key here. No external payment or license key is present. Users can clear their key and local data at any time."* |
+| **0:30 – 0:55** | Tap **Show navigation → Accessibility Permission**. Pause clearly on the **Accessibility Service Disclosure** dialog showing both **Accept** and **Decline** buttons. | *"Before opening Android Accessibility Settings, Tech Vision displays this prominent disclosure explaining why AccessibilityService is used. Users may tap Decline and still use Walking Assistant, Location Finder, and Document Reader."* |
+| **0:55 – 1:15** | Tap **Accept** → enable **Tech Vision** in Android Accessibility Settings → return to app. Trigger **Live Assistant**. | *"After enabling Tech Vision, Live Assistant reads on-screen text aloud and requires explicit step-by-step confirmation before any third-party action."* |
 | **1:15 – 1:35** | Open a text field (e.g., Notepad) → tap floating **Voice Typer** button → speak a short English/Kannada sentence → tap again to stop and auto-paste text into the EditText. | *"Voice Typer uses the AccessibilityService API to paste dictated multilingual text directly into the active text box, or copy it to the clipboard if no input box is focused."* |
 | **1:35 – 1:55** | Briefly show **Privacy Policy** screen & **Open Online Privacy Policy** link. Show **Tech Vision → Walking Assistant** permission rationale dialog (Camera/Mic) & **Location Finder** foreground permission rationale. | *"Runtime permissions for Camera, Microphone, and foreground-only Location are explained before requesting. Our Privacy Policy and data deletion instructions are accessible directly inside Settings and online. Thank you for reviewing Tech Vision."* |
 
 ---
 
 ## 5. Pre-Submission Release Checklist
-- [x] `direct` flavor builds `TechVision-Direct.apk` (preserves ₹49 UPI, WhatsApp screenshot, deep links, License Key, Device ID lock, Cloudflare Worker).
-- [x] `play` flavor builds `TechVision-Play.aab` + `TechVision-Play.apk` (zero UPI, zero WhatsApp payment, zero License Key, `REQUEST_INSTALL_PACKAGES` removed, 100% Free + BYOK).
-- [x] `targetSdkVersion 35` (Android 15) + 16KB page-size alignment + `arm64-v8a` & `armeabi-v7a` + v2/v3 signatures.
-- [x] `android:isAccessibilityTool="true"` + prominent disclosure dialog (`Agree & Continue` / `Cancel / Decline`).
+- [x] `direct` flavor builds `TechVision-Direct.apk` (all direct features preserved untouched).
+- [x] `play` flavor builds `TechVision-Play.aab` + `TechVision-Play.apk` (zero external payment/license UI, `REQUEST_INSTALL_PACKAGES`/`READ_MEDIA_IMAGES`/`READ_MEDIA_VIDEO` removed, 100% Free + BYOK, no autonomous multi-step third-party actions).
+- [x] `targetSdkVersion 35` (Android 15) + 16KB page-size alignment + `arm64-v8a` & `armeabi-v7a` + v1/v2/v3 signatures.
+- [x] `android:isAccessibilityTool="true"` + prominent disclosure dialog (`Accept` / `Decline`).
 - [x] Runtime rationale dialogs for Camera, Microphone, and foreground Location.
 - [x] `privacy-policy.html` & `terms.html` created (publish to GitHub Pages).
-- [ ] Record & upload 1–2 min Unlisted YouTube Demo Video with English subtitles.
+- [ ] Verify Unlisted demo video (`https://youtu.be/K7V9k1s6jY4`) is playable with English subtitles.
 - [ ] Create app in Google Play Console, paste Store Listing, Data Safety answers, Accessibility declaration, Privacy Policy URL, and upload `TechVision-Play.aab` to Internal/Closed Testing track.
 - [ ] Complete Play Console closed testing (12 testers for 14 days if personal developer account) before applying for Production.

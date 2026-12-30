@@ -691,8 +691,8 @@ public class Quick extends Service {
                 public void run() {
                     requestScreenShareIfNeeded(Quick.this);
                     Ui.shortToast(Quick.this, Ui.t(Quick.this,
-                            "Allow once so Voice Typer hears WhatsApp/YouTube audio next time!",
-                            "WhatsApp / YouTube ಆಡಿಯೋ ಕೇಳಲು ಒಮ್ಮೆ ಅನುಮತಿ ನೀಡಿ"));
+                            "Allow once so Voice Typer hears media and messaging app audio next time!",
+                            "ಮೀಡಿಯಾ ಮತ್ತು ಮೆಸೇಜಿಂಗ್ ಆ್ಯಪ್ ಆಡಿಯೋ ಕೇಳಲು ಒಮ್ಮೆ ಅನುಮತಿ ನೀಡಿ"));
                 }
             });
             intBtn.setTextSize(11);

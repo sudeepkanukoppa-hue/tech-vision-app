@@ -94,8 +94,8 @@ jobs:
           echo "=== Play APK permissions audit ==="
           PLAY_PERMS="$("$BT/aapt" dump permissions TechVision-Play.apk)"
           echo "$PLAY_PERMS"
-          if echo "$PLAY_PERMS" | grep -q "REQUEST_INSTALL_PACKAGES"; then
-            echo "::error::REQUEST_INSTALL_PACKAGES must not be present in Play flavor!"
+          if echo "$PLAY_PERMS" | grep -qE "REQUEST_INSTALL_PACKAGES|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|READ_CALL_LOG|READ_SMS|RECEIVE_SMS|READ_CONTACTS|MANAGE_EXTERNAL_STORAGE"; then
+            echo "::error::Disallowed/unused permission found in Play flavor!"
             exit 1
           fi
           echo "=== Play APK xmltree audit ==="

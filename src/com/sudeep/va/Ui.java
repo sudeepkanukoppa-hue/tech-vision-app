@@ -702,7 +702,7 @@ class Ui {
         final String s2Title = "What it does";
         final String s2Body = "Reads on-screen content aloud, describes interface elements, and performs user-requested actions (such as Live Assistant and screen reading).";
         final String s3Title = "Privacy & Safety";
-        final String s3Body = "We do not collect, store, or share personal or sensitive data without your consent. Screen content is processed only when you trigger a feature and is never permanently saved.";
+            final String s3Body = "No personal data, passwords, OTPs, or payment details are collected, stored, or transmitted. Screen content is processed only when you trigger a feature and is never permanently saved.";
         final String s4Title = "Your Control";
         final String s4Body = "You can decline or turn this off anytime in Android Settings \u2192 Accessibility. Other features (Walking Assistant, Location Finder, Document Reader) still work without it.";
 
