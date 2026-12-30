@@ -190,7 +190,7 @@ class DisabilityJobs {
                             .put("tools", new JSONArray().put(new JSONObject().put("google_search", new JSONObject())));
                     HttpURLConnection c = AiProxy.open(a, "gemini-2.5-flash", 12000, 45000);
                     AiProxy.write(c, body.toString().getBytes("UTF-8"));
-                    int code = c.getResponseCode();
+                    int code = AiProxy.checkStatus(a, c);
                     if (code != 200) throw new Exception("HTTP " + code);
                     String raw = new String(Tools.bytes(c.getInputStream()), "UTF-8");
                     JSONArray parts = new JSONObject(raw).getJSONArray("candidates")

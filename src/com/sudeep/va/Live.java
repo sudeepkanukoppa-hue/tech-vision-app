@@ -304,6 +304,10 @@ class Live {
         ui.post(new Runnable() { public void run() { listener.failed(why); } });
     }
 
+    private static final class TrialLimitException extends IOException {
+        TrialLimitException(String msg) { super(msg); }
+    }
+
     private void receiveWithFallback(String key, String instruction, String tools) {
         String lastErr = "Connection failed";
         for (String model : LIVE_MODELS) {
@@ -313,6 +317,9 @@ class Live {
                 boolean gotSetup = receiveOnce(key, model, instruction, tools);
                 if (!open) return;
                 if (gotSetup && gotAudio) return;
+            } catch (TrialLimitException e) {
+                fail(String.valueOf(e.getMessage()));
+                return;
             } catch (Exception e) {
                 lastErr = String.valueOf(e.getMessage());
                 if (gotAudio) {
@@ -327,13 +334,17 @@ class Live {
     }
 
     private boolean receiveOnce(String key, String model, String instruction, String tools) throws Exception {
-        String ownKey = FlavorConfig.USE_PLAY_BYOK ? AiProxy.getOwnKey(VaApp.context()) : "";
-        boolean useDirectGemini = FlavorConfig.USE_PLAY_BYOK;
-        if (useDirectGemini && ownKey.length() == 0) {
-            throw new IOException(LicenseManager.MSG_NEED_GEMINI_KEY_KN);
+        android.content.Context ctx = VaApp.context();
+        String ownKey = FlavorConfig.USE_PLAY_BYOK ? AiProxy.getOwnKey(ctx) : "";
+        boolean useDirectGemini = FlavorConfig.USE_PLAY_BYOK && ownKey.length() > 0;
+        boolean usePlayTrial = FlavorConfig.USE_PLAY_BYOK && !useDirectGemini;
+
+        if (usePlayTrial && !LicenseManager.isPlayTrialAvailableLocally(ctx)) {
+            LicenseManager.requireProAccess(ctx);
+            throw new TrialLimitException(LicenseManager.needGeminiKeyMsg(ctx));
         }
-        if (!useDirectGemini && !LicenseManager.isActivatedLocally(VaApp.context())) {
-            throw new IOException(LicenseManager.MSG_INVALID_LICENSE_KN);
+        if (!FlavorConfig.USE_PLAY_BYOK && !LicenseManager.isActivatedLocally(ctx)) {
+            throw new IOException(Ui.t(ctx, LicenseManager.MSG_INVALID_LICENSE_EN, LicenseManager.MSG_INVALID_LICENSE_KN));
         }
         String host = useDirectGemini
                 ? "generativelanguage.googleapis.com"
@@ -351,19 +362,49 @@ class Live {
         if (useDirectGemini) {
             path += "?key=" + ownKey;
             headers = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n";
+        } else if (usePlayTrial) {
+            path += "?trial=play";
+            headers = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                    + "X-Trial-Mode: play\r\n"
+                    + "X-Device-ID: " + LicenseManager.getDeviceId(ctx) + "\r\n";
         } else {
-            String licenseKey = VaApp.context().getSharedPreferences("va", android.content.Context.MODE_PRIVATE)
+            String licenseKey = ctx.getSharedPreferences("va", android.content.Context.MODE_PRIVATE)
                     .getString(LicenseManager.PREF_LICENSE_KEY, "");
             headers = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                     + "X-License-Key: " + licenseKey + "\r\n"
-                    + "X-Device-ID: " + LicenseManager.getDeviceId(VaApp.context()) + "\r\n";
+                    + "X-Device-ID: " + LicenseManager.getDeviceId(ctx) + "\r\n";
         }
         out.write((headers
                 + "Sec-WebSocket-Key: dmlzaW9uYXNzaXN0YW50MQ==\r\nSec-WebSocket-Version: 13\r\n\r\n").getBytes("UTF-8"));
         String status = in.readLine();
-        if (status == null || !status.contains("101")) throw new IOException(String.valueOf(status));
+        if (status == null || !status.contains("101")) {
+            int httpCode = AiProxy.parseHttpStatus(status);
+            String errBody = AiProxy.readWsErrorBody(in);
+            if (usePlayTrial && LicenseManager.checkAndHandleTrialError(ctx, httpCode, errBody)) {
+                String reason = errBody.toLowerCase(java.util.Locale.US).contains("daily_limit_reached")
+                        ? "daily_limit_reached" : "trial_expired";
+                throw new TrialLimitException(LicenseManager.trialLimitMsg(ctx, reason));
+            }
+            throw new IOException(String.valueOf(status));
+        }
         String line;
         while ((line = in.readLine()) != null && line.length() > 0) { }
+        if (usePlayTrial) {
+            final android.content.Context capCtx = ctx;
+            final SSLSocket capSocket = socket;
+            ui.postDelayed(new Runnable() {
+                public void run() {
+                    if (open && socket == capSocket) {
+                        String msg = Ui.t(capCtx,
+                                LicenseManager.MSG_TRIAL_SESSION_PAUSED_EN,
+                                LicenseManager.MSG_TRIAL_SESSION_PAUSED_KN);
+                        try { Ui.toast(capCtx, msg); } catch (Throwable ignored) { }
+                        try { Ui.speakAnnouncement(capCtx, msg); } catch (Throwable ignored) { }
+                        close();
+                    }
+                }
+            }, LicenseManager.PLAY_TRIAL_WS_SESSION_MS);
+        }
 
         JSONObject setup = new JSONObject()
                 .put("model", model)

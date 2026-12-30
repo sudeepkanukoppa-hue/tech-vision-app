@@ -50,14 +50,12 @@ public class PlayByokActivity extends Activity {
 
         TextView desc = new TextView(this);
         desc.setText(Ui.t(this,
-                "Tech Vision on Google Play is currently 100% FREE with no subscription required. "
-                        + "Enter your own free Google Gemini API Key below to power Walking Assistant, "
-                        + "Live Assistant, Live Documents Reader, and all AI features. "
-                        + "Your key stays stored privately only on this device.",
-                "Google Play ನಲ್ಲಿ Tech Vision ಪ್ರಸ್ತುತ 100% ಉಚಿತವಾಗಿದೆ. "
-                        + "Walking Assistant, Live Assistant, Live Documents Reader ಮತ್ತು ಎಲ್ಲಾ AI ಫೀಚರ್‌ಗಳನ್ನು "
-                        + "ಉಚಿತವಾಗಿ ಬಳಸಲು ಕೆಳಗೆ ನಿಮ್ಮದೇ ಆದ Google Gemini API Key ಹಾಕಿ. "
-                        + "ನಿಮ್ಮ ಕೀ ನಿಮ್ಮ ಫೋನ್‌ನಲ್ಲೇ ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಯುತ್ತದೆ."));
+                "Tech Vision on Google Play includes a 5-minute free trial so you can test AI features right away without a key. "
+                        + "For unlimited free use, enter your own Google Gemini API Key below. "
+                        + "Your key stays stored privately only on this device and connects directly to Google.",
+                "Google Play ನಲ್ಲಿ Tech Vision 5 ನಿಮಿಷಗಳ ಉಚಿತ ಟ್ರಯಲ್ ನೀಡುತ್ತದೆ, ಇದರಿಂದ ಕೀ ಇಲ್ಲದೆಯೇ AI ಫೀಚರ್‌ಗಳನ್ನು ಪರೀಕ್ಷಿಸಬಹುದು. "
+                        + "ಅನಿಯಮಿತ ಉಚಿತ ಬಳಕೆಗಾಗಿ ಕೆಳಗೆ ನಿಮ್ಮದೇ ಆದ Google Gemini API Key ಹಾಕಿ. "
+                        + "ನಿಮ್ಮ ಕೀ ನಿಮ್ಮ ಫೋನ್‌ನಲ್ಲೇ ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಯುತ್ತದೆ ಮತ್ತು ನೇರವಾಗಿ Google ಗೆ ಸಂಪರ್ಕಿಸುತ್ತದೆ."));
         desc.setTextColor(0xFFE0E0E0);
         desc.setTextSize(14.5f);
         desc.setLineSpacing(Ui.dp(this, 4), 1.05f);
@@ -165,35 +163,47 @@ public class PlayByokActivity extends Activity {
     }
 
     private void refreshStatus() {
-        String key = getSharedPreferences("va", MODE_PRIVATE).getString("key", "").trim();
+        SharedPreferences prefs = getSharedPreferences("va", MODE_PRIVATE);
+        String key = prefs.getString("key", "").trim();
         if (key.length() > 0) {
             statusTv.setText(Ui.t(this,
-                    "Status: Google Gemini API Key saved ✓ (100% Free Mode Active)",
-                    "ಸ್ಥಿತಿ: Google Gemini API Key ಸೇವ್ ಆಗಿದೆ ✓ (100% ಉಚಿತ ಮೋಡ್ ಸಕ್ರಿಯ)"));
+                    "Status: Your Google Gemini API Key is saved ✓ (Unlimited Direct BYOK Mode Active)",
+                    "ಸ್ಥಿತಿ: ನಿಮ್ಮ Google Gemini API Key ಸೇವ್ ಆಗಿದೆ ✓ (ಅನಿಯಮಿತ ನೇರ BYOK ಮೋಡ್ ಸಕ್ರಿಯ)"));
             statusTv.setTextColor(0xFF81C784);
+        } else if (!LicenseManager.isPlayTrialAvailableLocally(this)) {
+            String reason = prefs.getString(LicenseManager.PREF_PLAY_TRIAL_REASON, "trial_expired");
+            statusTv.setText(Ui.t(this, "Status: ", "ಸ್ಥಿತಿ: ") + LicenseManager.trialLimitMsg(this, reason));
+            statusTv.setTextColor(0xFFFFAB91);
         } else {
+            int remSec = prefs.getInt(LicenseManager.PREF_PLAY_TRIAL_REMAINING_SEC, 300);
+            int remMin = (remSec + 59) / 60;
             statusTv.setText(Ui.t(this,
-                    "Status: Enter your Google Gemini API Key to enable AI features (No payment required).",
-                    "ಸ್ಥಿತಿ: AI ಫೀಚರ್‌ಗಳಿಗಾಗಿ ನಿಮ್ಮ Google Gemini API Key ಎಂಟ್ರಿ ಮಾಡಿ (ಯಾವುದೇ ಶುಲ್ಕವಿಲ್ಲ)."));
+                    "Status: Free Trial Available (~" + remMin + " min left). Add your own Google Gemini API Key anytime for unlimited direct use.",
+                    "ಸ್ಥಿತಿ: ಉಚಿತ ಟ್ರಯಲ್ ಲಭ್ಯವಿದೆ (ಸುಮಾರು " + remMin + " ನಿಮಿಷ ಉಳಿದಿದೆ). ಅನಿಯಮಿತ ನೇರ ಬಳಕೆಗೆ ನಿಮ್ಮ Google Gemini API Key ಸೇರಿಸಿ."));
             statusTv.setTextColor(0xFFFFD54F);
         }
     }
 
+    private static boolean isValidGeminiKeyFormat(String key) {
+        return key != null && key.matches("^AIza[0-9A-Za-z_-]{25,60}$");
+    }
+
     private void saveKey() {
         String cleaned = keyInput.getText().toString().replaceAll("\\s+", "");
-        if (cleaned.length() < 10) {
+        if (!isValidGeminiKeyFormat(cleaned)) {
             String msg = Ui.t(this,
-                    "Please enter a valid Google Gemini API Key.",
-                    "ದಯವಿಟ್ಟು ಸರಿಯಾದ Google Gemini API Key ಎಂಟ್ರಿ ಮಾಡಿ.");
+                    "Invalid key format. Paste a valid Google Gemini API Key starting with AIza (from Google AI Studio).",
+                    "ಸರಿಯಾದ ಕೀ ಫಾರ್ಮ್ಯಾಟ್ ಅಲ್ಲ. AIza ನಿಂದ ಪ್ರಾರಂಭವಾಗುವ ಮಾನ್ಯ Google Gemini API Key ಪೇಸ್ಟ್ ಮಾಡಿ.");
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
             Ui.speakAnnouncement(this, msg);
             return;
         }
         getSharedPreferences("va", MODE_PRIVATE).edit().putString("key", cleaned).apply();
+        LicenseManager.clearPlayTrialFlag(this);
         refreshStatus();
         String ok = Ui.t(this,
-                "Google Gemini API Key saved! All AI features are ready.",
-                "Google Gemini API Key ಉಳಿಸಲಾಗಿದೆ! ಎಲ್ಲಾ AI ಫೀಚರ್‌ಗಳು ಸಿದ್ಧವಾಗಿವೆ.");
+                "Google Gemini API Key saved! Unlimited direct mode is ready.",
+                "Google Gemini API Key ಉಳಿಸಲಾಗಿದೆ! ಅನಿಯಮಿತ ನೇರ ಮೋಡ್ ಸಿದ್ಧವಾಗಿದೆ.");
         Toast.makeText(this, ok, Toast.LENGTH_LONG).show();
         Ui.speakAnnouncement(this, ok);
         finish();

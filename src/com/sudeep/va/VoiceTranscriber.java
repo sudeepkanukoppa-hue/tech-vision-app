@@ -591,7 +591,7 @@ class VoiceTranscriber {
             c = AiProxy.open(VaApp.context(), model, connMs, readMs);
             c.setRequestMethod("POST");
             AiProxy.write(c, payload.getBytes("UTF-8"));
-            int code = c.getResponseCode();
+            int code = AiProxy.checkStatus(VaApp.context(), c);
             if (code != 200) {
                 String errBody = "";
                 try {

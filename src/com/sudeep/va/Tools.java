@@ -53,7 +53,7 @@ class Tools {
     private JSONObject call(String model, String body) throws Exception {
         HttpURLConnection c = AiProxy.open(a, model, 10000, 45000);
         AiProxy.write(c, body.getBytes("UTF-8"));
-        int code = c.getResponseCode();
+        int code = AiProxy.checkStatus(a, c);
         if (code != 200) throw new IOException("HTTP " + code);
         return new JSONObject(new String(bytes(c.getInputStream()), "UTF-8")).getJSONArray("candidates").getJSONObject(0).getJSONObject("content");
     }

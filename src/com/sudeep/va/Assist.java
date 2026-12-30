@@ -344,14 +344,24 @@ public class Assist extends AccessibilityService {
     private void runReceive(final FastLiveSession s) {
         SSLSocket sock = null;
         AudioTrack track = null;
+        boolean trialErrorHandled = false;
         try {
-            boolean useDirectGemini = FlavorConfig.USE_PLAY_BYOK;
-            String ownKey = useDirectGemini ? AiProxy.getOwnKey(this) : "";
-            if (useDirectGemini && ownKey.length() == 0) {
-                throw new IOException(LicenseManager.MSG_NEED_GEMINI_KEY_KN);
+            String ownKey = FlavorConfig.USE_PLAY_BYOK ? AiProxy.getOwnKey(this) : "";
+            boolean useDirectGemini = FlavorConfig.USE_PLAY_BYOK && ownKey.length() > 0;
+            boolean usePlayTrial = FlavorConfig.USE_PLAY_BYOK && !useDirectGemini;
+
+            if (usePlayTrial && !LicenseManager.isPlayTrialAvailableLocally(this)) {
+                trialErrorHandled = true;
+                ui.post(new Runnable() {
+                    public void run() {
+                        if (session == s) stop();
+                        LicenseManager.requireProAccess(Assist.this);
+                    }
+                });
+                throw new IOException(LicenseManager.needGeminiKeyMsg(this));
             }
-            if (!useDirectGemini && !LicenseManager.isActivatedLocally(this)) {
-                throw new IOException(LicenseManager.MSG_INVALID_LICENSE_KN);
+            if (!FlavorConfig.USE_PLAY_BYOK && !LicenseManager.isActivatedLocally(this)) {
+                throw new IOException(Ui.t(this, LicenseManager.MSG_INVALID_LICENSE_EN, LicenseManager.MSG_INVALID_LICENSE_KN));
             }
             String host = useDirectGemini
                     ? "generativelanguage.googleapis.com"
@@ -373,6 +383,12 @@ public class Assist extends AccessibilityService {
                 path += "?key=" + ownKey;
                 req = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                         + "Sec-WebSocket-Key: dmlzaW9uYXNzaXN0YW50MQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
+            } else if (usePlayTrial) {
+                path += "?trial=play";
+                req = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                        + "X-Trial-Mode: play\r\n"
+                        + "X-Device-ID: " + LicenseManager.getDeviceId(this) + "\r\n"
+                        + "Sec-WebSocket-Key: dmlzaW9uYXNzaXN0YW50MQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
             } else {
                 String licenseKey = getSharedPreferences("va", MODE_PRIVATE)
                         .getString(LicenseManager.PREF_LICENSE_KEY, "");
@@ -384,9 +400,30 @@ public class Assist extends AccessibilityService {
             out.write(req.getBytes("UTF-8"));
             out.flush();
             String status = inp.readLine();
-            if (status == null || !status.contains("101")) throw new IOException(String.valueOf(status));
+            if (status == null || !status.contains("101")) {
+                int httpCode = AiProxy.parseHttpStatus(status);
+                String errBody = AiProxy.readWsErrorBody(inp);
+                if (usePlayTrial && LicenseManager.checkAndHandleTrialError(this, httpCode, errBody)) {
+                    trialErrorHandled = true;
+                }
+                throw new IOException(String.valueOf(status));
+            }
             String line;
             while ((line = inp.readLine()) != null && line.length() > 0) { }
+            if (usePlayTrial) {
+                ui.postDelayed(new Runnable() {
+                    public void run() {
+                        if (session == s && !s.stop.get()) {
+                            stop();
+                            String msg = Ui.t(Assist.this,
+                                    LicenseManager.MSG_TRIAL_SESSION_PAUSED_EN,
+                                    LicenseManager.MSG_TRIAL_SESSION_PAUSED_KN);
+                            try { Ui.toast(Assist.this, msg); } catch (Throwable ignored) { }
+                            try { Ui.speakAnnouncement(Assist.this, msg); } catch (Throwable ignored) { }
+                        }
+                    }
+                }, LicenseManager.PLAY_TRIAL_WS_SESSION_MS);
+            }
 
             // Exact setup matching the fast Lua Live Assistant
             JSONObject setup = new JSONObject()
@@ -492,12 +529,15 @@ public class Assist extends AccessibilityService {
             }
         } catch (final Throwable e) {
             if (!s.stop.get()) {
+                final boolean skipMsg = trialErrorHandled;
                 ui.post(new Runnable() {
                     public void run() {
                         if (session == s) {
                             stop();
-                            Ui.speakAnnouncement(Assist.this, Ui.t(Assist.this,
-                                    "Live stopped.", "ಲೈವ್ ನಿಂತಿದೆ."));
+                            if (!skipMsg) {
+                                Ui.speakAnnouncement(Assist.this, Ui.t(Assist.this,
+                                        "Live stopped.", "ಲೈವ್ ನಿಂತಿದೆ."));
+                            }
                         }
                     }
                 });

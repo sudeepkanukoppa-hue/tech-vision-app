@@ -1379,7 +1379,9 @@ class Ui {
             try {
                 c = AiProxy.open(VaApp.context(), model, 10000, 25000);
                 AiProxy.write(c, body.toString().getBytes("UTF-8"));
-                if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
+                int code = AiProxy.checkStatus(VaApp.context(), c);
+                if (code == 429 || code == 402) throw new IOException("HTTP " + code);
+                if (code != 200) throw new IOException("HTTP " + code);
                 String resp = new String(Tools.bytes(c.getInputStream()), "UTF-8");
                 String b64 = new JSONObject(resp).getJSONArray("candidates").getJSONObject(0)
                         .getJSONObject("content").getJSONArray("parts").getJSONObject(0)
@@ -1389,6 +1391,8 @@ class Ui {
                 return pcm;
             } catch (Exception e) {
                 last = e;
+                String em = String.valueOf(e.getMessage());
+                if (FlavorConfig.USE_PLAY_BYOK && (em.contains("HTTP 429") || em.contains("HTTP 402"))) break;
             } finally {
                 if (c != null) try { c.disconnect(); } catch (Throwable ignored) { }
             }

@@ -183,7 +183,7 @@ class ArticleFetcher {
             OutputStream o = c.getOutputStream();
             o.write(payload.getBytes("UTF-8"));
             o.close();
-            int code = c.getResponseCode();
+            int code = AiProxy.checkStatus(VaApp.context(), c);
             if (code != 200) throw new IOException("HTTP " + code);
             JSONArray parts = new JSONObject(new String(Tools.bytes(c.getInputStream()), "UTF-8"))
                     .getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts");

@@ -555,12 +555,17 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         boolean isActive = LicenseManager.hasProAccess(this);
         Button subBtn;
         if (FlavorConfig.IS_PLAY_STORE) {
-            subBtn = Ui.styledButton(this,
-                    isActive ? "✓ " + t("API Key Ready", "API ಕೀ ಸಿದ್ಧ") : "🔑 " + t("Gemini API Key", "Gemini API Key"),
-                    isActive ? 0xFF2E7D32 : 0xFF0288D1, Color.WHITE,
+            boolean hasKey = LicenseManager.hasOwnApiKey(this);
+            boolean trialOk = LicenseManager.isPlayTrialAvailableLocally(this);
+            String playLabel = hasKey
+                    ? "✓ " + t("API Key Ready", "API ಕೀ ಸಿದ್ಧ")
+                    : (trialOk ? "★ " + t("Free Trial / Key", "ಉಚಿತ ಟ್ರಯಲ್ / ಕೀ")
+                               : "🔑 " + t("Enter API Key", "API ಕೀ ಹಾಕಿ"));
+            int playColor = hasKey ? 0xFF2E7D32 : (trialOk ? 0xFF0288D1 : 0xFFE65100);
+            subBtn = Ui.styledButton(this, playLabel, playColor, Color.WHITE,
                     new Runnable() { public void run() { startActivity(new Intent(Main.this, PlayByokActivity.class)); } });
-            subBtn.setContentDescription(t("Google Gemini API Key settings, free mode",
-                    "Google Gemini API Key ಸೆಟ್ಟಿಂಗ್ಸ್, ಉಚಿತ ಮೋಡ್"));
+            subBtn.setContentDescription(t("Google Gemini API Key settings and 5-minute free trial",
+                    "Google Gemini API Key ಸೆಟ್ಟಿಂಗ್ಸ್ ಮತ್ತು 5 ನಿಮಿಷಗಳ ಉಚಿತ ಟ್ರಯಲ್"));
         } else {
             subBtn = Ui.styledButton(this,
                     isActive ? "✓ " + t("Active Plan", "ಸಕ್ರಿಯ ಪ್ಲಾನ್") : "💳 " + t("Subscription (₹49)", "Subscription / ₹49"),

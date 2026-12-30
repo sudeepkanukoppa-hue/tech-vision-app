@@ -24,11 +24,24 @@ final class LicenseManager {
     static final String PREF_LICENSE_EXPIRY = "license_expiry";
     static final String PREF_LICENSE_STATUS = "license_status";
     static final String PREF_DEVICE_ID = "license_device_id";
+    static final String PREF_PLAY_TRIAL_EXHAUSTED = "play_trial_exhausted";
+    static final String PREF_PLAY_TRIAL_REASON = "play_trial_reason";
+    static final String PREF_PLAY_TRIAL_REMAINING_SEC = "play_trial_remaining_sec";
+    static final String PREF_PLAY_TRIAL_MARKED_DAY = "play_trial_marked_day";
+    static final long PLAY_TRIAL_WS_SESSION_MS = 60_000L;
+
+    private static volatile long lastTrialPromptMs = 0L;
 
     static final String MSG_INVALID_LICENSE_KN = "ದಯವಿಟ್ಟು ಮಾನ್ಯವಾದ ಲೈಸೆನ್ಸ್ ಕೀ ಎಂಟ್ರಿ ಮಾಡಿ";
     static final String MSG_INVALID_LICENSE_EN = "Please enter a valid license key";
     static final String MSG_NEED_GEMINI_KEY_KN = "ದಯವಿಟ್ಟು ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ನಿಮ್ಮ Google Gemini API Key ಎಂಟ್ರಿ ಮಾಡಿ";
     static final String MSG_NEED_GEMINI_KEY_EN = "Please enter your Google Gemini API Key in Settings";
+    static final String MSG_TRIAL_EXPIRED_KN = "ನಿಮ್ಮ 5 ನಿಮಿಷಗಳ ಉಚಿತ ಟ್ರಯಲ್ ಮುಗಿದಿದೆ. ಮುಂದುವರಿಸಲು ದಯವಿಟ್ಟು ನಿಮ್ಮದೇ Google Gemini API Key ಎಂಟ್ರಿ ಮಾಡಿ.";
+    static final String MSG_TRIAL_EXPIRED_EN = "Your 5-minute free trial has ended. Please enter your own Google Gemini API Key to continue free unlimited use.";
+    static final String MSG_DAILY_LIMIT_KN = "ಇಂದಿನ ಉಚಿತ ಟ್ರಯಲ್ ಮಿತಿ ಮುಗಿದಿದೆ. ದಯವಿಟ್ಟು ನಿಮ್ಮದೇ Google Gemini API Key ಎಂಟ್ರಿ ಮಾಡಿ ಅಥವಾ ನಾಳೆ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.";
+    static final String MSG_DAILY_LIMIT_EN = "Today's free trial limit is reached. Please enter your own Google Gemini API Key or try again tomorrow.";
+    static final String MSG_TRIAL_SESSION_PAUSED_KN = "ಉಚಿತ ಟ್ರಯಲ್ ಸೆಷನ್ ವಿರಾಮಗೊಂಡಿದೆ. ಉಳಿದ ಟ್ರಯಲ್ ಬಳಸಲು ಮತ್ತೆ ಪ್ರಾರಂಭಿಸಿ, ಅಥವಾ ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ನಿಮ್ಮದೇ Google Gemini API Key ಎಂಟ್ರಿ ಮಾಡಿ.";
+    static final String MSG_TRIAL_SESSION_PAUSED_EN = "Free trial session paused. Start again to use remaining trial time, or enter your own Google Gemini API Key in Settings.";
     static final String MSG_DEVICE_LOCKED_KN = "ಈ ಲೈಸೆನ್ಸ್ ಕೀ ಈಗಾಗಲೇ ಬೇರೆ ಫೋನ್‌ನಲ್ಲಿ ಆಕ್ಟಿವೇಟ್ ಆಗಿದೆ";
     static final String MSG_DEVICE_LOCKED_EN = "This license key is already activated on another phone";
     static final String MSG_PAUSED_KN = "ನಿಮ್ಮ ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ ತಾತ್ಕಾಲಿಕವಾಗಿ ನಿಲ್ಲಿಸಲಾಗಿದೆ (Paused). ದಯವಿಟ್ಟು ಬೆಂಬಲವನ್ನು ಸಂಪರ್ಕಿಸಿ.";
@@ -41,15 +54,144 @@ final class LicenseManager {
 
     private LicenseManager() {}
 
+    static String todayUtcDate() {
+        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+        sdf.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return sdf.format(new Date());
+    }
+
+    static String needGeminiKeyMsg(Context context) {
+        if (context == null) return MSG_NEED_GEMINI_KEY_EN;
+        return Ui.t(context, MSG_NEED_GEMINI_KEY_EN, MSG_NEED_GEMINI_KEY_KN);
+    }
+
+    static String trialLimitMsg(Context context, String reason) {
+        if ("daily_limit_reached".equals(reason)) {
+            return context == null ? MSG_DAILY_LIMIT_EN : Ui.t(context, MSG_DAILY_LIMIT_EN, MSG_DAILY_LIMIT_KN);
+        }
+        return context == null ? MSG_TRIAL_EXPIRED_EN : Ui.t(context, MSG_TRIAL_EXPIRED_EN, MSG_TRIAL_EXPIRED_KN);
+    }
+
     static boolean hasOwnApiKey(Context context) {
         if (!FlavorConfig.USE_PLAY_BYOK || context == null) return false;
         return context.getSharedPreferences("va", Context.MODE_PRIVATE)
                 .getString("key", "").trim().length() > 0;
     }
 
+    static boolean isPlayTrialAvailableLocally(Context context) {
+        if (!FlavorConfig.USE_PLAY_BYOK || context == null) return false;
+        SharedPreferences prefs = context.getSharedPreferences("va", Context.MODE_PRIVATE);
+        if (!prefs.getBoolean(PREF_PLAY_TRIAL_EXHAUSTED, false)) return true;
+        String reason = prefs.getString(PREF_PLAY_TRIAL_REASON, "trial_expired");
+        if ("daily_limit_reached".equals(reason)) {
+            String markedDay = prefs.getString(PREF_PLAY_TRIAL_MARKED_DAY, "");
+            if (!todayUtcDate().equals(markedDay)) {
+                prefs.edit()
+                        .putBoolean(PREF_PLAY_TRIAL_EXHAUSTED, false)
+                        .remove(PREF_PLAY_TRIAL_REASON)
+                        .remove(PREF_PLAY_TRIAL_MARKED_DAY)
+                        .apply();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean shouldUsePlayTrialProxy(Context context) {
+        return FlavorConfig.USE_PLAY_BYOK
+                && context != null
+                && !hasOwnApiKey(context)
+                && !BillingHook.hasActivePlaySubscription(context)
+                && isPlayTrialAvailableLocally(context);
+    }
+
+    static void recordPlayTrialHeaders(Context context, java.net.HttpURLConnection conn) {
+        if (!FlavorConfig.USE_PLAY_BYOK || context == null || conn == null || hasOwnApiKey(context)) return;
+        try {
+            String rem = conn.getHeaderField("X-Trial-Remaining-Seconds");
+            if (rem != null && rem.trim().length() > 0) {
+                int sec = Math.max(0, Integer.parseInt(rem.trim()));
+                context.getSharedPreferences("va", Context.MODE_PRIVATE).edit()
+                        .putInt(PREF_PLAY_TRIAL_REMAINING_SEC, sec)
+                        .apply();
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    static void clearPlayTrialFlag(Context context) {
+        if (context == null) return;
+        context.getSharedPreferences("va", Context.MODE_PRIVATE).edit()
+                .putBoolean(PREF_PLAY_TRIAL_EXHAUSTED, false)
+                .remove(PREF_PLAY_TRIAL_REASON)
+                .remove(PREF_PLAY_TRIAL_MARKED_DAY)
+                .apply();
+    }
+
+    static boolean checkAndHandleTrialHttpConnectionError(Context context, java.net.HttpURLConnection conn) {
+        if (!FlavorConfig.USE_PLAY_BYOK || context == null || conn == null || hasOwnApiKey(context)) return false;
+        try {
+            int code = conn.getResponseCode();
+            if (code != 429 && code != 402) return false;
+            String errBody = "";
+            java.io.InputStream es = conn.getErrorStream();
+            if (es != null) {
+                java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(es, "UTF-8"));
+                StringBuilder sb = new StringBuilder();
+                char[] buf = new char[512];
+                int n;
+                while ((n = br.read(buf)) > 0 && sb.length() < 4096) sb.append(buf, 0, n);
+                br.close();
+                errBody = sb.toString();
+            }
+            return checkAndHandleTrialError(context, code, errBody);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    static boolean checkAndHandleTrialError(final Context context, int httpCode, String errorBody) {
+        if (!FlavorConfig.USE_PLAY_BYOK || context == null || hasOwnApiKey(context)) return false;
+        String low = errorBody == null ? "" : errorBody.toLowerCase(Locale.US);
+        boolean isDaily = low.contains("daily_limit_reached");
+        boolean isExpired = low.contains("trial_expired");
+        if (!isDaily && !isExpired && httpCode != 429 && httpCode != 402) return false;
+
+        final String reason = isDaily ? "daily_limit_reached" : "trial_expired";
+        final Context appCtx = context.getApplicationContext();
+        appCtx.getSharedPreferences("va", Context.MODE_PRIVATE).edit()
+                .putBoolean(PREF_PLAY_TRIAL_EXHAUSTED, true)
+                .putString(PREF_PLAY_TRIAL_REASON, reason)
+                .putString(PREF_PLAY_TRIAL_MARKED_DAY, todayUtcDate())
+                .putInt(PREF_PLAY_TRIAL_REMAINING_SEC, isDaily
+                        ? appCtx.getSharedPreferences("va", Context.MODE_PRIVATE).getInt(PREF_PLAY_TRIAL_REMAINING_SEC, 300)
+                        : 0)
+                .apply();
+
+        long now = System.currentTimeMillis();
+        if (now - lastTrialPromptMs >= 3000L) {
+            lastTrialPromptMs = now;
+            final String msg = trialLimitMsg(appCtx, reason);
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
+                public void run() {
+                    try { Ui.toast(appCtx, msg); } catch (Throwable ignored) { }
+                    try { Ui.speakAnnouncement(appCtx, msg); } catch (Throwable ignored) { }
+                    try {
+                        Intent intent = new Intent(appCtx, PlayByokActivity.class);
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                        intent.putExtra("trial_reason", reason);
+                        appCtx.startActivity(intent);
+                    } catch (Throwable ignored) { }
+                }
+            });
+        }
+        return true;
+    }
+
     static boolean hasProAccess(Context context) {
         if (FlavorConfig.USE_PLAY_BYOK) {
-            return hasOwnApiKey(context) || BillingHook.hasActivePlaySubscription(context);
+            return hasOwnApiKey(context)
+                    || BillingHook.hasActivePlaySubscription(context)
+                    || isPlayTrialAvailableLocally(context);
         }
         return isActivatedLocally(context);
     }
@@ -57,11 +199,15 @@ final class LicenseManager {
     static boolean requireProAccess(Context context) {
         if (hasProAccess(context)) return true;
         if (FlavorConfig.USE_PLAY_BYOK) {
-            String msg = Ui.t(context, MSG_NEED_GEMINI_KEY_EN, MSG_NEED_GEMINI_KEY_KN);
+            SharedPreferences prefs = context.getSharedPreferences("va", Context.MODE_PRIVATE);
+            String reason = prefs.getBoolean(PREF_PLAY_TRIAL_EXHAUSTED, false)
+                    ? prefs.getString(PREF_PLAY_TRIAL_REASON, "trial_expired") : "";
+            String msg = reason.length() > 0 ? trialLimitMsg(context, reason) : needGeminiKeyMsg(context);
             try { Ui.toast(context, msg); } catch (Throwable ignored) { }
             try { Ui.speakAnnouncement(context, msg); } catch (Throwable ignored) { }
             Intent intent = new Intent(context, PlayByokActivity.class);
             if (!(context instanceof android.app.Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (reason.length() > 0) intent.putExtra("trial_reason", reason);
             context.startActivity(intent);
             return false;
         }
@@ -149,7 +295,15 @@ final class LicenseManager {
 
     static String mapServerError(Context ctx, String rawError, String statusValue) {
         if (FlavorConfig.USE_PLAY_BYOK) {
-            return Ui.t(ctx, MSG_NEED_GEMINI_KEY_EN, MSG_NEED_GEMINI_KEY_KN);
+            String low = rawError == null ? "" : rawError.toLowerCase(Locale.US);
+            String st = statusValue == null ? "" : statusValue.toLowerCase(Locale.US);
+            if ("daily_limit_reached".equals(st) || low.contains("daily_limit_reached")) {
+                return trialLimitMsg(ctx, "daily_limit_reached");
+            }
+            if ("trial_expired".equals(st) || low.contains("trial_expired") || low.contains("429")) {
+                return trialLimitMsg(ctx, "trial_expired");
+            }
+            return needGeminiKeyMsg(ctx);
         }
         String low = rawError == null ? "" : rawError.toLowerCase(Locale.US);
         String st = statusValue == null ? "" : statusValue.toLowerCase(Locale.US);
