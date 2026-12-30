@@ -7,12 +7,12 @@
 - **Play Upload Artifact:** `TechVision-Play.aab` (Android App Bundle)
 - **Play Testing APK:** `TechVision-Play.apk`
 - **Direct Distribution APK:** `TechVision-Direct.apk` (WhatsApp / GitHub / YouTube)
-- **Developer:** Sudeep K M — Thirthahalli Taluk, Shivamogga District, Karnataka, India
-- **Support / Privacy Email:** `Sudeep.kanukoppa@gmail.com`
-- **Privacy Policy URL:** `https://sudeepkanukoppa-hue.github.io/TECH-VISION-PRO/privacy-policy.html`
-- **Terms of Service URL:** `https://sudeepkanukoppa-hue.github.io/TECH-VISION-PRO/terms.html`
+- **Developer:** Sudeep K M (Kannada Tech Vision) — Kanukoppa, Saluru, Thirthahalli Taluk, Shivamogga District, Karnataka, India
+- **Support / Privacy Email:** `sudeep.kanukoppa@gmail.com`
+- **Privacy Policy URL:** `https://sudeepkanukoppa-hue.github.io/tech-vision-app/privacy-policy.html`
+- **Terms of Service URL:** `https://sudeepkanukoppa-hue.github.io/tech-vision-app/terms.html`
 
-> **Before clicking Submit on Play Console:** Upload `privacy-policy.html` and `terms.html` to your public GitHub Pages repo (`sudeepkanukoppa-hue/TECH-VISION-PRO`), enable GitHub Pages (`main` / root), and verify both URLs open publicly in an incognito browser!
+> **GitHub Pages Enabled:** Hosted directly from `sudeepkanukoppa-hue/tech-vision-app` (`main` / root). Keep the repo public while Google Play reviews the app (or switch Pages hosting to a separate public repo before making source code private again!).
 
 ---
 

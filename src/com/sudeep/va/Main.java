@@ -1176,8 +1176,8 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                 new Runnable() { public void run() { goBackFromSubScreen(); } });
     }
 
-    static final String PRIVACY_POLICY_URL = "https://sudeepkanukoppa-hue.github.io/TECH-VISION-PRO/privacy-policy.html";
-    static final String TERMS_URL = "https://sudeepkanukoppa-hue.github.io/TECH-VISION-PRO/terms.html";
+    static final String PRIVACY_POLICY_URL = "https://sudeepkanukoppa-hue.github.io/tech-vision-app/privacy-policy.html";
+    static final String TERMS_URL = "https://sudeepkanukoppa-hue.github.io/tech-vision-app/terms.html";
     static final String DEV_EMAIL = "sudeep.kanukoppa@gmail.com";
 
     private void privacyPolicy() {
