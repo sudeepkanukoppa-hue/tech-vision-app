@@ -86,9 +86,46 @@ public class Quick extends Service {
         super.onDestroy();
     }
 
+    private volatile boolean suspendedForBanking = false;
+
     static void updateFgTypes(boolean withProjection, boolean withCamera, boolean withMic) {
         final Quick q = instance;
         if (q != null) q.startFg(withProjection, withCamera, withMic);
+    }
+
+    /** Immediately removes all floating overlays on banking/UPI apps and restores them afterwards. */
+    static void setSuspendedForBankingApp(final boolean suspend) {
+        final Quick q = instance;
+        if (q == null) return;
+        q.ui.post(new Runnable() {
+            public void run() {
+                q.applyBankingSuspension(suspend);
+            }
+        });
+    }
+
+    private void applyBankingSuspension(boolean suspend) {
+        if (suspendedForBanking == suspend) return;
+        suspendedForBanking = suspend;
+        if (suspend) {
+            hideVoiceCloseBar();
+            if (articleOverlay != null) {
+                try { articleOverlay.close(); } catch (Throwable ignored) { }
+            }
+            if (root != null && root.getParent() != null) {
+                try { wm.removeViewImmediate(root); } catch (Throwable e) {
+                    try { wm.removeView(root); } catch (Throwable ignored) { }
+                }
+            }
+        } else {
+            if (root != null && root.getParent() == null && running) {
+                try {
+                    if (Build.VERSION.SDK_INT < 23 || android.provider.Settings.canDrawOverlays(this)) {
+                        wm.addView(root, rootParams);
+                    }
+                } catch (Throwable ignored) { }
+            }
+        }
     }
 
     private void startFg(boolean withProjection) {

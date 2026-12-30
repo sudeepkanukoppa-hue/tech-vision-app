@@ -557,27 +557,10 @@ class Ui {
         return new MediaRecorder();
     }
 
-    /** Modern AudioTrack builder compatible with Android 7–17+. */
+    /** Modern AudioTrack builder compatible with Android 7–17+ (CONTENT_TYPE_SPEECH + safe buffer). */
     static AudioTrack makeAudioTrack(int sampleRate, int channelMask, int minBytes, int mode) {
-        if (Build.VERSION.SDK_INT >= 26) {
-            AudioAttributes attrs = new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build();
-            AudioFormat fmt = new AudioFormat.Builder()
-                    .setSampleRate(sampleRate)
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setChannelMask(channelMask)
-                    .build();
-            return new AudioTrack.Builder()
-                    .setAudioAttributes(attrs)
-                    .setAudioFormat(fmt)
-                    .setBufferSizeInBytes(minBytes)
-                    .setTransferMode(mode)
-                    .build();
-        }
-        return new AudioTrack(AudioManager.STREAM_MUSIC, sampleRate, channelMask,
-                AudioFormat.ENCODING_PCM_16BIT, minBytes, mode);
+        int mult = (mode == AudioTrack.MODE_STREAM) ? 4 : 1;
+        return AudioRouter.makeSpeechAudioTrack(sampleRate, channelMask, mult, minBytes, mode);
     }
 
     static void toast(final Context c, final String msg) {
@@ -1394,7 +1377,7 @@ class Ui {
         for (String model : ttsModels) {
             HttpURLConnection c = null;
             try {
-                c = AiProxy.open(VaApp.context(), model, 15000, 75000);
+                c = AiProxy.open(VaApp.context(), model, 10000, 25000);
                 AiProxy.write(c, body.toString().getBytes("UTF-8"));
                 if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
                 String resp = new String(Tools.bytes(c.getInputStream()), "UTF-8");

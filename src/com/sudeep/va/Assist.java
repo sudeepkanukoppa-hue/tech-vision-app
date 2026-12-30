@@ -53,6 +53,43 @@ public class Assist extends AccessibilityService {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ArrayList<AccessibilityNodeInfo> nodes = new ArrayList<AccessibilityNodeInfo>();
     private volatile FastLiveSession session;
+    private static volatile boolean inSensitiveBankingApp = false;
+
+    private static final java.util.HashSet<String> PAYMENT_PACKAGES = new java.util.HashSet<String>(
+            java.util.Arrays.asList(
+                    "com.google.android.apps.nbu.paisa.user", // Google Pay
+                    "com.phonepe.app",                        // PhonePe
+                    "net.one97.paytm",                        // Paytm
+                    "in.org.npci.upiapp",                     // BHIM UPI
+                    "com.dreamplug.androidapp",               // CRED
+                    "com.mobikwik_new",                       // MobiKwik
+                    "com.freecharge.android",                 // Freecharge
+                    "com.upi.axispay",                        // Axis Pay
+                    "com.axis.mobile",                        // Axis Mobile
+                    "com.sbi.lotusintouch",                   // YONO SBI
+                    "com.sbi.SBIFreedomPlus",                 // SBI YONO Lite
+                    "com.csam.icici.bank.imobile",            // ICICI iMobile Pay
+                    "com.snapwork.hdfc",                      // HDFC MobileBanking
+                    "com.msf.kbank.mobile",                   // Kotak 811
+                    "com.canarabank.mobility",                // Canara ai1
+                    "com.infra.bob.bobworld",                 // Bank of Baroda bob World
+                    "com.fss.pnbpsp",                         // PNB One
+                    "com.infrasoft.uboi",                     // Union Bank Vyom
+                    "com.fedmobile",                          // Federal Bank
+                    "com.idfcfirstbank.optimus",              // IDFC FIRST
+                    "com.jio.myjio"                           // JioFinance/UPI
+            ));
+
+    static boolean isInSensitiveBankingApp() {
+        return inSensitiveBankingApp;
+    }
+
+    private static boolean isTransientSystemPackage(String pkg) {
+        return "com.android.systemui".equals(pkg)
+                || "com.google.android.inputmethod.latin".equals(pkg)
+                || "com.samsung.android.honeyboard".equals(pkg)
+                || "android".equals(pkg);
+    }
 
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
@@ -66,16 +103,43 @@ public class Assist extends AccessibilityService {
         Quick.refreshAllStates();
     }
 
-    @Override public void onAccessibilityEvent(AccessibilityEvent e) { }
+    @Override public void onAccessibilityEvent(AccessibilityEvent e) {
+        if (e == null) return;
+        if (e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        CharSequence pkgCs = e.getPackageName();
+        if (pkgCs == null || pkgCs.length() == 0) return;
+        String pkg = pkgCs.toString();
+        // Ignore transient keyboard / status-bar windows so overlays do not flicker
+        if (isTransientSystemPackage(pkg)) return;
+
+        boolean isSensitive = PAYMENT_PACKAGES.contains(pkg);
+        if (isSensitive != inSensitiveBankingApp) {
+            inSensitiveBankingApp = isSensitive;
+            Quick.setSuspendedForBankingApp(isSensitive);
+            final FastLiveSession s = session;
+            if (s != null && s.closeBtn != null) {
+                final int vis = isSensitive ? View.GONE : View.VISIBLE;
+                ui.post(new Runnable() {
+                    public void run() {
+                        try { if (s.closeBtn != null) s.closeBtn.setVisibility(vis); } catch (Throwable ignored) { }
+                    }
+                });
+            }
+        }
+    }
     @Override public void onInterrupt() { }
 
     @Override public boolean onUnbind(Intent intent) {
+        inSensitiveBankingApp = false;
+        Quick.setSuspendedForBankingApp(false);
         stop();
         running = null;
         return true;
     }
 
     @Override public void onDestroy() {
+        inSensitiveBankingApp = false;
+        Quick.setSuspendedForBankingApp(false);
         stop();
         running = null;
         super.onDestroy();
@@ -324,10 +388,37 @@ public class Assist extends AccessibilityService {
                     .put("inputAudioTranscription", new JSONObject());
             wsSend(s, new JSONObject().put("setup", setup).toString(), 1);
 
-            int minBuf = AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
-            track = new AudioTrack(AudioManager.STREAM_MUSIC, 24000, AudioFormat.CHANNEL_OUT_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT, Math.max(4800, minBuf * 2), AudioTrack.MODE_STREAM);
-            track.play();
+            final LinkedBlockingQueue<byte[]> audioQ = new LinkedBlockingQueue<byte[]>(128);
+            final AudioTrack spkTrack = AudioRouter.makeSpeechAudioTrack(
+                    24000, AudioFormat.CHANNEL_OUT_MONO, 4,
+                    AudioRouter.isExternalAudioConnected(this) ? 76800 : 57600,
+                    AudioTrack.MODE_STREAM);
+            track = spkTrack;
+            AudioRouter.prepareMediaPlayback(this);
+            spkTrack.play();
+            new Thread("TV_AssistSpeaker") {
+                public void run() {
+                    try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO); } catch (Throwable ignored) { }
+                    try {
+                        while (!s.stop.get()) {
+                            byte[] pcm = audioQ.poll(80, TimeUnit.MILLISECONDS);
+                            if (pcm != null && pcm.length > 0 && !s.stop.get()) {
+                                if (spkTrack.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) {
+                                    spkTrack.play();
+                                }
+                                spkTrack.write(pcm, 0, pcm.length);
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        audioQ.clear();
+                        try { spkTrack.pause(); spkTrack.flush(); spkTrack.release(); } catch (Throwable ignored) { }
+                        AudioRouter.abandonFocus(Assist.this);
+                    }
+                }
+            }.start();
+            // Speaker thread owns spkTrack release
+            track = null;
 
             ByteArrayOutputStream message = new ByteArrayOutputStream();
             while (!s.stop.get()) {
@@ -365,7 +456,8 @@ public class Assist extends AccessibilityService {
                                 s.heardAt = System.currentTimeMillis();
                             }
                             if (sc.optBoolean("interrupted")) {
-                                try { track.pause(); track.flush(); track.play(); } catch (Throwable ignored) { }
+                                audioQ.clear();
+                                try { spkTrack.pause(); spkTrack.flush(); spkTrack.play(); } catch (Throwable ignored) { }
                             }
                             JSONObject turn = sc.optJSONObject("modelTurn");
                             JSONArray parts = turn == null ? null : turn.optJSONArray("parts");
@@ -374,8 +466,11 @@ public class Assist extends AccessibilityService {
                                     JSONObject audio = parts.getJSONObject(i).optJSONObject("inlineData");
                                     if (audio != null) {
                                         byte[] pcm = Base64.decode(audio.getString("data"), Base64.DEFAULT);
-                                        if (pcm != null && pcm.length > 0) {
-                                            track.write(pcm, 0, pcm.length);
+                                        if (pcm != null && pcm.length > 0 && !s.stop.get()) {
+                                            if (!audioQ.offer(pcm)) {
+                                                audioQ.poll();
+                                                audioQ.offer(pcm);
+                                            }
                                         }
                                     }
                                 }
@@ -514,7 +609,7 @@ public class Assist extends AccessibilityService {
     }
 
     private void captureScreenNow(final FastLiveSession s, final String promptCue) {
-        if (session != s || s.stop.get()) return;
+        if (session != s || s.stop.get() || inSensitiveBankingApp) return;
         if (Build.VERSION.SDK_INT >= 30) {
             try {
                 takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
@@ -618,8 +713,7 @@ public class Assist extends AccessibilityService {
                         double s = Math.sin(Math.PI * u);
                         buf[i] = (short) (Math.sin(2.0 * Math.PI * f * (i % len) / rate) * s * s * 5000.0);
                     }
-                    t = new AudioTrack(AudioManager.STREAM_MUSIC, rate, AudioFormat.CHANNEL_OUT_MONO,
-                            AudioFormat.ENCODING_PCM_16BIT, len * 4, AudioTrack.MODE_STATIC);
+                    t = AudioRouter.makeSpeechAudioTrack(rate, AudioFormat.CHANNEL_OUT_MONO, 1, len * 4, AudioTrack.MODE_STATIC);
                     t.write(buf, 0, len * 2);
                     t.play();
                     Thread.sleep(450);
@@ -642,8 +736,7 @@ public class Assist extends AccessibilityService {
                     for (int i = 0; i < len; i++) {
                         buf[i] = (short) (Math.sin(2.0 * Math.PI * 1800.0 * i / 22050.0) * Math.exp(-i / 70.0) * 6000.0);
                     }
-                    t = new AudioTrack(AudioManager.STREAM_MUSIC, 22050, AudioFormat.CHANNEL_OUT_MONO,
-                            AudioFormat.ENCODING_PCM_16BIT, len * 2, AudioTrack.MODE_STATIC);
+                    t = AudioRouter.makeSpeechAudioTrack(22050, AudioFormat.CHANNEL_OUT_MONO, 1, len * 2, AudioTrack.MODE_STATIC);
                     t.write(buf, 0, len);
                     t.play();
                     Thread.sleep(80);
@@ -659,7 +752,7 @@ public class Assist extends AccessibilityService {
     }
 
     private void handleToolCalls(final FastLiveSession s, String json) {
-        if (session != s || s.stop.get()) return;
+        if (session != s || s.stop.get() || inSensitiveBankingApp) return;
         try {
             final JSONArray calls = new JSONObject(json).getJSONArray("functionCalls");
             if (!s.busy) {
@@ -904,6 +997,7 @@ public class Assist extends AccessibilityService {
     }
 
     String readSmartScreenText() {
+        if (inSensitiveBankingApp) return "";
         StringBuilder out = new StringBuilder();
         java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<String>();
         String appName = getActiveAppName();

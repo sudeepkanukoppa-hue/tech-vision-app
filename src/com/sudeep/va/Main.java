@@ -94,7 +94,13 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         }
     }
 
+    @Override protected void onPause() {
+        DocReader.pauseActive();
+        super.onPause();
+    }
+
     @Override protected void onDestroy() {
+        DocReader.closeActive();
         nearbyFinder.close();
         batteryAnnouncer.close();
         speedMeter.close();
@@ -623,8 +629,6 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         iconItem(content, R.drawable.ic_mic, "Voice Translate", "ವಾಯ್ಸ್ ಟ್ರಾನ್ಸ್‌ಲೇಟ್", new Runnable() { public void run() { tools.liveSpeak(); } });
         iconItem(content, R.drawable.ic_search, "Translate Text", "ಟೆಕ್ಸ್ಟ್ ಟ್ರಾನ್ಸ್‌ಲೇಟ್", new Runnable() { public void run() { tools.translate(); } });
         iconItem(content, R.drawable.ic_note, "Notepad", "ನೋಟ್‌ಪ್ಯಾಡ್ (Notepad)", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); notes.open(); } });
-        iconItem(content, R.drawable.ic_mic, "Voice Recording", "ವಾಯ್ಸ್ ರೆಕಾರ್ಡಿಂಗ್", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); notes.open(); } });
-        iconItem(content, R.drawable.ic_access, "Screen Reader (Read Screen Smartly)", "ಸ್ಕ್ರೀನ್ ರೀಡರ್", new Runnable() { public void run() { readScreenSmartly(); } });
         iconItem(content, R.drawable.ic_music, "Translate Audio File", "ಆಡಿಯೋ ಫೈಲ್ ಅನುವಾದ", new Runnable() { public void run() { tools.pick(1, "audio/*"); } });
         iconItem(content, R.drawable.ic_camera, "Describe Video File", "ವಿಡಿಯೋ ಫೈಲ್ ವಿವರಣೆ", new Runnable() { public void run() { tools.pick(2, "video/*"); } });
         iconItem(content, R.drawable.ic_magnifier, "Magnifier (Camera Zoom)", "ಮ್ಯಾಗ್ನಿಫೈಯರ್ (ಕ್ಯಾಮೆರಾ ಜೂಮ್)", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); magnifier.open(); } });
@@ -706,11 +710,13 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                         + "• Top: Article Reader (shows analyzed text first, NO auto-TTS, Voice/TXT/Audio save)\n"
                         + "• Middle: Live Assistant (screen share, dual camera, working sounds, open chime & status)\n"
                         + "• Bottom: Voice Typer (WhatsApp-style start/end sounds, punctuated typing)\n\n"
+                        + "Banking/UPI Safety: Floating buttons stay OFF unless you enable them, and automatically hide when you open Google Pay, PhonePe, Paytm, BHIM, or banking apps. You can also turn them off temporarily anytime if a strict banking app requests it.\n\n"
                         + "Drag vertically to reposition. All Close buttons appear at Bottom Right.",
                 "ಮೊಬೈಲ್‌ನ ಎಡಭಾಗದ ಅಂಚಿನಲ್ಲಿ (Overview / Back ಬಟನ್‌ಗಳ ಮೇಲೆ) 3 ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳು:\n"
                         + "• ಮೇಲ್ಗಡೆ: ಆರ್ಟಿಕಲ್ ರೀಡಿಂಗ್ (ಮೊದಲು ಟೆಕ್ಸ್ಟ್ ತೋರಿಸುತ್ತದೆ, ಆಟೋ-TTS ಇಲ್ಲ, ವಾಯ್ಸ್/TXT/ಆಡಿಯೋ ಸೇವ್)\n"
                         + "• ಮಧ್ಯ: ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್ (ಸ್ಕ್ರೀನ್ ಶೇರ್ + ಕ್ಯಾಮೆರಾ + ಸೌಂಡ್ ಎಫೆಕ್ಟ್‌ಗಳು + ಸ್ಟೇಟಸ್)\n"
-                        + "• ಕೆಳಗಡೆ: ವಾಯ್ಸ್ ಟೈಪರ್ (WhatsApp ಶೈಲಿ ಸ್ಟಾರ್ಟ್/ಎಂಡ್ ಸೌಂಡ್ + ಕನ್ನಡ/ಇಂಗ್ಲಿಷ್ ಪಂಕ್ಚುವೇಷನ್)"));
+                        + "• ಕೆಳಗಡೆ: ವಾಯ್ಸ್ ಟೈಪರ್ (WhatsApp ಶೈಲಿ ಸ್ಟಾರ್ಟ್/ಎಂಡ್ ಸೌಂಡ್ + ಕನ್ನಡ/ಇಂಗ್ಲಿಷ್ ಪಂಕ್ಚುವೇಷನ್)\n\n"
+                        + "ಬ್ಯಾಂಕಿಂಗ್ / UPI ಸುರಕ್ಷತೆ: Google Pay, PhonePe, Paytm, BHIM ಅಥವಾ ಬ್ಯಾಂಕ್ ಆ್ಯಪ್ ಓಪನ್ ಮಾಡಿದಾಗ ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳು ತಾನಾಗಿಯೇ ಹೈಡ್ ಆಗುತ್ತವೆ. ಅಗತ್ಯವಿದ್ದರೆ ತಾತ್ಕಾಲಿಕವಾಗಿ ಆಫ್ ಮಾಡಬಹುದು."));
         info.setTextSize(16);
         box.addView(info);
         button(box, on ? t("Turn OFF floating buttons", "ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳನ್ನು ಆಫ್ ಮಾಡಿ") : t("Turn ON floating buttons", "ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳನ್ನು ಆನ್ ಮಾಡಿ"),
@@ -1059,18 +1065,21 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         Bitmap largeCirc = circularPhoto(R.drawable.about_photo, Ui.dp(this, 220));
         if (largeCirc != null) photo.setImageBitmap(largeCirc);
         else photo.setImageResource(R.drawable.about_photo);
-        photo.setContentDescription(t("Large photo of Sudeep, developer of Tech Vision", "Tech Vision ಡೆವಲಪರ್ ಸುದೀಪ್ ಅವರ ಫೋಟೋ"));
+        photo.setContentDescription(t(
+                "Developer photo of Sudeep K M, Kannada Tech Vision, creator of Tech Vision",
+                "Tech Vision ಡೆವಲಪರ್ ಸುದೀಪ್ ಕೆ ಎಂ (ಕನ್ನಡ ಟೆಕ್ ವಿಷನ್) ಅವರ ಫೋಟೋ"));
         ring.addView(photo, new FrameLayout.LayoutParams(Ui.dp(this, 220), Ui.dp(this, 220)));
         photoCard.addView(ring);
 
         TextView devName = new TextView(this);
         devName.setText(t(
-                "Tech Vision  ·  v" + Tools.CURRENT_VERSION + ".0\nSudeep K M\nThirthahalli Taluk, Shivamogga District, Karnataka",
-                "Tech Vision (ಟೆಕ್ ವಿಷನ್)  ·  v" + Tools.CURRENT_VERSION + ".0\nಸುದೀಪ್ ಕೆ ಎಂ\nತೀರ್ಥಹಳ್ಳಿ ತಾಲೂಕು, ಶಿವಮೊಗ್ಗ ಜಿಲ್ಲೆ, ಕರ್ನಾಟಕ"));
+                "Tech Vision  ·  v" + Tools.CURRENT_VERSION + ".0\nAI-Powered Assistive Companion for Blind & Visually Impaired Users\n\nSudeep K M (Kannada Tech Vision)\nKanukoppa, Saluru, Thirthahalli Taluk,\nShivamogga District, Karnataka, India\n" + DEV_EMAIL,
+                "Tech Vision (ಟೆಕ್ ವಿಷನ್)  ·  v" + Tools.CURRENT_VERSION + ".0\nಅಂಧ ಮತ್ತು ದೃಷ್ಟಿಹೀನ ಬಳಕೆದಾರರಿಗಾಗಿ AI ಆಧಾರಿತ ಸಹಾಯಕ ಆ್ಯಪ್\n\nಸುದೀಪ್ ಕೆ ಎಂ (ಕನ್ನಡ ಟೆಕ್ ವಿಷನ್)\nಕಾನುಕೊಪ್ಪ, ಸಾಲೂರು, ತೀರ್ಥಹಳ್ಳಿ ತಾಲೂಕು,\nಶಿವಮೊಗ್ಗ ಜಿಲ್ಲೆ, ಕರ್ನಾಟಕ, ಭಾರತ\n" + DEV_EMAIL));
         devName.setTextColor(0xFF4FC3F7);
-        devName.setTextSize(19);
+        devName.setTextSize(17);
         devName.setTypeface(null, Typeface.BOLD);
         devName.setGravity(Gravity.CENTER);
+        devName.setLineSpacing(Ui.dp(this, 3), 1.05f);
         devName.setPadding(0, Ui.dp(this, 12), 0, 0);
         photoCard.addView(devName);
 
@@ -1092,6 +1101,25 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         infoCard.addView(tv);
         box.addView(infoCard, pcp);
 
+        styledBtn(box, "📖  " + t("User Guide", "ಯೂಸರ್ ಗೈಡ್ (User Guide)"), 0xFF1565C0, Color.WHITE, 0xFF64B5F6,
+                new Runnable() {
+                    public void run() {
+                        ScrollView sv = new ScrollView(Main.this);
+                        TextView guide = new TextView(Main.this);
+                        guide.setText(t(ABOUT_EN, ABOUT_KN));
+                        guide.setTextSize(15);
+                        guide.setPadding(Ui.dp(Main.this, 16), Ui.dp(Main.this, 14), Ui.dp(Main.this, 16), Ui.dp(Main.this, 14));
+                        guide.setLineSpacing(Ui.dp(Main.this, 4), 1.05f);
+                        guide.setTextIsSelectable(true);
+                        sv.addView(guide);
+                        new AlertDialog.Builder(Main.this)
+                                .setTitle(t("Tech Vision — User Guide", "Tech Vision — ಯೂಸರ್ ಗೈಡ್"))
+                                .setView(sv)
+                                .setPositiveButton(t("Close", "ಕ್ಲೋಸ್"), null)
+                                .show();
+                    }
+                });
+
         if (FlavorConfig.ALLOW_DIRECT_UPI_BILLING) {
             LinearLayout whyCard = new LinearLayout(this);
             whyCard.setOrientation(LinearLayout.VERTICAL);
@@ -1112,12 +1140,15 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
             styledBtn(box, "💳  " + t("Subscription Plan / Activation (₹49)", "ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ ಪ್ಲಾನ್ / ಆಕ್ಟಿವೇಷನ್ (₹49)"),
                     0xFF6A1B9A, Color.WHITE, 0xFFCE93D8,
                     new Runnable() { public void run() { startActivity(new Intent(Main.this, ActivationActivity.class)); } });
+            styledBtn(box, "💜  " + t("Donate / Support (UPI)", "ಡೊನೇಶನ್ / ಬೆಂಬಲ (UPI)"),
+                    0xFF4A148C, Color.WHITE, 0xFFCE93D8,
+                    new Runnable() { public void run() { pushNav(new Runnable() { public void run() { about(); } }); openDonateSupportScreen(); } });
         } else {
             styledBtn(box, "🔑  " + t("Google Gemini API Key (100% Free Mode)", "Google Gemini API Key (100% ಉಚಿತ ಮೋಡ್)"),
                     0xFF0288D1, Color.WHITE, 0xFF4FC3F7,
                     new Runnable() { public void run() { startActivity(new Intent(Main.this, PlayByokActivity.class)); } });
         }
-        styledBtn(box, "🛡  " + t("Read Privacy Policy", "ಪ್ರೈವಸಿ ಪಾಲಿಸಿ ಓದಿ"), 0xFF1E3A5F, 0xFFFFD54F, 0x88FFD54F,
+        styledBtn(box, "🛡  " + t("Privacy Policy", "ಪ್ರೈವಸಿ ಪಾಲಿಸಿ"), 0xFF1E3A5F, 0xFFFFD54F, 0x88FFD54F,
                 new Runnable() { public void run() { pushNav(new Runnable() { public void run() { about(); } }); privacyPolicy(); } });
         styledBtn(box, "🌐  " + t("Open Online Privacy Policy", "ಆನ್‌ಲೈನ್ ಪ್ರೈವಸಿ ಪಾಲಿಸಿ ತೆರೆಯಿರಿ"), 0xFF00695C, Color.WHITE, 0xFF4DB6AC,
                 new Runnable() { public void run() { open(PRIVACY_POLICY_URL); } });
@@ -1127,7 +1158,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
 
     static final String PRIVACY_POLICY_URL = "https://sudeepkanukoppa-hue.github.io/TECH-VISION-PRO/privacy-policy.html";
     static final String TERMS_URL = "https://sudeepkanukoppa-hue.github.io/TECH-VISION-PRO/terms.html";
-    static final String DEV_EMAIL = "Sudeep.kanukoppa@gmail.com";
+    static final String DEV_EMAIL = "sudeep.kanukoppa@gmail.com";
 
     private void privacyPolicy() {
         LinearLayout box = column();
@@ -1174,83 +1205,86 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     }
 
     private static final String PRIVACY_EN =
-        "Effective Date: December 2026\n" +
+        "Effective Date: December 30, 2026\n" +
         "App Name: Tech Vision\n" +
-        "Developer: Sudeep K M, Thirthahalli Taluk, Shivamogga District, Karnataka, India\n" +
-        "Contact Email: Sudeep.kanukoppa@gmail.com\n\n" +
-        "1. Data We Process\n" +
-        "Tech Vision sends camera images, voice audio, screen text, or document pages encrypted in transit (HTTPS/WSS) to Google Gemini AI / Cloudflare Worker ONLY while you actively use live vision, reading, voice typing, or Q&A features. Nothing is permanently stored on developer servers.\n\n" +
-        "2. Camera Permission\n" +
-        "Used exclusively for Walking Assistant, Object Identifier, Photo Guider (saving photos locally to Pictures/TechVision/), and Live Assistant visual help. No background camera recording happens when closed.\n\n" +
-        "3. Microphone & Internal Audio\n" +
-        "Used when you tap Voice Typer, Live Assistant, Notepad voice input, or Voice Commands.\n\n" +
-        "4. AccessibilityService API\n" +
-        "Used solely to assist visually impaired and PwD users by reading on-screen content aloud, describing interface elements, and helping navigate apps via voice commands. Passwords and sensitive fields are NEVER collected.\n\n" +
+        "Developer: Sudeep K M (Kannada Tech Vision)\n" +
+        "Location: Kanukoppa, Saluru, Thirthahalli Taluk, Shivamogga District, Karnataka, India\n" +
+        "Contact: sudeep.kanukoppa@gmail.com\n\n" +
+        "1. Overview\n" +
+        "Tech Vision is an assistive app for blind and visually impaired users, committed to protecting user privacy.\n\n" +
+        "2. AccessibilityService API Disclosure\n" +
+        "Used solely to read on-screen text and assist users with taps, swipes, and navigation in third-party apps (such as food ordering or messaging) strictly via explicit user voice commands. It does NOT collect, store, or transmit personal data, passwords, OTPs, or financial information. Floating overlays automatically hide when Google Pay, PhonePe, Paytm, BHIM, or banking apps are open. Users can disable it anytime in Android Settings.\n\n" +
+        "3. Camera & Microphone\n" +
+        "Used only in real time when actively triggered by the user for Walking Assistant, Photo Guider, OCR, and voice commands. Live camera frames are not stored on developer servers.\n\n" +
+        "4. Data Storage\n" +
+        "Saved TXT and audio files are stored locally on device internal storage. Online AI features process only the active request securely over HTTPS/WSS. No user data is sold or traded.\n\n" +
         "5. Location Permission (GPS)\n" +
         "Used ONLY in the foreground when you open Nearby Location Finder and tap Start for Next Stop alerts. Zero background location tracking.\n\n" +
-        "6. Third-Party AI Disclosure\n" +
-        "AI descriptions, reading, translation, and Q&A are processed using Google Gemini AI APIs.\n\n" +
-        "7. Data & Account Deletion\n" +
-        "Tap 'Clear API Key / Saved Local Data' below anytime inside the app, or email Sudeep.kanukoppa@gmail.com to request deletion of any license/support records.\n\n" +
-        "8. Online Policy\n" +
-        PRIVACY_POLICY_URL;
+        "6. Data Deletion\n" +
+        "Tap 'Clear API Key / Saved Local Data' below anytime inside the app, or email sudeep.kanukoppa@gmail.com.\n\n" +
+        "7. Contact\n" +
+        "Sudeep K M — sudeep.kanukoppa@gmail.com — Thirthahalli Taluk, Shivamogga District, Karnataka, India.\n\n" +
+        "Online Policy:\n" + PRIVACY_POLICY_URL;
 
     private static final String PRIVACY_KN =
-        "ಜಾರಿ ದಿನಾಂಕ: ಡಿಸೆಂಬರ್ 2026\n" +
+        "ಜಾರಿ ದಿನಾಂಕ: ಡಿಸೆಂಬರ್ 30, 2026\n" +
         "ಆ್ಯಪ್ ಹೆಸರು: Tech Vision\n" +
-        "ಡೆವಲಪರ್: ಸುದೀಪ್ ಕೆ ಎಂ, ತೀರ್ಥಹಳ್ಳಿ ತಾಲೂಕು, ಶಿವಮೊಗ್ಗ ಜಿಲ್ಲೆ, ಕರ್ನಾಟಕ, ಭಾರತ\n" +
-        "ಇಮೇಲ್: Sudeep.kanukoppa@gmail.com\n\n" +
-        "1. ಡೇಟಾ ಬಳಕೆ\n" +
-        "ನೀವು ವಾಕಿಂಗ್ ಅಸಿಸ್ಟೆಂಟ್, ಫೋಟೋ ಗೈಡರ್, ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್, ವಾಯ್ಸ್ ಟೈಪರ್, OCR ಅಥವಾ Q&A ಬಳಸಿದಾಗ ಮಾತ್ರ ಕ್ಯಾಮೆರಾ ಚಿತ್ರ, ಧ್ವನಿ ಅಥವಾ ಡಾಕ್ಯುಮೆಂಟ್ ಪಠ್ಯವನ್ನು ಸುರಕ್ಷಿತವಾಗಿ (HTTPS/WSS) Google Gemini AI / Cloudflare Worker ಗೆ ಕಳುಹಿಸಲಾಗುತ್ತದೆ; ನಮ್ಮ ಸರ್ವರ್‌ನಲ್ಲಿ ಶಾಶ್ವತವಾಗಿ ಉಳಿಸಲಾಗುವುದಿಲ್ಲ.\n\n" +
-        "2. ಕ್ಯಾಮೆರಾ ಅನುಮತಿ\n" +
-        "ವಾಕಿಂಗ್ ಅಸಿಸ್ಟೆಂಟ್, ವಸ್ತು ಗುರುತಿಸುವಿಕೆ ಮತ್ತು ಫೋಟೋ ಗೈಡರ್‌ಗಾಗಿ ಮಾತ್ರ ಕ್ಯಾಮೆರಾ ಬಳಸಲಾಗುತ್ತದೆ.\n\n" +
-        "3. ಮೈಕ್ರೋಫೋನ್\n" +
-        "ವಾಯ್ಸ್ ಟೈಪರ್, ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್ ಮತ್ತು ನೋಟ್‌ಪ್ಯಾಡ್ ಧ್ವನಿ ಇನ್‌ಪುಟ್‌ಗೆ ಮಾತ್ರ ಬಳಸಲಾಗುತ್ತದೆ.\n\n" +
-        "4. AccessibilityService API\n" +
-        "ದೃಷ್ಟಿಹೀನ ಮತ್ತು ವಿಶೇಷ ಚೇತನ (PwD) ಬಳಕೆದಾರರಿಗೆ ಸ್ಕ್ರೀನ್ ಓದಲು, ಬಟನ್‌ಗಳನ್ನು ವಿವರಿಸಲು ಮತ್ತು ಧ್ವನಿ ಮೂಲಕ ನ್ಯಾವಿಗೇಟ್ ಮಾಡಲು ಮಾತ್ರ ಬಳಸಲಾಗುತ್ತದೆ. ಪಾಸ್‌ವರ್ಡ್‌ಗಳನ್ನು ಎಂದಿಗೂ ಸಂಗ್ರಹಿಸುವುದಿಲ್ಲ.\n\n" +
-        "5. ಲೊಕೇಶನ್ (GPS)\n" +
-        "Nearby Location Finder ನಲ್ಲಿ ನೀವು Start ಒತ್ತಿದಾಗ ಮಾತ್ರ ಹತ್ತಿರದ ಸ್ಟಾಪ್ ತಿಳಿಸಲು ಬಳಸಲಾಗುತ್ತದೆ. ಹಿನ್ನೆಲೆಯಲ್ಲಿ ಟ್ರ್ಯಾಕ್ ಮಾಡುವುದಿಲ್ಲ.\n\n" +
-        "6. ಡೇಟಾ ಅಳಿಸುವಿಕೆ (Data Deletion)\n" +
-        "ಕೆಳಗಿರುವ 'API ಕೀ / ಡೇಟಾ ಅಳಿಸಿ' ಬಟನ್ ಒತ್ತಿ ನಿಮ್ಮ ಸ್ಥಳೀಯ ಡೇಟಾವನ್ನು ತಕ್ಷಣ ಅಳಿಸಬಹುದು ಅಥವಾ Sudeep.kanukoppa@gmail.com ಗೆ ಇಮೇಲ್ ಮಾಡಬಹುದು.";
+        "ಡೆವಲಪರ್: ಸುದೀಪ್ ಕೆ ಎಂ (ಕನ್ನಡ ಟೆಕ್ ವಿಷನ್)\n" +
+        "ವಿಳಾಸ: ಕಾನುಕೊಪ್ಪ, ಸಾಲೂರು, ತೀರ್ಥಹಳ್ಳಿ ತಾಲೂಕು, ಶಿವಮೊಗ್ಗ ಜಿಲ್ಲೆ, ಕರ್ನಾಟಕ, ಭಾರತ\n" +
+        "ಇಮೇಲ್: sudeep.kanukoppa@gmail.com\n\n" +
+        "1. ಅವಲೋಕನ\n" +
+        "Tech Vision ಅಂಧ ಮತ್ತು ದೃಷ್ಟಿಹೀನ ಬಳಕೆದಾರರಿಗಾಗಿ ವಿನ್ಯಾಸಗೊಳಿಸಲಾದ ಸಹಾಯಕ ಆ್ಯಪ್ ಆಗಿದ್ದು, ಬಳಕೆದಾರರ ಗೌಪ್ಯತೆಯನ್ನು ರಕ್ಷಿಸಲು ಬದ್ಧವಾಗಿದೆ.\n\n" +
+        "2. AccessibilityService API ವಿವರ\n" +
+        "ಬಳಕೆದಾರರ ಸ್ಪಷ್ಟ ಧ್ವನಿ ಆದೇಶಗಳ ಮೂಲಕ ಮಾತ್ರ ಸ್ಕ್ರೀನ್ ಮೇಲಿನ ಟೆಕ್ಸ್ಟ್ ಓದಲು ಮತ್ತು ಥರ್ಡ್-ಪಾರ್ಟಿ ಆ್ಯಪ್‌ಗಳಲ್ಲಿ (ಆಹಾರ ಆರ್ಡರ್ / ಮೆಸೇಜಿಂಗ್ ಇತ್ಯಾದಿ) ಟ್ಯಾಪ್, ಸ್ವೈಪ್ ಮತ್ತು ನ್ಯಾವಿಗೇಷನ್ ಸಹಾಯ ಮಾಡಲು ಮಾತ್ರ ಬಳಸಲಾಗುತ್ತದೆ. ವೈಯಕ್ತಿಕ ಡೇಟಾ, ಪಾಸ್‌ವರ್ಡ್, OTP ಅಥವಾ ಬ್ಯಾಂಕಿಂಗ್ ಮಾಹಿತಿಯನ್ನು ಎಂದಿಗೂ ಸಂಗ್ರಹಿಸುವುದಿಲ್ಲ ಅಥವಾ ಕಳುಹಿಸುವುದಿಲ್ಲ. Google Pay, PhonePe, Paytm, BHIM ಮತ್ತು ಬ್ಯಾಂಕಿಂಗ್ ಆ್ಯಪ್‌ಗಳಲ್ಲಿ ಫ್ಲೋಟಿಂಗ್ ಓವರ್‌ಲೇ ತಾನಾಗಿಯೇ ಹೈಡ್ ಆಗುತ್ತದೆ.\n\n" +
+        "3. ಕ್ಯಾಮೆರಾ & ಮೈಕ್ರೋಫೋನ್\n" +
+        "ವಾಕಿಂಗ್ ಅಸಿಸ್ಟೆಂಟ್, ಫೋಟೋ ಗೈಡರ್, OCR ಮತ್ತು ಧ್ವನಿ ಆದೇಶಗಳನ್ನು ನೀವು ಬಳಸಿದಾಗ ಮಾತ್ರ ನೈಜ ಸಮಯದಲ್ಲಿ ಬಳಸಲಾಗುತ್ತದೆ. ಲೈವ್ ಕ್ಯಾಮೆರಾ ಫ್ರೇಮ್‌ಗಳನ್ನು ಡೆವಲಪರ್ ಸರ್ವರ್‌ನಲ್ಲಿ ಉಳಿಸಲಾಗುವುದಿಲ್ಲ.\n\n" +
+        "4. ಡೇಟಾ ಸಂಗ್ರಹಣೆ\n" +
+        "ಸೇವ್ ಮಾಡಿದ TXT/ಆಡಿಯೋ ಫೈಲ್‌ಗಳು ನಿಮ್ಮ ಫೋನ್‌ನಲ್ಲೇ ಉಳಿಯುತ್ತವೆ. ಆನ್‌ಲೈನ್ AI ಫೀಚರ್‌ಗಳು ಸುರಕ್ಷಿತ HTTPS/WSS ಮೂಲಕ ಸಕ್ರಿಯ ರಿಕ್ವೆಸ್ಟ್ ಅನ್ನು ಮಾತ್ರ ಪ್ರಕ್ರಿಯೆಗೊಳಿಸುತ್ತವೆ. ಯಾವುದೇ ಡೇಟಾವನ್ನು ಮಾರಾಟ ಮಾಡುವುದಿಲ್ಲ.\n\n" +
+        "5. ಸಂಪರ್ಕ\n" +
+        "ಸುದೀಪ್ ಕೆ ಎಂ — sudeep.kanukoppa@gmail.com — ತೀರ್ಥಹಳ್ಳಿ ತಾಲೂಕು, ಶಿವಮೊಗ್ಗ ಜಿಲ್ಲೆ, ಕರ್ನಾಟಕ, ಭಾರತ.";
 
     private static final String ABOUT_EN =
+        "Tech Vision — AI-Powered Assistive Companion for Blind & Visually Impaired Users\n\n" +
         "DEVELOPER\n" +
-        "Sudeep K M, Thirthahalli Taluk, Shivamogga District, Karnataka\n\n" +
+        "Sudeep K M (Kannada Tech Vision)\n" +
+        "Kanukoppa, Saluru, Thirthahalli Taluk, Shivamogga District, Karnataka, India\n" +
+        "Email: sudeep.kanukoppa@gmail.com\n\n" +
         "PURPOSE\n" +
         "Tech Vision empowers blind, low-vision, and everyday users with fast visual assistance, voice-controlled phone operation, document reading, ad-free News Articles, voice typing, Quiz Master, and daily smart tools.\n\n" +
         "WALKING SAFETY\n" +
         "Hold the phone upright with the camera facing forward. Always keep your white cane or sighted helper with you. Never cross a road solely on app advice.\n\n" +
+        "BANKING & UPI COMPATIBILITY\n" +
+        "Floating overlay buttons stay OFF unless enabled by you, and automatically hide when Google Pay, PhonePe, Paytm, BHIM, or banking apps open. If a strict banking app asks, temporarily turn off the overlay or Accessibility Service in Settings.\n\n" +
         "QUICK SETUP\n" +
-        "1. Open Menu > Settings to complete setup.\n" +
+        "1. Open Show Navigation > Settings to complete setup.\n" +
         "2. Allow Camera, Microphone, Storage, Notifications, Overlay, and Accessibility when prompted.\n" +
         "3. Updates keep all permissions intact (same package & signing key).\n\n" +
         "DETAILED USER GUIDE\n" +
         "• Walking Assistant: Speaks details ahead clearly and responds immediately when you turn.\n" +
         "• Object Identifier & Currency Finder: Continuous real-time banknote and object identification.\n" +
-        "• Photo Guider: Live framing guidance (up, closer/zoom, left, right, lighting) with manual Capture Photo button & voice command — saves straight to Pictures/TechVision/.\n" +
+        "• Photo Guider: Live framing guidance (up, closer/zoom, left, right, lighting) with manual Capture Photo button — saves straight to Pictures/TechVision/.\n" +
         "• Floating Quick Buttons (Left Edge): Top = Article Reader, Middle = Live Assistant, Bottom = Voice Typer.\n" +
-        "• Documents Reader: OCR Documents, Live Documents Reader (document-only with page navigation & live Q&A), and Image Reader.\n" +
-        "• Document Saver: Stores Saved Articles (Clear All), Saved TXT files (Downloads/TechVision/), Live History, and Clipboard vault.\n" +
-        "• Knowledge Hub: Ad-free News Articles (Vijay Karnataka, Kannada, English, Hindi), Quiz Master (3,790+ unique questions across 6 subjects), and Bookmarks.\n" +
-        "• Smart Tools: Currency Finder, Speakable Compass, Text to Speech, Voice Translate, Notepad, Voice Recording, Magnifier, Nearby Location Finder, Battery Announcer, Speed Check, Age Calculator, Audio/Video Editor & Player.";
+        "• Documents Reader: OCR Documents, Live Documents Reader (page navigation, instant Play/Pause/Stop, Rewind/Fast Forward, Q&A, Save TXT/Audio), and Image Reader.\n" +
+        "• Knowledge Hub: Ad-free News Articles, Quiz Master (3,790+ unique questions), and Bookmarks.\n" +
+        "• Smart Tools: Disability Job Search, Currency Finder, Speakable Compass, Text to Speech, Voice Translate, Translate Text, Notepad, Magnifier, Nearby Location Finder, Battery Announcer, Time Announcer, Speed Check, Age Calculator, Audio/Video Editor & Player.";
 
     private static final String ABOUT_KN =
+        "Tech Vision — ಅಂಧ ಮತ್ತು ದೃಷ್ಟಿಹೀನ ಬಳಕೆದಾರರಿಗಾಗಿ AI ಆಧಾರಿತ ಸಹಾಯಕ ಆ್ಯಪ್\n\n" +
         "ಡೆವಲಪರ್ (Developer)\n" +
-        "ಸುದೀಪ್ ಕೆ ಎಂ, ತೀರ್ಥಹಳ್ಳಿ ತಾಲೂಕು, ಶಿವಮೊಗ್ಗ ಜಿಲ್ಲೆ, ಕರ್ನಾಟಕ\n\n" +
-        "ಉದ್ದೇಶ (Purpose)\n" +
+        "ಸುದೀಪ್ ಕೆ ಎಂ (ಕನ್ನಡ ಟೆಕ್ ವಿಷನ್)\n" +
+        "ಕಾನುಕೊಪ್ಪ, ಸಾಲೂರು, ತೀರ್ಥಹಳ್ಳಿ ತಾಲೂಕು, ಶಿವಮೊಗ್ಗ ಜಿಲ್ಲೆ, ಕರ್ನಾಟಕ, ಭಾರತ\n" +
+        "ಇಮೇಲ್: sudeep.kanukoppa@gmail.com\n\n" +
+        "ಉದ್ದೇಶ\n" +
         "Tech Vision (ಟೆಕ್ ವಿಷನ್) ಅಂಧರು, ಮಂದದೃಷ್ಟಿಯವರು ಮತ್ತು ಎಲ್ಲಾ ಬಳಕೆದಾರರಿಗೆ ವೇಗದ ದೃಷ್ಟಿ ಸಹಾಯ, ಧ್ವನಿ ನಿಯಂತ್ರಣ, ಡಾಕ್ಯುಮೆಂಟ್ ರೀಡಿಂಗ್, ಆ್ಯಡ್-ಫ್ರೀ ನ್ಯೂಸ್ ಆರ್ಟಿಕಲ್ಸ್, ವಾಯ್ಸ್ ಟೈಪಿಂಗ್, ಕ್ವಿಜ್ ಮಾಸ್ಟರ್ ಮತ್ತು ದೈನಂದಿನ ಸ್ಮಾರ್ಟ್ ಟೂಲ್‌ಗಳನ್ನು ನೀಡುತ್ತದೆ.\n\n" +
         "ವಾಕಿಂಗ್ ಸುರಕ್ಷತೆ\n" +
         "ಫೋನ್ ನೇರವಾಗಿ ಕ್ಯಾಮೆರಾ ಮುಂದಕ್ಕೆ ಹಿಡಿಯಿರಿ. ವೈಟ್ ಕೇನ್ ಅಥವಾ ಸಹಾಯಕರನ್ನು ಜೊತೆಗೂ ಬಳಸಿ. ಆ್ಯಪ್ ಮಾತು ಕೇಳಿ ಮಾತ್ರ ರಸ್ತೆ ದಾಟಬೇಡಿ.\n\n" +
-        "ಪ್ರಾರಂಭಿಕ ಸೆಟಪ್\n" +
-        "1. ಮೆನು > ಸೆಟ್ಟಿಂಗ್ಸ್ ತೆರೆದು ಪ್ರಾರಂಭಿಕ ಸೆಟಪ್ ಪೂರ್ಣಗೊಳಿಸಿ.\n" +
-        "2. ಕ್ಯಾಮೆರಾ, ಮೈಕ್, ಸ್ಟೋರೇಜ್, ನೋಟಿಫಿಕೇಶನ್, ಓವರ್‌ಲೇ ಮತ್ತು ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಅನುಮತಿ ನೀಡಿ.\n" +
-        "3. ಅಪ್‌ಡೇಟ್ ಮಾಡಿದಾಗಲೂ ಹಳೆಯ ಎಲ್ಲಾ ಅನುಮತಿಗಳು ಉಳಿಯುತ್ತವೆ.\n\n" +
+        "ಬ್ಯಾಂಕಿಂಗ್ & UPI ಸುರಕ್ಷತೆ\n" +
+        "Google Pay, PhonePe, Paytm, BHIM ಅಥವಾ ಬ್ಯಾಂಕ್ ಆ್ಯಪ್ ಓಪನ್ ಮಾಡಿದಾಗ ಫ್ಲೋಟಿಂಗ್ ಬಟನ್‌ಗಳು ತಾನಾಗಿಯೇ ಹೈಡ್ ಆಗುತ್ತವೆ. ಅಗತ್ಯವಿದ್ದರೆ ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ತಾತ್ಕಾಲಿಕವಾಗಿ ಆಫ್ ಮಾಡಬಹುದು.\n\n" +
         "ವಿವರವಾದ ಯೂಸರ್ ಗೈಡ್\n" +
-        "• ಫೋಟೋ ಗೈಡರ್: ಲೈವ್ ಗೈಡೆನ್ಸ್ (ಮೇಲೆ, ಹತ್ರ/ಜೂಮ್, ಎಡ, ಬಲ, ಬೆಳಕು). 'ಫೋಟೋ ಕ್ಯಾಪ್ಚರ್' ಬಟನ್ ಅಥವಾ 'ಫೋಟೋ ತೆಗಿ' ಎಂದರೆ Pictures/TechVision/ ನಲ್ಲಿ ಸೇವ್ ಆಗುತ್ತದೆ.\n" +
-        "• ಡಾಕ್ಯುಮೆಂಟ್ಸ್ ರೀಡರ್: OCR ಡಾಕ್ಯುಮೆಂಟ್ಸ್, ಲೈವ್ ರೀಡರ್ ಮತ್ತು ಇಮೇಜ್ ರೀಡರ್.\n" +
-        "• ಡಾಕ್ಯುಮೆಂಟ್ ಸೇವರ್: ಆರ್ಟಿಕಲ್‌ಗಳು (Clear All), ಸೇವ್ TXT ಫೈಲ್‌ಗಳು, ಲೈವ್ ಹಿಸ್ಟರಿ ಮತ್ತು ಕ್ಲಿಪ್‌ಬೋರ್ಡ್.\n" +
-        "• ನಾಲೆಡ್ಜ್ ಹಬ್: News Articles (ವಿಜಯ ಕರ್ನಾಟಕ, ಕನ್ನಡ, ಇಂಗ್ಲಿಷ್, ಹಿಂದಿ), Quiz Master (6 ವಿಷಯಗಳು, 3,790+ ಪ್ರಶ್ನೆಗಳು), ಬುಕ್‌ಮಾರ್ಕ್ಸ್.\n" +
-        "• ಸ್ಮಾರ್ಟ್ ಟೂಲ್ಸ್: ಕರೆನ್ಸಿ ಫೈಂಡರ್, ದಿಕ್ಸೂಚಿ, ಟೆಕ್ಸ್ಟ್ ಟು ಸ್ಪೀಚ್, ವಾಯ್ಸ್ ಟ್ರಾನ್ಸ್‌ಲೇಟ್, ನೋಟ್‌ಪ್ಯಾಡ್, ವಾಯ್ಸ್ ರೆಕಾರ್ಡಿಂಗ್, ಮ್ಯಾಗ್ನಿಫೈಯರ್, ಲೊಕೇಶನ್ ಫೈಂಡರ್, ಬ್ಯಾಟರಿ ಅನೌನ್ಸರ್.";
+        "• ಫೋಟೋ ಗೈಡರ್: ಲೈವ್ ಗೈಡೆನ್ಸ್ (ಮೇಲೆ, ಹತ್ರ/ಜೂಮ್, ಎಡ, ಬಲ, ಬೆಳಕು) — Pictures/TechVision/ ನಲ್ಲಿ ಸೇವ್ ಆಗುತ್ತದೆ.\n" +
+        "• ಡಾಕ್ಯುಮೆಂಟ್ಸ್ ರೀಡರ್: OCR ಡಾಕ್ಯುಮೆಂಟ್ಸ್, ಲೈವ್ ರೀಡರ್ (Play/Pause/Stop/Rewind/Forward, Ask, Save TXT/Audio) ಮತ್ತು ಇಮೇಜ್ ರೀಡರ್.\n" +
+        "• ನಾಲೆಡ್ಜ್ ಹಬ್: News Articles, Quiz Master (6 ವಿಷಯಗಳು, 3,790+ ಪ್ರಶ್ನೆಗಳು), ಬುಕ್‌ಮಾರ್ಕ್ಸ್.\n" +
+        "• ಸ್ಮಾರ್ಟ್ ಟೂಲ್ಸ್: Disability Job Search, ಕರೆನ್ಸಿ ಫೈಂಡರ್, ದಿಕ್ಸೂಚಿ, ಟೆಕ್ಸ್ಟ್ ಟು ಸ್ಪೀಚ್, ವಾಯ್ಸ್ ಟ್ರಾನ್ಸ್‌ಲೇಟ್, ನೋಟ್‌ಪ್ಯಾಡ್, ಮ್ಯಾಗ್ನಿಫೈಯರ್, ಲೊಕೇಶನ್ ಫೈಂಡರ್, ಬ್ಯಾಟರಿ ಅನೌನ್ಸರ್, ಟೈಮ್ ಅನೌನ್ಸರ್.";
 
     private void settings() {
         LinearLayout box = column();
@@ -1782,31 +1816,6 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                 })
                 .setNegativeButton(t("Close", "ಕ್ಲೋಸ್"), null)
                 .show();
-    }
-    private void readScreenSmartly() {
-        if (Assist.running == null) {
-            if (Ui.isAccessibilityEnabled(this)) {
-                say(t("Reconnecting service, please tap again in 2 seconds.",
-                        "ಸರ್ವೀಸ್ ರೀ-ಕನೆಕ್ಟ್ ಆಗುತ್ತಿದೆ, 2 ಸೆಕೆಂಡ್‌ನಲ್ಲಿ ಮತ್ತೆ ಒತ್ತಿ."));
-                return;
-            }
-            Ui.showAccessibilityDisclosure(this, new Runnable() {
-                public void run() {
-                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-                }
-            });
-            return;
-        }
-        String focused = Assist.running.readFocusedItemText();
-        String all = Assist.running.readSmartScreenText();
-        String combined = (focused.length() > 0 && !all.contains(focused))
-                ? (t("Focused Item:\n", "ಆಯ್ಕೆ ಮಾಡಿದ ಭಾಗ:\n") + focused + "\n\n" + all)
-                : all;
-        if (combined.trim().length() == 0) {
-            say(t("No readable text found on the current screen.", "ಈ ಸ್ಕ್ರೀನ್‌ನಲ್ಲಿ ಓದಬಹುದಾದ ಟೆಕ್ಸ್ಟ್ ಸಿಗಲಿಲ್ಲ."));
-            return;
-        }
-        new OcrView(this, tools, t("Screen Reader", "ಸ್ಕ್ರೀನ್ ರೀಡರ್"), combined);
     }
     private void voices() {
         LinearLayout box = column();

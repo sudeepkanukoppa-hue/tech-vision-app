@@ -35,7 +35,7 @@ Key Features:
 • Live Documents Reader & Article Reader: Read PDFs, images, articles, and scanned documents aloud with Play/Pause, Rewind, Fast-Forward, Next/Previous Page, Ask Q&A, Save to TXT, and Save Audio.
 • Voice Typer: Fast multilingual dictation with automatic punctuation and direct paste into focused input fields (via AccessibilityService) or clipboard copy.
 • Location Finder & Transit Alerts: Search Nearby Places (All Locations, Bus Stops, Malls & Shopping, Public Buildings), receive proximity chimes & "Next Stop" alerts, and launch Google Maps voice navigation.
-• Smart Tools: Currency Finder, Speakable Compass, Text to Speech, Voice Translate, Notepad, Voice Recording, Age Calculator, Battery Announcer, and Ad-Free Disability Job Search.
+• Smart Tools: Currency Finder, Speakable Compass, Text to Speech, Voice Translate, Notepad, Age Calculator, Battery Announcer, and Ad-Free Disability Job Search.
 • Knowledge Hub: Newspaper Reading, Quiz Master, GK Questions, Bookmarks, and Score Tracker.
 • 24 Indian Languages supported with Kannada, English, Hindi, Tamil, Telugu, Malayalam and more.
 
@@ -44,8 +44,8 @@ This Google Play edition is 100% free to use with your own Google Gemini API Key
 
 Safety Note: Tech Vision supplements your awareness and is not a replacement for a white cane, guide dog, or safe mobility judgment.
 
-Developer: Sudeep K M (Thirthahalli, Shivamogga, Karnataka, India)
-Support: Sudeep.kanukoppa@gmail.com
+Developer: Sudeep K M (Kannada Tech Vision), Kanukoppa, Saluru, Thirthahalli Taluk, Shivamogga District, Karnataka, India
+Support: sudeep.kanukoppa@gmail.com
 
 **ಕನ್ನಡ:**
 Tech Vision ಅಂಧರು, ದೃಷ್ಟಿಹೀನರು ಮತ್ತು ಎಲ್ಲಾ Android ಬಳಕೆದಾರರಿಗಾಗಿ ವಿನ್ಯಾಸಗೊಳಿಸಲಾದ ವೇಗವಾದ, TalkBack ಹಾಗೂ Jieshuo ಸ್ನೇಹಿ AI ಅಸಿಸ್ಟೆಂಟ್ ಆ್ಯಪ್ ಆಗಿದೆ.
@@ -53,16 +53,16 @@ Tech Vision ಅಂಧರು, ದೃಷ್ಟಿಹೀನರು ಮತ್ತು �
 ಪ್ರಮುಖ ಫೀಚರ್‌ಗಳು:
 • ವಾಕಿಂಗ್ ಅಸಿಸ್ಟೆಂಟ್ & ಆಬ್ಜೆಕ್ಟ್ ಫೈಂಡರ್ (Direct Human-Eye Live Mode): ರೋಬೋಟಿಕ್ ಪೀಠಿಕೆ ಇಲ್ಲದೆ, ತಕ್ಷಣ ಮತ್ತು ನೇರವಾಗಿ ಧ್ವನಿ ಮಾರ್ಗದರ್ಶನ.
 • ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್ (5 ಓದುವ ಶೈಲಿಗಳು): ಸುತ್ತಲಿನ ದೃಶ್ಯ, ಬೋರ್ಡ್‌ಗಳು, ವಸ್ತುಗಳು ಮತ್ತು ಪ್ರಶ್ನೆಗಳಿಗೆ ತಕ್ಷಣ ಉತ್ತರ.
-• ಲೈವ್ ಡಾಕ್ಯುಮೆಂಟ್ಸ್ ರೀಡರ್ & ಆರ್ಟಿಕಲ್ ರೀಡರ್: PDF, ಫೋಟೋ ಮತ್ತು ಲೇಖನಗಳನ್ನು Play/Pause, Rewind, Fast-Forward, Next/Previous Page, Ask, Save TXT ಮತ್ತು Save Audio ಆಯ್ಕೆಗಳೊಂದಿಗೆ ಓದಿ.
+• ಲೈವ್ ಡಾಕ್ಯುಮೆಂಟ್ಸ್ ರೀಡರ್ & ಆರ್ಟಿಕಲ್ ರೀಡರ್: PDF, ಫೋಟೋ ಮತ್ತು ಲೇಖನಗಳನ್ನು Play/Pause/Stop, Rewind, Fast-Forward, Next/Previous Page, Ask, Save TXT ಮತ್ತು Save Audio ಆಯ್ಕೆಗಳೊಂದಿಗೆ ಓದಿ.
 • ವಾಯ್ಸ್ ಟೈಪರ್: ಕನ್ನಡ, ಇಂಗ್ಲಿಷ್ ಸೇರಿದಂತೆ ಬಹುಭಾಷೆಗಳಲ್ಲಿ ಸರಿಯಾದ ಪಂಕ್ಚುವೇಷನ್ ಜೊತೆ ವೇಗವಾದ ವಾಯ್ಸ್ ಟೈಪಿಂಗ್.
 • ಲೊಕೇಶನ್ ಫೈಂಡರ್: ಬಸ್ ಸ್ಟಾಪ್, ಮಾಲ್, ಸರ್ಕಾರಿ ಕಟ್ಟಡಗಳ ಹುಡುಕಾಟ, "ಮುಂದಿನ ಸ್ಟಾಪ್" ಅಲರ್ಟ್ ಮತ್ತು Google Maps ನ್ಯಾವಿಗೇಷನ್.
-• ಸ್ಮಾರ್ಟ್ ಟೂಲ್ಸ್ & ನಾಲೆಡ್ಜ್ ಹಬ್: ಕರೆನ್ಸಿ ಫೈಂಡರ್, ಕಂಪಾಸ್, ವಾಯ್ಸ್ ಟ್ರಾನ್ಸ್‌ಲೇಟ್, ನೋಟ್‌ಪ್ಯಾಡ್, ವಾಯ್ಸ್ ರೆಕಾರ್ಡಿಂಗ್, ಡಿಸೆಬಿಲಿಟಿ ಜಾಬ್ ಸರ್ಚ್, ನ್ಯೂಸ್‌ಪೇಪರ್ & ಕ್ವಿಜ್ ಮಾಸ್ಟರ್.
+• ಸ್ಮಾರ್ಟ್ ಟೂಲ್ಸ್ & ನಾಲೆಡ್ಜ್ ಹಬ್: ಕರೆನ್ಸಿ ಫೈಂಡರ್, ಕಂಪಾಸ್, ವಾಯ್ಸ್ ಟ್ರಾನ್ಸ್‌ಲೇಟ್, ನೋಟ್‌ಪ್ಯಾಡ್, ಡಿಸೆಬಿಲಿಟಿ ಜಾಬ್ ಸರ್ಚ್, ನ್ಯೂಸ್‌ಪೇಪರ್ & ಕ್ವಿಜ್ ಮಾಸ್ಟರ್.
 • 24 ಭಾರತೀಯ ಭಾಷೆಗಳ ಬೆಂಬಲ.
 
 Google Play ಆವೃತ್ತಿಯು ನಿಮ್ಮ ಸ್ವಂತ Google Gemini API Key ಬಳಸಿ 100% ಉಚಿತವಾಗಿ ಬಳಸಲು ಲಭ್ಯವಿದೆ (ಯಾವುದೇ ಬಾಹ್ಯ UPI/WhatsApp ಪಾವತಿ ಇಲ್ಲ).
 
-ಡೆವಲಪರ್: ಸುದೀಪ್ ಕೆ ಎಂ (ತೀರ್ಥಹಳ್ಳಿ, ಶಿವಮೊಗ್ಗ, ಕರ್ನಾಟಕ)
-ಸಂಪರ್ಕ: Sudeep.kanukoppa@gmail.com
+ಡೆವಲಪರ್: ಸುದೀಪ್ ಕೆ ಎಂ (ಕನ್ನಡ ಟೆಕ್ ವಿಷನ್), ಕಾನುಕೊಪ್ಪ, ಸಾಲೂರು, ತೀರ್ಥಹಳ್ಳಿ ತಾಲೂಕು, ಶಿವಮೊಗ್ಗ ಜಿಲ್ಲೆ, ಕರ್ನಾಟಕ, ಭಾರತ
+ಸಂಪರ್ಕ: sudeep.kanukoppa@gmail.com
 
 ---
 

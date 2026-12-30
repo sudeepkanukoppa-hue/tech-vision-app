@@ -549,9 +549,12 @@ class Live {
 
         new Thread("TV_LiveSpeaker") {
             public void run() {
-                int minBuf = AudioTrack.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
-                int bufSize = Math.max(48000, 8 * minBuf);
-                AudioTrack track = Ui.makeAudioTrack(SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, bufSize, AudioTrack.MODE_STREAM);
+                try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO); } catch (Throwable ignored) { }
+                final android.content.Context ctx = VaApp.context();
+                AudioRouter.prepareMediaPlayback(ctx);
+                final boolean extAudio = AudioRouter.isExternalAudioConnected(ctx);
+                AudioTrack track = AudioRouter.makeSpeechAudioTrack(
+                        SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, 4, extAudio ? 76800 : 57600, AudioTrack.MODE_STREAM);
                 activeTrack = track;
                 applySpeed(track);
                 boolean prebuffering = true;
@@ -567,12 +570,15 @@ class Live {
                             } catch (Throwable ignored) { }
                         }
                         if (paused) {
-                            Thread.sleep(50);
+                            Thread.sleep(40);
                             continue;
                         }
-                        int prebufBytes = lowLatencyMode ? 2400 : 16800; // 50ms instant first-word vs 350ms smooth reading
-                        int maxStep = lowLatencyMode ? 2400 : chunk.length;
-                        long turnReleaseMs = lowLatencyMode ? 120 : 450;
+                        // Slightly larger prebuffer on Bluetooth A2DP to prevent wireless packet stutter
+                        int prebufBytes = lowLatencyMode
+                                ? (extAudio ? 7200 : 4800)
+                                : (extAudio ? 24000 : 16800);
+                        int maxStep = lowLatencyMode ? (extAudio ? 4800 : 3200) : chunk.length;
+                        long turnReleaseMs = lowLatencyMode ? 180 : 450;
                         int got = 0;
                         boolean drained = false;
                         int avail;
@@ -608,12 +614,13 @@ class Live {
                             prebuffering = true;
                             ui.post(new Runnable() { public void run() { if (open) listener.turnDone(); } });
                         }
-                        Thread.sleep(lowLatencyMode ? 5 : 15);
+                        Thread.sleep(lowLatencyMode ? 6 : 15);
                     }
                 } catch (InterruptedException ignored) {
                 } finally {
                     activeTrack = null;
                     try { track.stop(); track.release(); } catch (Throwable ignored) { }
+                    AudioRouter.abandonFocus(ctx);
                 }
             }
         }.start();
