@@ -707,44 +707,248 @@ class Ui {
 
     /**
      * Mandatory Google Play AccessibilityService Prominent Disclosure Dialog.
+     * High-contrast, screen-recording-ready rounded card with dimmed background,
+     * Accessibility icon, 4 clear sections inside ScrollView, and highlighted action buttons.
      * Opens Accessibility Settings ONLY when the user taps "Agree & Continue".
      * Declining never crashes and leaves Walking Assistant, Location Finder, Documents Reader working.
      */
     static void showAccessibilityDisclosure(final Context c, final Runnable onAgreed) {
         if (c == null) return;
-        final String enMsg = "Tech Vision uses the Android AccessibilityService API solely to assist visually impaired and PwD users by reading on-screen content aloud, describing interface elements, and helping navigate apps.\n\n"
-                + "• Data is processed ONLY while you actively use Live Assistant or Voice Typing.\n"
-                + "• Passwords and private fields are NEVER collected or stored.\n"
-                + "• You can turn this off anytime in Android Settings.";
-        final String knMsg = "Tech Vision ಆ್ಯಪ್ Android AccessibilityService API ಅನ್ನು ಕೇವಲ ದೃಷ್ಟಿಹೀನ ಮತ್ತು ವಿಶೇಷ ಚೇತನ (PwD) ಬಳಕೆದಾರರಿಗೆ ಸ್ಕ್ರೀನ್ ಮೇಲಿನ ವಿಷಯವನ್ನು ಜೋರಾಗಿ ಓದಲು, ಬಟನ್‌ಗಳನ್ನು ವಿವರಿಸಲು ಮತ್ತು ಧ್ವನಿ ಮೂಲಕ ಆ್ಯಪ್‌ಗಳನ್ನು ನ್ಯಾವಿಗೇಟ್ ಮಾಡಲು ಮಾತ್ರ ಬಳಸುತ್ತದೆ.\n\n"
-                + "• Live Assistant ಅಥವಾ Voice Typing ಆನ್ ಇದ್ದಾಗ ಮಾತ್ರ ಡೇಟಾ ಪ್ರಕ್ರಿಯೆಯಾಗುತ್ತದೆ.\n"
-                + "• ಪಾಸ್‌ವರ್ಡ್‌ಗಳನ್ನು ಎಂದಿಗೂ ಸಂಗ್ರಹಿಸುವುದಿಲ್ಲ.\n"
-                + "• Android ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ಯಾವಾಗ ಬೇಕಾದರೂ ಆಫ್ ಮಾಡಬಹುದು.";
+        final String s1Title = "Why we need it";
+        final String s1Body = "Tech Vision uses the Android AccessibilityService API solely as an accessibility tool to assist visually impaired and PwD users.";
+        final String s2Title = "What it does";
+        final String s2Body = "Reads on-screen content aloud, describes interface elements, and performs user-requested actions (such as Live Assistant and screen reading).";
+        final String s3Title = "Privacy & Safety";
+        final String s3Body = "We do not collect, store, or share personal or sensitive data without your consent. Screen content is processed only when you trigger a feature and is never permanently saved.";
+        final String s4Title = "Your Control";
+        final String s4Body = "You can decline or turn this off anytime in Android Settings \u2192 Accessibility. Other features (Walking Assistant, Location Finder, Document Reader) still work without it.";
+
         try {
-            speakAnnouncement(c, t(c,
-                    "Tech Vision uses the Android AccessibilityService API solely to assist visually impaired and PwD users by reading on-screen content aloud, describing interface elements, and helping navigate apps.",
-                    knMsg));
-            new AlertDialog.Builder(c)
-                    .setTitle(t(c, "Accessibility Service Disclosure", "ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಸೇವೆ ಮಾಹಿತಿ (Disclosure)"))
-                    .setMessage(t(c, enMsg + "\n\n" + knMsg, knMsg + "\n\n" + enMsg))
-                    .setCancelable(true)
-                    .setPositiveButton(t(c, "Agree & Continue", "ಸಮ್ಮತಿಸಿ & ಮುಂದುವರಿಸಿ"),
-                            new DialogInterface.OnClickListener() {
-                                public void onClick(DialogInterface d, int w) {
-                                    c.getSharedPreferences("va", Context.MODE_PRIVATE).edit()
-                                            .putBoolean("accessibility_disclosed", true).apply();
-                                    if (onAgreed != null) onAgreed.run();
-                                }
-                            })
-                    .setNegativeButton(t(c, "Cancel / Decline", "ರದ್ದು / ನಿರಾಕರಿಸಿ"),
-                            new DialogInterface.OnClickListener() {
-                                public void onClick(DialogInterface d, int w) {
-                                    shortToast(c, t(c,
-                                            "Accessibility declined. Walking Assistant, Location Finder & Documents Reader still work.",
-                                            "ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ನಿರಾಕರಿಸಲಾಗಿದೆ. Walking Assistant, Location Finder ಮತ್ತು Documents Reader ಎಂದಿನಂತೆ ಕೆಲಸ ಮಾಡುತ್ತವೆ."));
-                                }
-                            })
-                    .show();
+            if (c instanceof android.app.Activity) {
+                android.app.Activity act = (android.app.Activity) c;
+                if (act.isFinishing()) return;
+                if (Build.VERSION.SDK_INT >= 17 && act.isDestroyed()) return;
+            }
+
+            final android.app.Dialog dialog = new android.app.Dialog(c);
+            dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+            dialog.setCancelable(true);
+            dialog.setCanceledOnTouchOutside(true);
+
+            // Outer high-contrast rounded card with clear luminous border & subtle elevation
+            LinearLayout card = new LinearLayout(c);
+            card.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable cardBg = new GradientDrawable();
+            cardBg.setColor(0xFF0B1626);
+            cardBg.setCornerRadius(dp(c, 22));
+            cardBg.setStroke(dp(c, 2), 0xFF4FC3F7);
+            card.setBackground(cardBg);
+            card.setPadding(dp(c, 20), dp(c, 20), dp(c, 20), dp(c, 18));
+            if (Build.VERSION.SDK_INT >= 21) card.setElevation(dp(c, 18));
+
+            // 1. Header: Accessibility Icon badge + Bold Title
+            LinearLayout header = new LinearLayout(c);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            header.setPadding(0, 0, 0, dp(c, 14));
+
+            android.widget.FrameLayout iconBadge = new android.widget.FrameLayout(c);
+            GradientDrawable badgeBg = new GradientDrawable();
+            badgeBg.setShape(GradientDrawable.OVAL);
+            badgeBg.setColor(0xFF1565C0);
+            badgeBg.setStroke(dp(c, 2), 0xFF81D4FA);
+            iconBadge.setBackground(badgeBg);
+            ImageView iconView = new ImageView(c);
+            iconView.setImageResource(R.drawable.ic_access);
+            if (Build.VERSION.SDK_INT >= 21) {
+                iconView.setImageTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+            }
+            iconView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            android.widget.FrameLayout.LayoutParams ivp = new android.widget.FrameLayout.LayoutParams(dp(c, 30), dp(c, 30));
+            ivp.gravity = Gravity.CENTER;
+            iconBadge.addView(iconView, ivp);
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(c, 52), dp(c, 52));
+            bp.rightMargin = dp(c, 14);
+            header.addView(iconBadge, bp);
+
+            LinearLayout titleCol = new LinearLayout(c);
+            titleCol.setOrientation(LinearLayout.VERTICAL);
+            TextView titleTv = new TextView(c);
+            titleTv.setText("Accessibility Service Disclosure");
+            titleTv.setTextColor(Color.WHITE);
+            titleTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 20);
+            titleTv.setTypeface(null, android.graphics.Typeface.BOLD);
+            titleTv.setLineSpacing(dp(c, 2), 1.02f);
+            titleTv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            if (Build.VERSION.SDK_INT >= 28) titleTv.setAccessibilityHeading(true);
+            titleCol.addView(titleTv);
+
+            TextView subTv = new TextView(c);
+            subTv.setText("Tech Vision \u2022 Official Accessibility Tool");
+            subTv.setTextColor(0xFF81D4FA);
+            subTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            subTv.setPadding(0, dp(c, 2), 0, 0);
+            titleCol.addView(subTv);
+            header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            card.addView(header);
+
+            // Crisp divider under header
+            View divider = new View(c);
+            divider.setBackgroundColor(0xFF2B4A73);
+            LinearLayout.LayoutParams divP = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 1));
+            divP.bottomMargin = dp(c, 14);
+            card.addView(divider, divP);
+
+            // 2. Scrollable 4-section body with crisp spacing & high contrast
+            // Cap max height at 50% of screen so header & both buttons always remain visible,
+            // while still snugly wrapping content on tall screens without collapsing.
+            final int maxScrollH = (int) (c.getResources().getDisplayMetrics().heightPixels * 0.50f);
+            ScrollView scroll = new ScrollView(c) {
+                @Override
+                protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                    int mode = MeasureSpec.getMode(heightMeasureSpec);
+                    int size = MeasureSpec.getSize(heightMeasureSpec);
+                    int cap = (mode == MeasureSpec.UNSPECIFIED) ? maxScrollH : Math.min(maxScrollH, size);
+                    super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
+                }
+            };
+            scroll.setVerticalScrollBarEnabled(true);
+            scroll.setScrollbarFadingEnabled(false);
+            LinearLayout sectionsBox = new LinearLayout(c);
+            sectionsBox.setOrientation(LinearLayout.VERTICAL);
+
+            String[] titles = { s1Title, s2Title, s3Title, s4Title };
+            String[] bodies = { s1Body, s2Body, s3Body, s4Body };
+            int[] headingColors = { 0xFF4FC3F7, 0xFF81C784, 0xFFFFD54F, 0xFFCE93D8 };
+
+            for (int i = 0; i < titles.length; i++) {
+                LinearLayout secCard = new LinearLayout(c);
+                secCard.setOrientation(LinearLayout.VERTICAL);
+                GradientDrawable secBg = new GradientDrawable();
+                secBg.setColor(0xFF13243B);
+                secBg.setCornerRadius(dp(c, 12));
+                secBg.setStroke(dp(c, 1), 0xFF29466E);
+                secCard.setBackground(secBg);
+                secCard.setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 12));
+                secCard.setFocusable(true);
+                secCard.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+                secCard.setContentDescription(titles[i] + ". " + bodies[i]);
+
+                TextView hTv = new TextView(c);
+                hTv.setText(titles[i]);
+                hTv.setTextColor(headingColors[i]);
+                hTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
+                hTv.setTypeface(null, android.graphics.Typeface.BOLD);
+                hTv.setPadding(0, 0, 0, dp(c, 4));
+                hTv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                secCard.addView(hTv);
+
+                TextView bTv = new TextView(c);
+                bTv.setText(bodies[i]);
+                bTv.setTextColor(0xFFF5F7FA);
+                bTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
+                bTv.setLineSpacing(dp(c, 3), 1.08f);
+                bTv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                secCard.addView(bTv);
+
+                LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                sp.bottomMargin = (i == titles.length - 1) ? dp(c, 4) : dp(c, 10);
+                sectionsBox.addView(secCard, sp);
+            }
+            scroll.addView(sectionsBox);
+
+            LinearLayout.LayoutParams scrollP = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            scrollP.bottomMargin = dp(c, 16);
+            card.addView(scroll, scrollP);
+
+            // 3. Highlighted Primary Action Button: Agree & Continue
+            Button agreeBtn = new Button(c);
+            agreeBtn.setAllCaps(false);
+            agreeBtn.setText("Agree & Continue");
+            agreeBtn.setTextColor(Color.WHITE);
+            agreeBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);
+            agreeBtn.setTypeface(null, android.graphics.Typeface.BOLD);
+            agreeBtn.setMinimumHeight(dp(c, 54));
+            GradientDrawable agreeBg = new GradientDrawable();
+            agreeBg.setColor(0xFF1565C0);
+            agreeBg.setCornerRadius(dp(c, 14));
+            agreeBg.setStroke(dp(c, 2), 0xFF81D4FA);
+            agreeBtn.setBackground(agreeBg);
+            if (Build.VERSION.SDK_INT >= 21) agreeBtn.setElevation(dp(c, 4));
+            agreeBtn.setContentDescription("Agree and Continue. Opens Android Accessibility Settings so you can enable Tech Vision.");
+            agreeBtn.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    try {
+                        c.getSharedPreferences("va", Context.MODE_PRIVATE).edit()
+                                .putBoolean("accessibility_disclosed", true).apply();
+                    } catch (Throwable ignored) { }
+                    try { dialog.dismiss(); } catch (Throwable ignored) { }
+                    if (onAgreed != null) onAgreed.run();
+                }
+            });
+            LinearLayout.LayoutParams agreeP = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 54));
+            agreeP.bottomMargin = dp(c, 10);
+            card.addView(agreeBtn, agreeP);
+
+            // 4. Outlined Neutral Action Button: Cancel / Decline
+            Button cancelBtn = new Button(c);
+            cancelBtn.setAllCaps(false);
+            cancelBtn.setText("Cancel / Decline");
+            cancelBtn.setTextColor(0xFFECEFF1);
+            cancelBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
+            cancelBtn.setTypeface(null, android.graphics.Typeface.BOLD);
+            cancelBtn.setMinimumHeight(dp(c, 50));
+            GradientDrawable cancelBg = new GradientDrawable();
+            cancelBg.setColor(0xFF0E1D31);
+            cancelBg.setCornerRadius(dp(c, 14));
+            cancelBg.setStroke(dp(c, 2), 0xFF90A4AE);
+            cancelBtn.setBackground(cancelBg);
+            cancelBtn.setContentDescription("Cancel or Decline. Closes this disclosure; Walking Assistant, Location Finder, and Document Reader still work.");
+            cancelBtn.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    try { dialog.dismiss(); } catch (Throwable ignored) { }
+                    shortToast(c, t(c,
+                            "Accessibility declined. Walking Assistant, Location Finder & Document Reader still work.",
+                            "\u0c86\u0c95\u0ccd\u0cb8\u0cc6\u0cb8\u0cbf\u0cac\u0cbf\u0cb2\u0cbf\u0c9f\u0cbf \u0ca8\u0cbf\u0cb0\u0cbe\u0c95\u0cb0\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0ca6\u0cc6. Walking Assistant, Location Finder \u0cae\u0ca4\u0ccd\u0ca4\u0cc1 Document Reader \u0c8e\u0c82\u0ca6\u0cbf\u0ca8\u0c82\u0ca4\u0cc6 \u0c95\u0cc6\u0cb2\u0cb8 \u0cae\u0cbe\u0ca1\u0cc1\u0ca4\u0ccd\u0ca4\u0cb5\u0cc6."));
+                }
+            });
+            card.addView(cancelBtn, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 50)));
+
+            // Wrap card with outer margin so it floats cleanly in the center of the screen
+            android.widget.FrameLayout wrapper = new android.widget.FrameLayout(c);
+            wrapper.setBackgroundColor(Color.TRANSPARENT);
+            wrapper.setPadding(dp(c, 12), dp(c, 16), dp(c, 12), dp(c, 16));
+            android.widget.FrameLayout.LayoutParams cardLp = new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cardLp.gravity = Gravity.CENTER;
+            wrapper.addView(card, cardLp);
+
+            dialog.setContentView(wrapper);
+            android.view.Window win = dialog.getWindow();
+            if (win != null) {
+                win.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+                win.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                android.view.WindowManager.LayoutParams lp = win.getAttributes();
+                lp.dimAmount = 0.78f;
+                int screenW = c.getResources().getDisplayMetrics().widthPixels;
+                lp.width = Math.min((int) (screenW * 0.94f), dp(c, 540));
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                lp.gravity = Gravity.CENTER;
+                win.setAttributes(lp);
+            }
+            dialog.show();
+
+            // Announce heading + core disclosure for TalkBack / Jieshuo
+            titleTv.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED);
+            speakAnnouncement(c, "Accessibility Service Disclosure. "
+                    + s1Title + ": " + s1Body + " "
+                    + s2Title + ": " + s2Body + " "
+                    + s3Title + ": " + s3Body + " "
+                    + s4Title + ": " + s4Body);
         } catch (Throwable ignored) { }
     }
 
