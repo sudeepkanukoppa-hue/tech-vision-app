@@ -953,20 +953,28 @@ class DocReader {
                 if (onUiDone != null) onUiDone.run();
             }
         });
-        // Warm pageTextCache silently on background thread with local offline OCR if native engine is linked
+        // Warm pageTextCache on a SEPARATE background thread so pdfExecutor stays free for instant Next/Prev Page navigation!
         if (finalBmp != null && !pageTextCache.containsKey(finalTarget)) {
-            Bitmap copyForOcr = null;
-            try {
-                copyForOcr = finalBmp.copy(finalBmp.getConfig() != null ? finalBmp.getConfig() : Bitmap.Config.ARGB_8888, false);
-                if (copyForOcr != null && !closed) {
-                    String txt = LocalTessOcr.recognizeBitmap(a, copyForOcr, Ui.lang(a));
-                    if (txt != null && txt.trim().length() >= 8 && !pageTextCache.containsKey(finalTarget)) {
-                        pageTextCache.put(finalTarget, txt.trim());
+            final Bitmap warmCopy = finalBmp.copy(
+                    finalBmp.getConfig() != null ? finalBmp.getConfig() : Bitmap.Config.ARGB_8888, false);
+            if (warmCopy != null && !closed && tok == activeToken) {
+                new Thread("TV_DocOcrWarm") {
+                    public void run() {
+                        try {
+                            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                            if (closed || tok != activeToken) return;
+                            String txt = LocalTessOcr.recognizeBitmap(a, warmCopy, Ui.lang(a));
+                            if (txt != null && txt.trim().length() >= 8 && !pageTextCache.containsKey(finalTarget)) {
+                                pageTextCache.put(finalTarget, txt.trim());
+                            }
+                        } catch (Throwable ignored) {
+                        } finally {
+                            try { warmCopy.recycle(); } catch (Throwable ignored) { }
+                        }
                     }
-                }
-            } catch (Throwable ignored) {
-            } finally {
-                if (copyForOcr != null) try { copyForOcr.recycle(); } catch (Throwable ignored) { }
+                }.start();
+            } else if (warmCopy != null) {
+                try { warmCopy.recycle(); } catch (Throwable ignored) { }
             }
         }
     }
@@ -1280,11 +1288,23 @@ class DocReader {
                     public void run() {
                         if (closed || tok != activeToken) return;
                         if (finalTxt.length() == 0) {
-                            statusView.setText(finalErr != null
-                                    ? Ui.t(a, "Connection error: ", "ಸಂಪರ್ಕ ದೋಷ: ") + finalErr
-                                    : Ui.t(a, "No readable text found on this page.", "ಈ ಪುಟದಲ್ಲಿ ಓದಬಹುದಾದ ಟೆಕ್ಸ್ಟ್ ಕಂಡುಬಂದಿಲ್ಲ."));
+                            String errMsg = finalErr != null
+                                    ? Ui.t(a, "Connection error: " + finalErr + " (Tap here to retry)",
+                                              "ಸಂಪರ್ಕ ದೋಷ: " + finalErr + " (ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಲು ಇಲ್ಲಿ ಟ್ಯಾಪ್ ಮಾಡಿ)")
+                                    : Ui.t(a, "No readable text found on this page. (Tap here to retry)",
+                                              "ಈ ಪುಟದಲ್ಲಿ ಓದಬಹುದಾದ ಟೆಕ್ಸ್ಟ್ ಕಂಡುಬಂದಿಲ್ಲ. (ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಲು ಇಲ್ಲಿ ಟ್ಯಾಪ್ ಮಾಡಿ)");
+                            statusView.setText(errMsg);
+                            statusView.setClickable(true);
+                            statusView.setOnClickListener(new View.OnClickListener() {
+                                public void onClick(View v) {
+                                    statusView.setOnClickListener(null);
+                                    statusView.setText(Ui.t(a, "Retrying OCR...", "ಮತ್ತೆ OCR ಪ್ರಯತ್ನಿಸುತ್ತಿದೆ..."));
+                                    startFallbackForCurrentPage();
+                                }
+                            });
                             return;
                         }
+                        if (statusView != null) statusView.setOnClickListener(null);
                         pageTextCache.put(idx, finalTxt);
                         if (bodyView != null) bodyView.setText(finalTxt);
                         fallbackChunks = splitChunks(finalTxt);
@@ -1442,14 +1462,22 @@ class DocReader {
             float scale = Math.min(3.0f, (float) maxSide / Math.max(page.getWidth(), page.getHeight()));
             int w = Math.max(400, Math.round(page.getWidth() * scale));
             int h = Math.max(400, Math.round(page.getHeight() * scale));
-            Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Bitmap bmp;
+            try {
+                bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            } catch (OutOfMemoryError oom) {
+                // Retry at half resolution on memory-constrained devices / very large PDF pages
+                w = Math.max(300, w / 2);
+                h = Math.max(300, h / 2);
+                bmp = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
+            }
             bmp.eraseColor(Color.WHITE);
             page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
             return bmp;
-        } catch (Exception e) {
+        } catch (Throwable e) {
             return null;
         } finally {
-            if (page != null) try { page.close(); } catch (Exception ignored) { }
+            if (page != null) try { page.close(); } catch (Throwable ignored) { }
         }
     }
 

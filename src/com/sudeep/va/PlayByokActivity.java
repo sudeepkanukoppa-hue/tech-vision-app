@@ -81,7 +81,7 @@ public class PlayByokActivity extends Activity {
         keyInput = new EditText(this);
         keyInput.setSingleLine(true);
         keyInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        keyInput.setHint("AIzaSy...");
+        keyInput.setHint(Ui.t(this, "Paste your Gemini API Key", "ನಿಮ್ಮ Gemini API Key ಪೇಸ್ಟ್ ಮಾಡಿ"));
         keyInput.setHintTextColor(0xFF90A4AE);
         keyInput.setTextColor(Color.WHITE);
         keyInput.setBackground(Ui.roundStroke(0xFF1A2636, 0xFF4FC3F7, 1, 10, this));
@@ -185,15 +185,19 @@ public class PlayByokActivity extends Activity {
     }
 
     private static boolean isValidGeminiKeyFormat(String key) {
-        return key != null && key.matches("^AIza[0-9A-Za-z_-]{25,60}$");
+        if (key == null || key.length() < 20) return false;
+        for (int i = 0; i < key.length(); i++) {
+            if (Character.isWhitespace(key.charAt(i))) return false;
+        }
+        return true;
     }
 
     private void saveKey() {
-        String cleaned = keyInput.getText().toString().replaceAll("\\s+", "");
+        String cleaned = keyInput.getText().toString().trim();
         if (!isValidGeminiKeyFormat(cleaned)) {
             String msg = Ui.t(this,
-                    "Invalid key format. Paste a valid Google Gemini API Key starting with AIza (from Google AI Studio).",
-                    "ಸರಿಯಾದ ಕೀ ಫಾರ್ಮ್ಯಾಟ್ ಅಲ್ಲ. AIza ನಿಂದ ಪ್ರಾರಂಭವಾಗುವ ಮಾನ್ಯ Google Gemini API Key ಪೇಸ್ಟ್ ಮಾಡಿ.");
+                    "Please enter a valid Gemini API Key (at least 20 characters, with no spaces or line breaks).",
+                    "ದಯವಿಟ್ಟು ಮಾನ್ಯವಾದ Gemini API Key ಎಂಟ್ರಿ ಮಾಡಿ (ಕನಿಷ್ಠ 20 ಅಕ್ಷರಗಳು, ಯಾವುದೇ ಸ್ಪೇಸ್ ಅಥವಾ ಹೊಸ ಲೈನ್ ಇಲ್ಲದೆ).");
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
             Ui.speakAnnouncement(this, msg);
             return;

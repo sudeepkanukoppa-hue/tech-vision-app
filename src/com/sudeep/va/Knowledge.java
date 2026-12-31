@@ -291,17 +291,39 @@ class Knowledge {
         }), cp);
         content.addView(catRow);
 
+        // Inline language switcher row (immediately clears stale items & channels on switch)
+        LinearLayout langRow = new LinearLayout(a);
+        langRow.setOrientation(LinearLayout.HORIZONTAL);
+        langRow.setPadding(0, 0, 0, Ui.dp(a, 6));
+        LinearLayout.LayoutParams lpLang = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lpLang.setMargins(Ui.dp(a, 2), 0, Ui.dp(a, 2), 0);
+        langRow.addView(Ui.styledButton(a,
+                "Kannada".equals(selectedLang) ? "● ಕನ್ನಡ" : "ಕನ್ನಡ",
+                "Kannada".equals(selectedLang) ? 0xFF2E7D32 : 0xFF263238, Color.WHITE,
+                new Runnable() { public void run() { if (!"Kannada".equals(selectedLang)) { selectedLang = "Kannada"; openHubFeed(category); } } }), lpLang);
+        langRow.addView(Ui.styledButton(a,
+                "English".equals(selectedLang) ? "● English" : "English",
+                "English".equals(selectedLang) ? 0xFF1565C0 : 0xFF263238, Color.WHITE,
+                new Runnable() { public void run() { if (!"English".equals(selectedLang)) { selectedLang = "English"; openHubFeed(category); } } }), lpLang);
+        langRow.addView(Ui.styledButton(a,
+                "Hindi".equals(selectedLang) ? "● हिन्दी" : "हिन्दी",
+                "Hindi".equals(selectedLang) ? 0xFFE65100 : 0xFF263238, Color.WHITE,
+                new Runnable() { public void run() { if (!"Hindi".equals(selectedLang)) { selectedLang = "Hindi"; openHubFeed(category); } } }), lpLang);
+        content.addView(langRow);
+
         // Language-filtered direct News Channels & Newspapers strip (opens AD-FREE!)
         HorizontalScrollView hsv = new HorizontalScrollView(a);
         hsv.setHorizontalScrollBarEnabled(false);
         LinearLayout chRow = new LinearLayout(a);
         chRow.setOrientation(LinearLayout.HORIZONTAL);
         chRow.setPadding(0, 0, 0, Ui.dp(a, 6));
-        String[][] channels = channelsFor(selectedLang);
+        chRow.removeAllViews();
+        final String feedLang = selectedLang;
+        String[][] channels = channelsFor(feedLang);
         for (final String[] ch : channels) {
             Button cb = Ui.styledButton(a, "🛡 " + ch[0], 0xFF1B2B44, 0xFFFFD54F, new Runnable() {
                 public void run() {
-                    AdFreeBrowser.open(a, tools, ch[0] + " (" + selectedLang + ")", ch[1], new Runnable() {
+                    AdFreeBrowser.open(a, tools, ch[0] + " (" + feedLang + ")", ch[1], new Runnable() {
                         public void run() { openHubFeed(category); }
                     });
                 }
@@ -461,6 +483,8 @@ class Knowledge {
             public void run() {
                 if (myGen != loadGen) return;
                 // Deduplicate by headline
+                if (myGen != loadGen) return;
+                if (!matchesLanguageFilter(item, selectedLang)) return;
                 for (NewsItem ex : currentItems) {
                     if (ex.title.equalsIgnoreCase(item.title)) return;
                 }
@@ -567,6 +591,42 @@ class Knowledge {
                 {"Deccan Herald", "https://www.deccanherald.com"},
                 {"BBC News", "https://www.bbc.com/news/world/asia/india"}
         };
+    }
+
+    private static boolean matchesLanguageFilter(NewsItem item, String lang) {
+        if (item == null || lang == null) return true;
+        String combined = (item.title + " " + item.source + " " + item.body);
+        String low = combined.toLowerCase(Locale.US);
+        int knCount = 0;
+        int hiCount = 0;
+        for (int i = 0; i < combined.length(); i++) {
+            char ch = combined.charAt(i);
+            if (ch >= '\u0C80' && ch <= '\u0CFF') knCount++;
+            else if (ch >= '\u0900' && ch <= '\u097F') hiCount++;
+        }
+        if ("Kannada".equals(lang)) {
+            String[] hindiChannels = {
+                    "dainik jagran", "dainik bhaskar", "amar ujala", "aaj tak",
+                    "ndtv india", "ndtv इंडिया", "दैनिक जागरण", "दैनिक भास्कर",
+                    "अमर उजाला", "आज तक", "news18 hindi", "zee news hindi",
+                    "abp news hindi", "navbharat times", "hindi news"
+            };
+            for (String h : hindiChannels) {
+                if (low.contains(h)) return false;
+            }
+            if (hiCount >= 3 && knCount == 0) return false;
+        } else if ("Hindi".equals(lang)) {
+            String[] kannadaChannels = {
+                    "vijay karnataka", "prajavani", "udayavani", "tv9 kannada",
+                    "kannada prabha", "public tv", "ವಿಜಯ ಕರ್ನಾಟಕ", "ಪ್ರಜಾವಾಣಿ",
+                    "ಉದಯವಾಣಿ", "ಕನ್ನಡಪ್ರಭ"
+            };
+            for (String k : kannadaChannels) {
+                if (low.contains(k)) return false;
+            }
+            if (knCount >= 3 && hiCount == 0) return false;
+        }
+        return true;
     }
 
     private void openStory(final NewsItem item) {
@@ -680,8 +740,13 @@ class Knowledge {
                         prompt = "Search today's most important India and Karnataka Current Affairs in " + lang + ". "
                                 + "Return 6 distinct items separated by a line containing ONLY ===NEWS===. First line = headline, next lines = concise clear summary.";
                     } else {
-                        prompt = "Search today's top breaking headlines (including Vijay Karnataka/Karnataka news if Kannada, major Hindi papers if Hindi, The Hindu/Indian Express if English). "
-                                + "Reply in " + lang + ". Return 6 distinct items separated by a line containing ONLY ===NEWS===. First line = headline, next lines = summary.";
+                        String strictRule = "Kannada".equals(lang)
+                                ? "Use ONLY Kannada newspapers and Kannada news sources (such as Vijay Karnataka, Prajavani, Udayavani, TV9 Kannada, Public TV, Kannada Prabha). NEVER include any Hindi newspapers, Hindi channels, or Devanagari text."
+                                : ("Hindi".equals(lang)
+                                        ? "Use ONLY Hindi newspapers and Hindi news sources (such as Dainik Jagran, Dainik Bhaskar, Amar Ujala, Aaj Tak, NDTV India). NEVER include any Kannada newspapers or Kannada text."
+                                        : "Use ONLY major English newspapers (such as The Hindu, Indian Express, Times of India, Deccan Herald).");
+                        prompt = "Search today's top breaking headlines. " + strictRule + " "
+                                + "Reply strictly in " + lang + ". Return 6 distinct items separated by a line containing ONLY ===NEWS===. First line = headline, next lines = summary.";
                     }
                     streamGeminiSearch(prompt, "Google Search · " + lang, myGen, listBox, status);
                 }

@@ -35,7 +35,7 @@ Key Features:
 • Live Documents Reader & Article Reader: Read PDFs, images, articles, and scanned documents aloud with Play/Pause, Rewind, Fast-Forward, Next/Previous Page, Ask Q&A, Save to TXT, and Save Audio.
 • Voice Typer: Fast multilingual dictation with automatic punctuation and direct paste into focused input fields (via AccessibilityService) or clipboard copy.
 • Location Finder & Transit Alerts: Search Nearby Places (All Locations, Bus Stops, Malls & Shopping, Public Buildings), receive proximity chimes & "Next Stop" alerts, and launch Google Maps voice navigation.
-• Smart Tools: Currency Finder, Speakable Compass, Text to Speech, Voice Translate, Notepad, Age Calculator, Battery Announcer, and Ad-Free Disability Job Search.
+• Smart Tools: Speakable Compass, Notepad, Magnifier, Age Calculator, Battery Announcer, Time Announcer, Speed Check, and Audio/Video Editor & Player.
 • Knowledge Hub: Newspaper Reading, Quiz Master, GK Questions, Bookmarks, and Score Tracker.
 • 24 Indian Languages supported with Kannada, English, Hindi, Tamil, Telugu, Malayalam and more.
 
@@ -56,7 +56,7 @@ Tech Vision ಅಂಧರು, ದೃಷ್ಟಿಹೀನರು ಮತ್ತು �
 • ಲೈವ್ ಡಾಕ್ಯುಮೆಂಟ್ಸ್ ರೀಡರ್ & ಆರ್ಟಿಕಲ್ ರೀಡರ್: PDF, ಫೋಟೋ ಮತ್ತು ಲೇಖನಗಳನ್ನು Play/Pause/Stop, Rewind, Fast-Forward, Next/Previous Page, Ask, Save TXT ಮತ್ತು Save Audio ಆಯ್ಕೆಗಳೊಂದಿಗೆ ಓದಿ.
 • ವಾಯ್ಸ್ ಟೈಪರ್: ಕನ್ನಡ, ಇಂಗ್ಲಿಷ್ ಸೇರಿದಂತೆ ಬಹುಭಾಷೆಗಳಲ್ಲಿ ಸರಿಯಾದ ಪಂಕ್ಚುವೇಷನ್ ಜೊತೆ ವೇಗವಾದ ವಾಯ್ಸ್ ಟೈಪಿಂಗ್.
 • ಲೊಕೇಶನ್ ಫೈಂಡರ್: ಬಸ್ ಸ್ಟಾಪ್, ಮಾಲ್, ಸರ್ಕಾರಿ ಕಟ್ಟಡಗಳ ಹುಡುಕಾಟ, "ಮುಂದಿನ ಸ್ಟಾಪ್" ಅಲರ್ಟ್ ಮತ್ತು Google Maps ನ್ಯಾವಿಗೇಷನ್.
-• ಸ್ಮಾರ್ಟ್ ಟೂಲ್ಸ್ & ನಾಲೆಡ್ಜ್ ಹಬ್: ಕರೆನ್ಸಿ ಫೈಂಡರ್, ಕಂಪಾಸ್, ವಾಯ್ಸ್ ಟ್ರಾನ್ಸ್‌ಲೇಟ್, ನೋಟ್‌ಪ್ಯಾಡ್, ಡಿಸೆಬಿಲಿಟಿ ಜಾಬ್ ಸರ್ಚ್, ನ್ಯೂಸ್‌ಪೇಪರ್ & ಕ್ವಿಜ್ ಮಾಸ್ಟರ್.
+• ಸ್ಮಾರ್ಟ್ ಟೂಲ್ಸ್ & ನಾಲೆಡ್ಜ್ ಹಬ್: ಕಂಪಾಸ್, ನೋಟ್‌ಪ್ಯಾಡ್, ಮ್ಯಾಗ್ನಿಫೈಯರ್, ಬ್ಯಾಟರಿ ಅನೌನ್ಸರ್, ಟೈಮ್ ಅನೌನ್ಸರ್, ನ್ಯೂಸ್‌ಪೇಪರ್ & ಕ್ವಿಜ್ ಮಾಸ್ಟರ್.
 • 24 ಭಾರತೀಯ ಭಾಷೆಗಳ ಬೆಂಬಲ.
 
 Google Play ಆವೃತ್ತಿಯು ನಿಮ್ಮ ಸ್ವಂತ Google Gemini API Key ಬಳಸಿ 100% ಉಚಿತವಾಗಿ ಬಳಸಲು ಲಭ್ಯವಿದೆ (ಯಾವುದೇ ಬಾಹ್ಯ UPI/WhatsApp ಪಾವತಿ ಇಲ್ಲ).

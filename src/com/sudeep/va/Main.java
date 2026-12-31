@@ -607,7 +607,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         page(box);
     }
 
-    /** Dedicated Smart Tools hub containing all smart utilities + Ad-Free Disability Job Search. */
+    /** Dedicated Smart Tools hub containing active smart utilities. */
     private void openSmartTools() {
         atHome = false;
         LinearLayout content = new LinearLayout(this);
@@ -622,22 +622,8 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         head.setPadding(0, 0, 0, Ui.dp(this, 10));
         content.addView(head);
 
-        styledBtn(content, t("💼 Disability Job Search (Ad-Free)", "💼 Disability Job Search (ವಿಶೇಷ ಚೇತನರ ಉದ್ಯೋಗ)"),
-                0xFF00695C, Color.WHITE, 0xFF4DB6AC, R.drawable.ic_search,
-                new Runnable() {
-                    public void run() {
-                        pushNav(new Runnable() { public void run() { openSmartTools(); } });
-                        disabilityJobs.open(new Runnable() { public void run() { goBackFromSubScreen(); } });
-                    }
-                });
-        iconItem(content, R.drawable.ic_money, "Currency Finder", "ಕರೆನ್ಸಿ ಫೈಂಡರ್", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); moneyReader.open(); } });
         iconItem(content, R.drawable.ic_compass, "Speakable Compass", "ದಿಕ್ಸೂಚಿ (Speakable Compass)", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); compass.open(); } });
-        iconItem(content, R.drawable.ic_volume, "Text to Speech", "ಟೆಕ್ಸ್ಟ್ ಟು ಸ್ಪೀಚ್", new Runnable() { public void run() { tools.textToSpeech(); } });
-        iconItem(content, R.drawable.ic_mic, "Voice Translate", "ವಾಯ್ಸ್ ಟ್ರಾನ್ಸ್‌ಲೇಟ್", new Runnable() { public void run() { tools.liveSpeak(); } });
-        iconItem(content, R.drawable.ic_search, "Translate Text", "ಟೆಕ್ಸ್ಟ್ ಟ್ರಾನ್ಸ್‌ಲೇಟ್", new Runnable() { public void run() { tools.translate(); } });
         iconItem(content, R.drawable.ic_note, "Notepad", "ನೋಟ್‌ಪ್ಯಾಡ್ (Notepad)", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); notes.open(); } });
-        iconItem(content, R.drawable.ic_music, "Translate Audio File", "ಆಡಿಯೋ ಫೈಲ್ ಅನುವಾದ", new Runnable() { public void run() { tools.pick(1, "audio/*"); } });
-        iconItem(content, R.drawable.ic_camera, "Describe Video File", "ವಿಡಿಯೋ ಫೈಲ್ ವಿವರಣೆ", new Runnable() { public void run() { tools.pick(2, "video/*"); } });
         iconItem(content, R.drawable.ic_magnifier, "Magnifier (Camera Zoom)", "ಮ್ಯಾಗ್ನಿಫೈಯರ್ (ಕ್ಯಾಮೆರಾ ಜೂಮ್)", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); magnifier.open(); } });
         iconItem(content, R.drawable.ic_cleaner, "File Cleaner (Cache Clean)", "ಫೈಲ್ ಕ್ಲೀನರ್ (ಕ್ಯಾಶ್ ಕ್ಲೀನ್)", new Runnable() { public void run() { runFileCleaner(); } });
         iconItem(content, R.drawable.ic_location, "Nearby Location Finder", "ನಿಯರ್‌ಬೈ ಲೊಕೇಶನ್ ಫೈಂಡರ್", new Runnable() { public void run() { pushNav(new Runnable() { public void run() { openSmartTools(); } }); nearbyFinder.open(); } });
@@ -1057,8 +1043,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                 + "RAM Available: " + (mi.availMem / (1024L * 1024L)) + " MB / " + (mi.totalMem / (1024L * 1024L)) + " MB\n"
                 + "Storage Free: " + freeMb + " MB / " + totalMb + " MB\n"
                 + "Current Theme: " + Ui.appTheme(this) + "\n"
-                + "Accessibility Service: " + (Ui.isAccessibilityEnabled(this) ? "Enabled" : "Disabled") + "\n"
-                + "Money Reader TTS: " + MoneyReader.moneyTtsLabel(this);
+                + "Accessibility Service: " + (Ui.isAccessibilityEnabled(this) ? "Enabled" : "Disabled");
         new AlertDialog.Builder(this)
                 .setTitle(t("Device Information", "ಡಿವೈಸ್ ಮಾಹಿತಿ"))
                 .setMessage(info)
@@ -1286,12 +1271,12 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         "3. Updates keep all permissions intact (same package & signing key).\n\n" +
         "DETAILED USER GUIDE\n" +
         "• Walking Assistant: Speaks details ahead clearly and responds immediately when you turn.\n" +
-        "• Object Identifier & Currency Finder: Continuous real-time banknote and object identification.\n" +
+        "• Object Identifier: Continuous real-time object identification.\n" +
         "• Photo Guider: Live framing guidance (up, closer/zoom, left, right, lighting) with manual Capture Photo button — saves straight to Pictures/TechVision/.\n" +
         "• Floating Quick Buttons (Left Edge): Top = Article Reader, Middle = Live Assistant, Bottom = Voice Typer.\n" +
         "• Documents Reader: OCR Documents, Live Documents Reader (page navigation, instant Play/Pause/Stop, Rewind/Fast Forward, Q&A, Save TXT/Audio), and Image Reader.\n" +
         "• Knowledge Hub: Ad-free News Articles, Quiz Master (3,790+ unique questions), and Bookmarks.\n" +
-        "• Smart Tools: Disability Job Search, Currency Finder, Speakable Compass, Text to Speech, Voice Translate, Translate Text, Notepad, Magnifier, Nearby Location Finder, Battery Announcer, Time Announcer, Speed Check, Age Calculator, Audio/Video Editor & Player.";
+        "• Smart Tools: Speakable Compass, Notepad, Magnifier, Nearby Location Finder, Battery Announcer, Time Announcer, Speed Check, Age Calculator, Audio/Video Editor & Player.";
 
     private static final String ABOUT_KN =
         "Tech Vision — ಅಂಧ ಮತ್ತು ದೃಷ್ಟಿಹೀನ ಬಳಕೆದಾರರಿಗಾಗಿ AI ಆಧಾರಿತ ಸಹಾಯಕ ಆ್ಯಪ್\n\n" +
@@ -1309,7 +1294,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         "• ಫೋಟೋ ಗೈಡರ್: ಲೈವ್ ಗೈಡೆನ್ಸ್ (ಮೇಲೆ, ಹತ್ರ/ಜೂಮ್, ಎಡ, ಬಲ, ಬೆಳಕು) — Pictures/TechVision/ ನಲ್ಲಿ ಸೇವ್ ಆಗುತ್ತದೆ.\n" +
         "• ಡಾಕ್ಯುಮೆಂಟ್ಸ್ ರೀಡರ್: OCR ಡಾಕ್ಯುಮೆಂಟ್ಸ್, ಲೈವ್ ರೀಡರ್ (Play/Pause/Stop/Rewind/Forward, Ask, Save TXT/Audio) ಮತ್ತು ಇಮೇಜ್ ರೀಡರ್.\n" +
         "• ನಾಲೆಡ್ಜ್ ಹಬ್: News Articles, Quiz Master (6 ವಿಷಯಗಳು, 3,790+ ಪ್ರಶ್ನೆಗಳು), ಬುಕ್‌ಮಾರ್ಕ್ಸ್.\n" +
-        "• ಸ್ಮಾರ್ಟ್ ಟೂಲ್ಸ್: Disability Job Search, ಕರೆನ್ಸಿ ಫೈಂಡರ್, ದಿಕ್ಸೂಚಿ, ಟೆಕ್ಸ್ಟ್ ಟು ಸ್ಪೀಚ್, ವಾಯ್ಸ್ ಟ್ರಾನ್ಸ್‌ಲೇಟ್, ನೋಟ್‌ಪ್ಯಾಡ್, ಮ್ಯಾಗ್ನಿಫೈಯರ್, ಲೊಕೇಶನ್ ಫೈಂಡರ್, ಬ್ಯಾಟರಿ ಅನೌನ್ಸರ್, ಟೈಮ್ ಅನೌನ್ಸರ್.";
+        "• ಸ್ಮಾರ್ಟ್ ಟೂಲ್ಸ್: ದಿಕ್ಸೂಚಿ, ನೋಟ್‌ಪ್ಯಾಡ್, ಮ್ಯಾಗ್ನಿಫೈಯರ್, ಲೊಕೇಶನ್ ಫೈಂಡರ್, ಬ್ಯಾಟರಿ ಅನೌನ್ಸರ್, ಟೈಮ್ ಅನೌನ್ಸರ್.";
 
     private void settings() {
         LinearLayout box = column();
@@ -1357,12 +1342,6 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
             iconItem(box, R.drawable.ic_close, "Stop Active Screen Share", "ಸ್ಕ್ರೀನ್ ಶೇರ್ ನಿಲ್ಲಿಸಿ",
                     new Runnable() { public void run() { Quick.stopScreenShare(); say(t("Screen share stopped", "ಸ್ಕ್ರೀನ್ ಶೇರ್ ನಿಂತಿದೆ")); settings(); } });
         }
-
-        sectionLabel(box, t("CURRENCY FINDER / MONEY READER SETTINGS", "ಕರೆನ್ಸಿ ಫೈಂಡರ್ / ಮನಿ ರೀಡರ್ ಸೆಟ್ಟಿಂಗ್ಸ್"));
-        iconItem(box, R.drawable.ic_money,
-                "Currency Finder Settings (" + MoneyReader.moneyLang(this) + " · Google TTS)",
-                "ಕರೆನ್ಸಿ ಫೈಂಡರ್ ಸೆಟ್ಟಿಂಗ್ಸ್ (" + MoneyReader.moneyLang(this) + ")",
-                new Runnable() { public void run() { moneyReader.openSettings(); } });
 
         sectionLabel(box, t("ACCESSIBILITY", "ಆಕ್ಸೆಸಿಬಿಲಿಟಿ"));
         final boolean hc = Ui.highContrast(this);

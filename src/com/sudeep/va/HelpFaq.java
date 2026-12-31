@@ -25,8 +25,6 @@ class HelpFaq {
                     "Open Document Saver from Home. It stores your Saved Articles & Links (with Clear All), Saved TXT files (also downloaded to Downloads/TechVision/), Live History, and Clipboard vault (Voice Typing & Translations)."},
             {"How do I use Photo Guider?",
                     "Open Photo Guider from Home. Point your camera at an object or document and listen to live voice guidance (up, closer/zoom, left, right, lighting). No auto-capture: when clear, tap Capture Photo or say 'Capture photo' to save to Pictures/TechVision/."},
-            {"How do I use Currency Finder?",
-                    "Open Smart Tools > Currency Finder. It continuously identifies Indian notes in front of the camera and repeats the value aloud until the note is moved away."},
             {"How do I use Voice Typer?",
                     "Tap the bottom-left Voice Button at the extreme left edge of the screen. Start and end chimes play automatically, text copies to clipboard and Clipboard vault, and pastes directly into any active edit box."},
             {"How do I keep audio loud and clear?",
