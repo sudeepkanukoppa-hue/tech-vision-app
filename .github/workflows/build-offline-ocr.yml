@@ -22,7 +22,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configure pre-installed Android SDK (Platform 35 & Build-Tools 35.0.0)
+      - name: Configure pre-installed Android SDK (Platform 36 & Build-Tools 36.0.0)
         run: |
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
@@ -30,13 +30,13 @@ jobs:
           SDKMGR="$(command -v sdkmanager || ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | tail -n 1 || true)"
           if [ -n "$SDKMGR" ]; then
             yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
-            "$SDKMGR" "platforms;android-35" "build-tools;35.0.0" "platforms;android-34" "build-tools;34.0.0"
+            "$SDKMGR" "platforms;android-36" "build-tools;36.0.0" "platforms;android-35" "build-tools;35.0.0" "platforms;android-34" "build-tools;34.0.0"
           fi
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.13'
 
       - name: Upgrade OCR models to tessdata_best (Kannada, English, Hindi)
         run: |
@@ -113,13 +113,13 @@ jobs:
             gh release upload "$TAG" TechVision-v41-OfflineOCR.apk --clobber
           else
             gh release create "$TAG" TechVision-v41-OfflineOCR.apk \
-              --title "Tech Vision v41.0 — Direct + Play Store Flavors, Android 15 (API 35), Accessibility Disclosure & BYOK Free Mode" \
+              --title "Tech Vision v41.0 — Direct + Play Store Flavors, Android 16 (API 36), Accessibility Disclosure & BYOK Free Mode" \
               --notes "Full v41.0 release signed with the exact same CN=Sudeep key (preserves Accessibility permissions & all settings).
 
           - Size: ${APK_SIZE}
           - SHA-256: \`${APK_SHA256}\`
           - 1. Dual Build Flavors: direct (TechVision-Direct.apk with ₹49 UPI, WhatsApp screenshot, deep link, License Key & Device ID lock) and play (TechVision-Play.aab + TechVision-Play.apk for Google Play Store, 100% Free + BYOK Google Gemini API Key, zero UPI/WhatsApp/license billing)
-          - 2. Android 15 (targetSdk 35) + 16KB page-size alignment + v1/v2/v3 signatures
+          - 2. Android 16 (targetSdk 36) + 16KB page-size alignment + v1/v2/v3 signatures
           - 3. Google Play AccessibilityService Prominent Disclosure dialog (Agree & Continue / Cancel) + android:isAccessibilityTool=true
           - 4. Runtime permission rationale dialogs for Camera, Microphone, and foreground-only Location
           - 5. GitHub Pages-ready privacy-policy.html, terms.html, and PLAY_STORE_CHECKLIST.md included in repo

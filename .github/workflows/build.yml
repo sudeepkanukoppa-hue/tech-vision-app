@@ -22,7 +22,7 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Configure pre-installed Android SDK (API 35 & 34)
+      - name: Configure pre-installed Android SDK (API 36, 35 & 34)
         run: |
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
@@ -30,13 +30,13 @@ jobs:
           SDKMGR="$(command -v sdkmanager || ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | tail -n 1 || true)"
           if [ -n "$SDKMGR" ]; then
             yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
-            "$SDKMGR" "platforms;android-35" "build-tools;35.0.0" "platforms;android-34" "build-tools;34.0.0"
+            "$SDKMGR" "platforms;android-36" "build-tools;36.0.0" "platforms;android-35" "build-tools;35.0.0" "platforms;android-34" "build-tools;34.0.0"
           fi
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
+          gradle-version: "8.13"
 
       - name: Fetch tessdata_best models (Kannada, English, Hindi)
         run: |

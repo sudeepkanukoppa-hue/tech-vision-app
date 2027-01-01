@@ -60,6 +60,15 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    if (request.method === "GET" && url.pathname === "/") {
+      return new Response("Tech Vision Server is Online", {
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Cache-Control": "no-store"
+        }
+      });
+    }
+
     // ------------------------------------------------------------------
     // 1. Mobile-Friendly Admin Activation Page (GET /admin, POST /admin)
     //    URL: https://<worker-url>/admin?key=<ADMIN_SECRET>
@@ -188,6 +197,11 @@ export default {
       }, 200);
     }
 
+    const userApiKey = String(request.headers.get("X-User-Api-Key") || "").trim();
+    if (userApiKey && isAllowedTrialPath(url.pathname)) {
+      return handleByokRequest(request, url, userApiKey);
+    }
+
     // ------------------------------------------------------------------
     // 4. All AI HTTP + WebSocket requests:
     //    - Play flavor free trial: X-Trial-Mode: play (or ?trial=play) + X-Device-ID
@@ -268,6 +282,36 @@ export default {
     });
   }
 };
+
+async function handleByokRequest(request, url, userApiKey) {
+  if (url.pathname.startsWith("/ws/")) {
+    const wsUrl = new URL(url.pathname + url.search, GEMINI_WS_HOST);
+    wsUrl.searchParams.delete("trial");
+    wsUrl.searchParams.delete("key");
+    wsUrl.searchParams.set("key", userApiKey);
+    const headers = new Headers(request.headers);
+    headers.delete("X-User-Api-Key");
+    headers.delete("X-License-Key");
+    headers.delete("X-Device-ID");
+    headers.delete("X-Trial-Mode");
+    return fetch(new Request(wsUrl.toString(), { method: "GET", headers }));
+  }
+
+  const target = new URL(url.pathname + url.search, GEMINI_HOST);
+  target.searchParams.delete("trial");
+  target.searchParams.delete("key");
+  const fwdHeaders = new Headers(request.headers);
+  fwdHeaders.delete("X-User-Api-Key");
+  fwdHeaders.delete("X-License-Key");
+  fwdHeaders.delete("X-Device-ID");
+  fwdHeaders.delete("X-Trial-Mode");
+  fwdHeaders.set("x-goog-api-key", userApiKey);
+  return fetch(target.toString(), {
+    method: request.method,
+    headers: fwdHeaders,
+    body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body
+  });
+}
 
 // ======================================================================
 // Play Store Free Trial Proxy (Per-Device 5-min + Global/IP Daily Caps)

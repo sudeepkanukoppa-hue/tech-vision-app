@@ -419,11 +419,7 @@ public class Assist extends AccessibilityService {
                     public void run() {
                         if (session == s && !s.stop.get()) {
                             stop();
-                            String msg = Ui.t(Assist.this,
-                                    LicenseManager.MSG_TRIAL_SESSION_PAUSED_EN,
-                                    LicenseManager.MSG_TRIAL_SESSION_PAUSED_KN);
-                            try { Ui.toast(Assist.this, msg); } catch (Throwable ignored) { }
-                            try { Ui.speakAnnouncement(Assist.this, msg); } catch (Throwable ignored) { }
+                            LicenseManager.promptForGeminiApiKey(Assist.this);
                         }
                     }
                 }, LicenseManager.PLAY_TRIAL_WS_SESSION_MS);

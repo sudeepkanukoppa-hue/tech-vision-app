@@ -25,12 +25,12 @@ tasks.register("prepareGradleManifest") {
 
 android {
     namespace 'com.sudeep.va'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId "com.sudeep.va"
         minSdk 24
-        targetSdk 35
+        targetSdk 36
         versionCode 41
         versionName "41.0"
 

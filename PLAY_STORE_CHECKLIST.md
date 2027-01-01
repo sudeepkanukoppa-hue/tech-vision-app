@@ -2,7 +2,7 @@
 
 - **Package Name (`applicationId`):** `com.sudeep.va`
 - **Version:** `versionCode 41` / `versionName 41.0`
-- **Target SDK:** `35` (Android 15) | **Min SDK:** `24` (Android 7.0)
+- **Target SDK:** `36` (Android 16) | **Min SDK:** `24` (Android 7.0)
 - **Signing Key:** `sudeep.keystore` (`CN=Sudeep`, alias `va`, APK Signature Scheme v1/v2/v3, 16KB page-size aligned)
 - **Play Upload Artifact:** `TechVision-Play.aab` (Android App Bundle)
 - **Play Testing APK:** `TechVision-Play.apk`
@@ -121,7 +121,7 @@ Upload as **Unlisted** and paste the link (`https://youtu.be/K7V9k1s6jY4`) into 
 ## 5. Pre-Submission Release Checklist
 - [x] `direct` flavor builds `TechVision-Direct.apk` (all direct features preserved untouched).
 - [x] `play` flavor builds `TechVision-Play.aab` + `TechVision-Play.apk` (zero external payment/license UI, `REQUEST_INSTALL_PACKAGES`/`READ_MEDIA_IMAGES`/`READ_MEDIA_VIDEO` removed, 100% Free + BYOK, no autonomous multi-step third-party actions).
-- [x] `targetSdkVersion 35` (Android 15) + 16KB page-size alignment + `arm64-v8a` & `armeabi-v7a` + v1/v2/v3 signatures.
+- [x] `targetSdkVersion 36` (Android 16) + 16KB page-size alignment + `arm64-v8a` & `armeabi-v7a` + v1/v2/v3 signatures.
 - [x] `android:isAccessibilityTool="true"` + prominent disclosure dialog (`Accept` / `Decline`).
 - [x] Runtime rationale dialogs for Camera, Microphone, and foreground Location.
 - [x] `privacy-policy.html` & `terms.html` created (publish to GitHub Pages).

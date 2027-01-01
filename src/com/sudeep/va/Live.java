@@ -395,12 +395,8 @@ class Live {
             ui.postDelayed(new Runnable() {
                 public void run() {
                     if (open && socket == capSocket) {
-                        String msg = Ui.t(capCtx,
-                                LicenseManager.MSG_TRIAL_SESSION_PAUSED_EN,
-                                LicenseManager.MSG_TRIAL_SESSION_PAUSED_KN);
-                        try { Ui.toast(capCtx, msg); } catch (Throwable ignored) { }
-                        try { Ui.speakAnnouncement(capCtx, msg); } catch (Throwable ignored) { }
                         close();
+                        LicenseManager.promptForGeminiApiKey(capCtx);
                     }
                 }
             }, LicenseManager.PLAY_TRIAL_WS_SESSION_MS);

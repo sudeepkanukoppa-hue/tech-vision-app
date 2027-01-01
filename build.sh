@@ -9,10 +9,12 @@ fi
 
 echo "=== Building Tech Vision flavor: $FLAVOR ==="
 
-# Locate android.jar and Android build tools (prefer Android 15 / API 35)
+# Locate android.jar and Android build tools (prefer Android 16 / API 36)
 SDK="${ANDROID_HOME:-/opt/android-sdk}"
 if [ -f "$PWD/a30.jar" ]; then
   J="$PWD/a30.jar"
+elif [ -f "$SDK/platforms/android-36/android.jar" ]; then
+  J="$SDK/platforms/android-36/android.jar"
 elif [ -f "$SDK/platforms/android-35/android.jar" ]; then
   J="$SDK/platforms/android-35/android.jar"
 elif [ -f "$SDK/platforms/android-34/android.jar" ]; then
@@ -23,7 +25,7 @@ else
 fi
 
 BT=""
-for d in "$SDK/build-tools/35.0.0" "$SDK/build-tools/34.0.0" "$SDK/build-tools/33.0.2"; do
+for d in "$SDK/build-tools/36.0.0" "$SDK/build-tools/35.0.0" "$SDK/build-tools/34.0.0" "$SDK/build-tools/33.0.2"; do
   if [ -d "$d" ]; then BT="$d"; break; fi
 done
 
