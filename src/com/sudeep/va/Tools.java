@@ -22,7 +22,7 @@ class Tools {
     private int request, picking;
     Tools(Main main) { a = main; }
 
-    private String lang() { return a.prefs.getString("lang", "English").equals("Kannada") ? "Kannada" : a.prefs.getString("lang", "English").equals("Hindi") ? "Hindi" : "English"; }
+    private String lang() { return Ui.lang(a); }
     String langPublic() { return lang(); }
     private void say(String s) { Toast.makeText(a, s, Toast.LENGTH_LONG).show(); }
     boolean readyPublic() { return ready(); }

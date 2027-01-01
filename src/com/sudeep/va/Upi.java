@@ -35,7 +35,7 @@ public class Upi extends NotificationListenerService {
 
     private void speak(final String text, final SharedPreferences prefs) {
         final String key = prefs.getString("key", "");
-        final String lang = prefs.getString("upi_lang", prefs.getString("lang", "English"));
+        final String lang = prefs.getString("upi_lang", Ui.lang(this));
         final int volPercent = prefs.getInt("upi_vol", 100);
         final AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
         final int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);

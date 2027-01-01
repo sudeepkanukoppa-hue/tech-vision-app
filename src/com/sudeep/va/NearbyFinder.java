@@ -1094,10 +1094,7 @@ class NearbyFinder {
             Intent intent = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                     android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            String langPref = a.prefs.getString("lang", "English");
-            String locale = "Kannada".equals(langPref) ? "kn-IN"
-                    : "Hindi".equals(langPref) ? "hi-IN" : "en-IN";
-            intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, locale);
+            intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, Ui.locale(a).toLanguageTag());
             intent.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT,
                     Ui.t(a, "Speak destination name", "ಹೋಗಬೇಕಾದ ಸ್ಥಳದ ಹೆಸರು ಹೇಳಿ"));
             a.startActivityForResult(intent, REQ_VOICE_NAV);

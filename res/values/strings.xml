@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="terms_gate_title">Terms &amp; Conditions and Privacy Policy</string>
+    <string name="terms_gate_description">Please review the Terms &amp; Conditions and Privacy Policy before using Tech Vision. The app uses camera, microphone, and accessibility features only for the assistive features you choose to use.</string>
+    <string name="privacy_policy_link">Read Privacy Policy</string>
+    <string name="terms_conditions_link">Read Terms &amp; Conditions</string>
+    <string name="terms_gate_checkbox">I have read and agree to the Terms &amp; Conditions and Privacy Policy.</string>
+    <string name="terms_gate_agree">Agree &amp; Continue</string>
+    <string name="developer_mission_title">Why I Built Tech Vision (Developer's Mission)</string>
+    <string name="developer_mission_body">I am Sudeepa K M (Kannada Tech Vision), a visually impaired individual. I built Tech Vision to help people who are blind or visually impaired live more independently. As an independent developer, I will actively work to fix bugs and improve the app based on your feedback in future updates.</string>
+</resources>

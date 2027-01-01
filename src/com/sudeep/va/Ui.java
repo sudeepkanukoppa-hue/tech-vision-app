@@ -3,6 +3,7 @@ package com.sudeep.va;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.*;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.media.*;
@@ -38,7 +39,18 @@ class Ui {
     }
 
     static boolean isKn(Context c) {
-        return "Kannada".equals(c.getSharedPreferences("va", Context.MODE_PRIVATE).getString("lang", "English"));
+        return "Kannada".equalsIgnoreCase(appLanguage(c));
+    }
+
+    static String appLanguage(Context c) {
+        SharedPreferences p = c.getSharedPreferences("va", Context.MODE_PRIVATE);
+        return p.getString("app_lang", p.getString("lang", "English"));
+    }
+
+    static String localizedString(Context c, int resId, String language) {
+        Configuration config = new Configuration(c.getResources().getConfiguration());
+        config.setLocale(localeFor(language));
+        return c.createConfigurationContext(config).getString(resId);
     }
 
     static final String[] ALL_LANG_LABELS = {
@@ -75,7 +87,8 @@ class Ui {
     };
 
     static String lang(Context c) {
-        String l = c.getSharedPreferences("va", Context.MODE_PRIVATE).getString("lang", "English");
+        SharedPreferences p = c.getSharedPreferences("va", Context.MODE_PRIVATE);
+        String l = p.getString("output_lang", p.getString("lang", "English"));
         if (l == null || l.trim().length() == 0) return "English";
         for (String v : ALL_LANG_VALUES) {
             if (v.equalsIgnoreCase(l.trim())) return v;
@@ -89,6 +102,10 @@ class Ui {
             if (ALL_LANG_VALUES[i].equalsIgnoreCase(cur)) return ALL_LANG_LABELS[i];
         }
         return cur;
+    }
+
+    static String appLangDisplay(Context c) {
+        return "Kannada".equalsIgnoreCase(appLanguage(c)) ? "ಕನ್ನಡ (Kannada)" : "English";
     }
 
     static String selectedVoice(Context c) {
@@ -142,16 +159,39 @@ class Ui {
     }
 
     static void pickLanguageDialog(final Context c, final Runnable onChanged) {
+        final String[] labels = { "English", "ಕನ್ನಡ (Kannada)" };
+        final String[] values = { "English", "Kannada" };
+        String current = appLanguage(c);
+        int checked = "Kannada".equalsIgnoreCase(current) ? 1 : 0;
+        new AlertDialog.Builder(c)
+                .setTitle(t(c, "App Language", "ಆ್ಯಪ್ ಭಾಷೆ"))
+                .setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int i) {
+                        c.getSharedPreferences("va", Context.MODE_PRIVATE).edit().putString("app_lang", values[i]).apply();
+                        shortToast(c, labels[i]);
+                        d.dismiss();
+                        if (onChanged != null) onChanged.run();
+                    }
+                })
+                .setNegativeButton(t(c, "Close", "ಕ್ಲೋಸ್"), null)
+                .show();
+    }
+
+    static void pickOutputLanguageDialog(final Context c, final Runnable onChanged) {
         String current = lang(c);
         int checked = 0;
         for (int i = 0; i < ALL_LANG_VALUES.length; i++) {
             if (ALL_LANG_VALUES[i].equalsIgnoreCase(current)) { checked = i; break; }
         }
         new AlertDialog.Builder(c)
-                .setTitle(t(c, "Select Language (24 Indian Languages)", "ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ (24 ಭಾರತೀಯ ಭಾಷೆಗಳು)"))
+                .setTitle(t(c, "AI / Spoken Output Language", "AI / ಧ್ವನಿ ಉತ್ತರದ ಭಾಷೆ"))
                 .setSingleChoiceItems(ALL_LANG_LABELS, checked, new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int i) {
-                        c.getSharedPreferences("va", Context.MODE_PRIVATE).edit().putString("lang", ALL_LANG_VALUES[i]).apply();
+                        c.getSharedPreferences("va", Context.MODE_PRIVATE).edit()
+                                .putString("output_lang", ALL_LANG_VALUES[i])
+                                .putString("doc_live_lang", ALL_LANG_VALUES[i])
+                                .putBoolean("doc_live_lang_chosen", true)
+                                .apply();
                         shortToast(c, ALL_LANG_LABELS[i]);
                         d.dismiss();
                         if (onChanged != null) onChanged.run();
@@ -701,8 +741,8 @@ class Ui {
         final String s1Body = "Tech Vision uses the Android AccessibilityService API solely as an accessibility tool to assist visually impaired and PwD users.";
         final String s2Title = "What it does";
         final String s2Body = "Reads on-screen content aloud, describes interface elements, and performs user-requested actions (such as Live Assistant and screen reading).";
-        final String s3Title = "Privacy & Safety";
-            final String s3Body = "No personal data, passwords, OTPs, or payment details are collected, stored, or transmitted. Screen content is processed only when you trigger a feature and is never permanently saved.";
+        final String s3Title = "Screen Content & Privacy";
+        final String s3Body = "While Live Assistant is active, current screen content may be sent over an encrypted connection to Google's Gemini AI to generate your requested spoken guidance. Tech Vision does not intentionally save screen content as a file. Never expose passwords, OTPs, or payment details.";
         final String s4Title = "Your Control";
         final String s4Body = "You can decline or turn this off anytime in Android Settings \u2192 Accessibility. Other features (Walking Assistant, Location Finder, Document Reader) still work without it.";
 

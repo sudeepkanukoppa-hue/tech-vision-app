@@ -124,7 +124,7 @@ class DocReader {
 
     private String readingLang() {
         String saved = a.prefs.getString("doc_live_lang", "");
-        if (saved == null || saved.trim().length() == 0) return "English";
+        if (saved == null || saved.trim().length() == 0) return Ui.lang(a);
         return saved.trim();
     }
 
@@ -148,7 +148,7 @@ class DocReader {
 
     static String readingLangDisplay(Main a) {
         String saved = a.prefs.getString("doc_live_lang", "");
-        if (saved == null || saved.trim().length() == 0) return "English";
+        if (saved == null || saved.trim().length() == 0) return Ui.langDisplay(a);
         for (int i = 0; i < READ_LANG_VALUES.length; i++) {
             if (READ_LANG_VALUES[i].equalsIgnoreCase(saved.trim())) return READ_LANG_LABELS[i];
         }

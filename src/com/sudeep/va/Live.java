@@ -550,6 +550,8 @@ class Live {
     }
 
     private void startAudio() {
+        final android.content.Context ctx = VaApp.context();
+        AudioRouter.beginLiveCommunication(ctx);
         new Thread("TV_LiveOut") {
             public void run() {
                 try {
@@ -609,15 +611,14 @@ class Live {
         new Thread("TV_LiveSpeaker") {
             public void run() {
                 try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO); } catch (Throwable ignored) { }
-                final android.content.Context ctx = VaApp.context();
-                AudioRouter.prepareMediaPlayback(ctx);
-                final boolean extAudio = AudioRouter.isExternalAudioConnected(ctx);
-                AudioTrack track = AudioRouter.makeSpeechAudioTrack(
-                        SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, 4, extAudio ? 76800 : 57600, AudioTrack.MODE_STREAM);
-                activeTrack = track;
-                applySpeed(track);
-                boolean prebuffering = true;
+                AudioTrack track = null;
                 try {
+                    final boolean extAudio = AudioRouter.isExternalAudioConnected(ctx);
+                    track = AudioRouter.makeLiveAudioTrack(
+                            SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, 4, extAudio ? 76800 : 57600, AudioTrack.MODE_STREAM);
+                    activeTrack = track;
+                    applySpeed(track);
+                    boolean prebuffering = true;
                     byte[] chunk = new byte[9600];
                     while (open) {
                         if (flush) {
@@ -676,10 +677,15 @@ class Live {
                         Thread.sleep(lowLatencyMode ? 6 : 15);
                     }
                 } catch (InterruptedException ignored) {
+                } catch (Throwable e) {
+                    fail("Audio playback: " + e.getMessage());
                 } finally {
                     activeTrack = null;
-                    try { track.stop(); track.release(); } catch (Throwable ignored) { }
+                    if (track != null) {
+                        try { track.stop(); track.release(); } catch (Throwable ignored) { }
+                    }
                     AudioRouter.abandonFocus(ctx);
+                    AudioRouter.endLiveCommunication(ctx);
                 }
             }
         }.start();

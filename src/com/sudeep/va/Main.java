@@ -53,7 +53,6 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     private String shared;
     private Live walk;
     private Camera camera;
-    private SurfaceTexture texture;
     private boolean seeing, waiting, turnPending, deepDone, deepPlaying, hasGyro;
     private long asked, moved, turnedAt, gyroAt, lastWalkFrameAt, lastTapTriggerAt, lastBumpAt;
     private final java.util.concurrent.atomic.AtomicBoolean walkFrameBusy = new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -62,15 +61,29 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     private int[] before, told;
     private int permStep = -1;
     private boolean waitingSettingsReturn;
+    private SurfaceView cameraPreview;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         try {
             prefs = getSharedPreferences("va", MODE_PRIVATE);
+            if (!prefs.getBoolean("terms_privacy_accepted", false)) {
+                showTermsGate();
+                return;
+            }
+            continueLaunch(b == null);
+        } catch (Throwable e) {
+            VaApp.saveCrash(this, "Main.onCreate", e);
+            showCrashLog(String.valueOf(e) + "\n" + android.util.Log.getStackTraceString(e));
+        }
+    }
+
+    private void continueLaunch(boolean processLaunchIntent) {
+        try {
             String lastCrash = VaApp.readCrash(this);
             home();
             if (lastCrash != null && lastCrash.length() > 0) showCrashLog(lastCrash);
-            if (b == null) handle(getIntent());
+            if (processLaunchIntent) handle(getIntent());
             tools.checkForUpdate(false);
             if (prefs.getBoolean("registered", false) && !prefs.getBoolean("perms_asked_v14", false)) {
                 ui.postDelayed(new Runnable() {
@@ -78,9 +91,69 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                 }, 400);
             }
         } catch (Throwable e) {
-            VaApp.saveCrash(this, "Main.onCreate", e);
+            VaApp.saveCrash(this, "Main.continueLaunch", e);
             showCrashLog(String.valueOf(e) + "\n" + android.util.Log.getStackTraceString(e));
         }
+    }
+
+    private void showTermsGate() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(Ui.dp(this, 20), Ui.dp(this, 24), Ui.dp(this, 20), Ui.dp(this, 24));
+        content.setBackgroundColor(Ui.bgColor(this));
+
+        TextView title = new TextView(this);
+        title.setText(Ui.localizedString(this, R.string.terms_gate_title, Ui.appLanguage(this)));
+        title.setTextColor(0xFF4FC3F7);
+        title.setTextSize(Ui.textScale(this, 23));
+        title.setTypeface(null, Typeface.BOLD);
+        if (Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
+        title.setPadding(0, 0, 0, Ui.dp(this, 12));
+        content.addView(title);
+
+        TextView details = new TextView(this);
+        details.setText(Ui.localizedString(this, R.string.terms_gate_description, Ui.appLanguage(this)));
+        details.setTextColor(Ui.textColor(this));
+        details.setTextSize(Ui.textScale(this, 16));
+        details.setLineSpacing(Ui.dp(this, 4), 1.05f);
+        content.addView(details);
+
+        Button privacy = Ui.styledButton(this, Ui.localizedString(this, R.string.privacy_policy_link, Ui.appLanguage(this)), 0xFF1E3A5F,
+                0xFF4FC3F7, new Runnable() { public void run() { open(PRIVACY_POLICY_URL); } });
+        privacy.setContentDescription(Ui.localizedString(this, R.string.privacy_policy_link, Ui.appLanguage(this)));
+        content.addView(privacy);
+        Button terms = Ui.styledButton(this, Ui.localizedString(this, R.string.terms_conditions_link, Ui.appLanguage(this)), 0xFF1E3A5F,
+                0xFF4FC3F7, new Runnable() { public void run() { open(TERMS_URL); } });
+        terms.setContentDescription(Ui.localizedString(this, R.string.terms_conditions_link, Ui.appLanguage(this)));
+        content.addView(terms);
+
+        final CheckBox accepted = new CheckBox(this);
+        accepted.setText(Ui.localizedString(this, R.string.terms_gate_checkbox, Ui.appLanguage(this)));
+        accepted.setTextColor(Ui.textColor(this));
+        accepted.setTextSize(Ui.textScale(this, 15));
+        accepted.setMinHeight(Ui.dp(this, 54));
+        accepted.setContentDescription(Ui.localizedString(this, R.string.terms_gate_checkbox, Ui.appLanguage(this)));
+        content.addView(accepted);
+
+        final Button agree = Ui.styledButton(this, Ui.localizedString(this, R.string.terms_gate_agree, Ui.appLanguage(this)), 0xFF1565C0,
+                Color.WHITE, 0xFF81D4FA, new Runnable() {
+                    public void run() {
+                        if (!accepted.isChecked()) return;
+                        prefs.edit().putBoolean("terms_privacy_accepted", true).apply();
+                        continueLaunch(true);
+                    }
+                });
+        agree.setEnabled(false);
+        agree.setContentDescription(Ui.localizedString(this, R.string.terms_gate_agree, Ui.appLanguage(this)));
+        accepted.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton button, boolean checked) { agree.setEnabled(checked); }
+        });
+        content.addView(agree);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(content);
+        setContentView(scroll);
     }
 
     @Override protected void onResume() {
@@ -89,7 +162,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
             waitingSettingsReturn = false;
             ui.postDelayed(new Runnable() { public void run() { nextPermissionStep(); } }, 300);
         }
-        if (!FlavorConfig.IS_PLAY_STORE) {
+        if (prefs != null && prefs.getBoolean("terms_privacy_accepted", false) && !FlavorConfig.IS_PLAY_STORE) {
             LicenseManager.syncDeviceActivationAsync(this, false, null);
         }
     }
@@ -293,7 +366,14 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                     .show();
         } catch (Throwable ignored) { }
     }
-    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); handle(i); }
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        if (prefs != null && !prefs.getBoolean("terms_privacy_accepted", false)) {
+            setIntent(i);
+            return;
+        }
+        handle(i);
+    }
     @Override protected void onActivityResult(int code, int result, Intent data) {
         if (code == 7 && result == RESULT_OK && data != null && data.getData() != null) tools.picked(data.getData());
         if (code == Ui.REQ_SAVE_TXT && result == RESULT_OK && data != null && data.getData() != null) Ui.onSafResult(this, data.getData());
@@ -389,7 +469,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         tools.article(s);
     }
 
-    private boolean kn() { return prefs.getString("lang", "English").equals("Kannada"); }
+    private boolean kn() { return Ui.isKn(this); }
     private String t(String en, String k) { return kn() ? k : en; }
     private String lang() { return Ui.lang(this); }
     private String voice() { return prefs.getString("voice", "Aoede"); }
@@ -490,7 +570,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         atHome = true;
         LinearLayout box = column();
 
-        // TOP HEADER CARD: Sudeep Developer Photo + Tech Vision Branding
+        // TOP HEADER CARD: Tech Vision Branding
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -498,15 +578,14 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         header.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14));
 
         FrameLayout photoRing = new FrameLayout(this);
-        photoRing.setBackground(Ui.roundStroke(Ui.bgColor(this), 0xFFFFD54F, 2, 48, this));
+        photoRing.setBackground(Ui.roundStroke(0xFF071A2E, 0xFF4FC3F7, 3, 48, this));
         int ringPad = Ui.dp(this, 3);
         photoRing.setPadding(ringPad, ringPad, ringPad, ringPad);
-        ImageView devImg = new ImageView(this);
-        Bitmap circ = circularPhoto(R.drawable.about_photo, Ui.dp(this, 78));
-        if (circ != null) devImg.setImageBitmap(circ);
-        else devImg.setImageResource(R.drawable.about_photo);
-        devImg.setContentDescription(t("Developer Sudeep photo", "ಡೆವಲಪರ್ ಸುದೀಪ್ ಫೋಟೋ"));
-        photoRing.addView(devImg, new FrameLayout.LayoutParams(Ui.dp(this, 78), Ui.dp(this, 78)));
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.ic_tech_vision_logo);
+        logo.setContentDescription(t("Tech Vision glowing AI vision logo", "Tech Vision AI ದೃಷ್ಟಿ ಲೋಗೋ"));
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        photoRing.addView(logo, new FrameLayout.LayoutParams(Ui.dp(this, 78), Ui.dp(this, 78)));
         header.addView(photoRing);
 
         LinearLayout titleCol = new LinearLayout(this);
@@ -1111,6 +1190,28 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         infoCard.addView(tv);
         box.addView(infoCard, pcp);
 
+        LinearLayout missionCard = new LinearLayout(this);
+        missionCard.setOrientation(LinearLayout.VERTICAL);
+        missionCard.setBackground(Ui.roundStroke(0xFF10243A, 0x8864B5F6, 1, 14, this));
+        missionCard.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14));
+        TextView missionTitle = new TextView(this);
+        missionTitle.setText(Ui.localizedString(this, R.string.developer_mission_title, Ui.appLanguage(this)));
+        missionTitle.setTextColor(0xFFFFD54F);
+        missionTitle.setTextSize(Ui.textScale(this, 17));
+        missionTitle.setTypeface(null, Typeface.BOLD);
+        missionCard.addView(missionTitle);
+        TextView missionBody = new TextView(this);
+        missionBody.setText(Ui.localizedString(this, R.string.developer_mission_body, Ui.appLanguage(this)));
+        missionBody.setTextColor(0xFFE0E0E0);
+        missionBody.setTextSize(Ui.textScale(this, 15));
+        missionBody.setLineSpacing(Ui.dp(this, 4), 1.05f);
+        missionBody.setPadding(0, Ui.dp(this, 6), 0, 0);
+        missionCard.addView(missionBody);
+        LinearLayout.LayoutParams missionParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        missionParams.bottomMargin = Ui.dp(this, 12);
+        box.addView(missionCard, missionParams);
+
         styledBtn(box, "📖  " + t("User Guide", "ಯೂಸರ್ ಗೈಡ್ (User Guide)"), 0xFF1565C0, Color.WHITE, 0xFF64B5F6,
                 new Runnable() {
                     public void run() {
@@ -1223,7 +1324,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         "1. Overview\n" +
         "Tech Vision is an assistive app for blind and visually impaired users, committed to protecting user privacy.\n\n" +
         "2. AccessibilityService API Disclosure\n" +
-        "Used solely to read on-screen text and guide users with step-by-step, user-confirmed taps, swipes, and navigation in third-party apps (such as food delivery apps or messaging apps) strictly via explicit user voice commands. It does NOT collect, store, or transmit personal data, passwords, OTPs, or payment details. Floating overlays automatically hide when payment and banking apps are open. Users can disable it anytime in Android Settings.\n\n" +
+        "Used solely for user-started screen reading and explicit voice-command assistance. While Live Assistant is active, current screen content may be sent over an encrypted connection to Google's Gemini AI to generate the requested guidance. Tech Vision does not intentionally save screen content as a file. Never expose passwords, OTPs, or payment details. Floating overlays automatically hide when payment and banking apps are open. Users can disable it anytime in Android Settings.\n\n" +
         "3. Camera & Microphone\n" +
         "Used only in real time when actively triggered by the user for Walking Assistant, Photo Guider, OCR, and voice commands. Live camera frames are not stored on developer servers.\n\n" +
         "4. Data Storage\n" +
@@ -1245,7 +1346,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         "1. ಅವಲೋಕನ\n" +
         "Tech Vision ಅಂಧ ಮತ್ತು ದೃಷ್ಟಿಹೀನ ಬಳಕೆದಾರರಿಗಾಗಿ ವಿನ್ಯಾಸಗೊಳಿಸಲಾದ ಸಹಾಯಕ ಆ್ಯಪ್ ಆಗಿದ್ದು, ಬಳಕೆದಾರರ ಗೌಪ್ಯತೆಯನ್ನು ರಕ್ಷಿಸಲು ಬದ್ಧವಾಗಿದೆ.\n\n" +
         "2. AccessibilityService API ವಿವರ\n" +
-        "ಬಳಕೆದಾರರ ಸ್ಪಷ್ಟ ಧ್ವನಿ ಆದೇಶಗಳ ಮೂಲಕ ಮಾತ್ರ ಸ್ಕ್ರೀನ್ ಮೇಲಿನ ಟೆಕ್ಸ್ಟ್ ಓದಲು ಮತ್ತು ಥರ್ಡ್-ಪಾರ್ಟಿ ಆ್ಯಪ್‌ಗಳಲ್ಲಿ (ಆಹಾರ ವಿತರಣೆ / ಮೆಸೇಜಿಂಗ್ ಆ್ಯಪ್‌ಗಳು) ಟ್ಯಾಪ್, ಸ್ವೈಪ್ ಮತ್ತು ನ್ಯಾವಿಗೇಷನ್ ಸಹಾಯ ಮಾಡಲು ಮಾತ್ರ ಬಳಸಲಾಗುತ್ತದೆ. ವೈಯಕ್ತಿಕ ಡೇಟಾ, ಪಾಸ್‌ವರ್ಡ್, OTP ಅಥವಾ ಬ್ಯಾಂಕಿಂಗ್ ಮಾಹಿತಿಯನ್ನು ಎಂದಿಗೂ ಸಂಗ್ರಹಿಸುವುದಿಲ್ಲ ಅಥವಾ ಕಳುಹಿಸುವುದಿಲ್ಲ. ಪಾವತಿ ಮತ್ತು ಬ್ಯಾಂಕಿಂಗ್ ಆ್ಯಪ್‌ಗಳಲ್ಲಿ ಫ್ಲೋಟಿಂಗ್ ಓವರ್‌ಲೇ ತಾನಾಗಿಯೇ ಹೈಡ್ ಆಗುತ್ತದೆ.\n\n" +
+        "ಬಳಕೆದಾರರು ಆರಂಭಿಸಿದ ಸ್ಕ್ರೀನ್ ರೀಡಿಂಗ್ ಮತ್ತು ಸ್ಪಷ್ಟ ಧ್ವನಿ ಆದೇಶಗಳಿಗೆ ಮಾತ್ರ ಬಳಸಲಾಗುತ್ತದೆ. Live Assistant ಸಕ್ರಿಯವಾಗಿರುವಾಗ, ಕೇಳಿದ ಮಾರ್ಗದರ್ಶನ ನೀಡಲು ಪ್ರಸ್ತುತ ಸ್ಕ್ರೀನ್ ವಿಷಯವನ್ನು ಎನ್‌ಕ್ರಿಪ್ಟ್ ಮಾಡಿದ ಸಂಪರ್ಕದ ಮೂಲಕ Google Gemini AI ಗೆ ಕಳುಹಿಸಬಹುದು. Tech Vision ಸ್ಕ್ರೀನ್ ವಿಷಯವನ್ನು ಫೈಲ್ ಆಗಿ ಉದ್ದೇಶಪೂರ್ವಕವಾಗಿ ಉಳಿಸುವುದಿಲ್ಲ. ಪಾಸ್‌ವರ್ಡ್, OTP ಅಥವಾ ಪಾವತಿ ಮಾಹಿತಿಯನ್ನು ತೋರಿಸಬೇಡಿ. ಪಾವತಿ ಮತ್ತು ಬ್ಯಾಂಕಿಂಗ್ ಆ್ಯಪ್‌ಗಳಲ್ಲಿ ಫ್ಲೋಟಿಂಗ್ ಓವರ್‌ಲೇ ತಾನಾಗಿಯೇ ಹೈಡ್ ಆಗುತ್ತದೆ.\n\n" +
         "3. ಕ್ಯಾಮೆರಾ & ಮೈಕ್ರೋಫೋನ್\n" +
         "ವಾಕಿಂಗ್ ಅಸಿಸ್ಟೆಂಟ್, ಫೋಟೋ ಗೈಡರ್, OCR ಮತ್ತು ಧ್ವನಿ ಆದೇಶಗಳನ್ನು ನೀವು ಬಳಸಿದಾಗ ಮಾತ್ರ ನೈಜ ಸಮಯದಲ್ಲಿ ಬಳಸಲಾಗುತ್ತದೆ. ಲೈವ್ ಕ್ಯಾಮೆರಾ ಫ್ರೇಮ್‌ಗಳನ್ನು ಡೆವಲಪರ್ ಸರ್ವರ್‌ನಲ್ಲಿ ಉಳಿಸಲಾಗುವುದಿಲ್ಲ.\n\n" +
         "4. ಡೇಟಾ ಸಂಗ್ರಹಣೆ\n" +
@@ -1303,8 +1404,14 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         });
 
         sectionLabel(box, t("GENERAL & VOICE", "ಸಾಮಾನ್ಯ ಮತ್ತು ಧ್ವನಿ"));
-        iconItem(box, R.drawable.ic_search, "Language: " + Ui.langDisplay(this), "ಭಾಷೆ: " + Ui.langDisplay(this),
-                new Runnable() { public void run() { Ui.pickLanguageDialog(Main.this, new Runnable() { public void run() { settings(); } }); } });
+        iconItem(box, R.drawable.ic_search, "App Language: " + Ui.appLangDisplay(this), "ಆ್ಯಪ್ ಭಾಷೆ: " + Ui.appLangDisplay(this),
+                new Runnable() { public void run() { Ui.pickLanguageDialog(Main.this, new Runnable() { public void run() { recreate(); } }); } });
+        iconItem(box, R.drawable.ic_volume, "AI / Spoken Output Language: " + Ui.langDisplay(this),
+                "AI / ಧ್ವನಿ ಉತ್ತರದ ಭಾಷೆ: " + Ui.langDisplay(this),
+                new Runnable() { public void run() { Ui.pickOutputLanguageDialog(Main.this, new Runnable() { public void run() { settings(); } }); } });
+        sectionLabel(box, t("DEVICE COMPATIBILITY", "ಡಿವೈಸ್ ಹೊಂದಾಣಿಕೆ"));
+        iconItem(box, R.drawable.ic_settings, "Background operation help",
+                "ಬ್ಯಾಕ್‌ಗ್ರೌಂಡ್ ಕಾರ್ಯಾಚರಣೆ ಸಹಾಯ", new Runnable() { public void run() { backgroundOperationHelp(); } });
         if (FlavorConfig.IS_PLAY_STORE) {
             sectionLabel(box, t("GOOGLE GEMINI API KEY (100% FREE MODE)", "GOOGLE GEMINI API KEY (100% ಉಚಿತ ಮೋಡ್)"));
             boolean hasKey = LicenseManager.hasOwnApiKey(this);
@@ -1472,6 +1579,23 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         pageWithClose(box, t("Close Settings", "ಸೆಟ್ಟಿಂಗ್ಸ್ ಕ್ಲೋಸ್"), new Runnable() {
             public void run() { home(); }
         });
+    }
+
+    private void backgroundOperationHelp() {
+        String message = t(
+                "Some phones may pause camera, microphone, or Live Assistant work when battery restrictions are enabled. If a feature stops in the background, open this app's system settings and look for Battery, Background activity, or Auto-start controls. On Vivo, Oppo, Xiaomi/Redmi, Samsung, OnePlus, and Motorola, names and locations vary by OS version. Change only settings you understand; Android or the manufacturer may still stop background work.",
+                "ಕೆಲವು ಫೋನ್‌ಗಳಲ್ಲಿ ಬ್ಯಾಟರಿ ನಿರ್ಬಂಧಗಳು ಆನ್ ಇದ್ದರೆ ಕ್ಯಾಮೆರಾ, ಮೈಕ್ರೋಫೋನ್ ಅಥವಾ Live Assistant ಕೆಲಸ ನಿಲ್ಲಬಹುದು. ಬ್ಯಾಕ್‌ಗ್ರೌಂಡ್‌ನಲ್ಲಿ ಫೀಚರ್ ನಿಂತರೆ, ಈ ಆ್ಯಪ್‌ನ ಸಿಸ್ಟಮ್ ಸೆಟ್ಟಿಂಗ್ಸ್ ತೆರೆಯಿರಿ ಮತ್ತು Battery, Background activity ಅಥವಾ Auto-start ಆಯ್ಕೆಗಳನ್ನು ನೋಡಿ. Vivo, Oppo, Xiaomi/Redmi, Samsung, OnePlus ಮತ್ತು Motorola ಫೋನ್‌ಗಳಲ್ಲಿ ಹೆಸರು ಮತ್ತು ಸ್ಥಳ OS ಆವೃತ್ತಿಗೆ ಅನುಗುಣವಾಗಿ ಬದಲಾಗುತ್ತದೆ. ತಿಳಿದಿರುವ ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಮಾತ್ರ ಬದಲಿಸಿ; Android ಅಥವಾ ತಯಾರಕರು ಬ್ಯಾಕ್‌ಗ್ರೌಂಡ್ ಕೆಲಸವನ್ನು ಇನ್ನೂ ನಿಲ್ಲಿಸಬಹುದು.");
+        new AlertDialog.Builder(this)
+                .setTitle(t("Background Operation", "ಬ್ಯಾಕ್‌ಗ್ರೌಂಡ್ ಕಾರ್ಯಾಚರಣೆ"))
+                .setMessage(message)
+                .setPositiveButton(t("Open App Info", "ಆ್ಯಪ್ ಮಾಹಿತಿ ತೆರೆಯಿರಿ"), new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface dialog, int which) {
+                        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + getPackageName())));
+                    }
+                })
+                .setNegativeButton(t("Close", "ಕ್ಲೋಸ್"), null)
+                .show();
     }
 
     /** Dedicated UPI Payment / Donation screen inside Settings (PhonePe, GPay, Paytm, BHIM). */
@@ -2054,19 +2178,43 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
             p.setPreviewSize(best.width, best.height);
             if (p.getSupportedFocusModes().contains("continuous-picture")) p.setFocusMode("continuous-picture");
             camera.setParameters(p);
-            texture = new SurfaceTexture(10);
-            camera.setPreviewTexture(texture);
-            camera.startPreview();
         } catch (Exception e) { stopCamera(); say("Camera did not open: " + e.getMessage()); return; }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        LinearLayout box = new LinearLayout(this);
-        box.setGravity(Gravity.BOTTOM | Gravity.END);
-        box.setFitsSystemWindows(true);
-        box.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 14));
-        box.addView(Ui.closeButton(this, t("✕ Close camera", "✕ ಕ್ಯಾಮೆರಾ ಕ್ಲೋಸ್"),
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        cameraPreview = new SurfaceView(this);
+        cameraPreview.setContentDescription(t("Live camera preview", "ಲೈವ್ ಕ್ಯಾಮೆರಾ ಪೂರ್ವವೀಕ್ಷಣೆ"));
+        cameraPreview.getHolder().addCallback(new SurfaceHolder.Callback() {
+            public void surfaceCreated(SurfaceHolder holder) {
+                if (camera == null) return;
+                try {
+                    camera.setPreviewDisplay(holder);
+                    camera.startPreview();
+                } catch (IOException e) {
+                    stopCamera();
+                    say("Camera preview could not start: " + e.getMessage());
+                }
+            }
+            public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) { }
+            public void surfaceDestroyed(SurfaceHolder holder) {
+                if (camera != null) {
+                    try { camera.stopPreview(); } catch (Throwable ignored) { }
+                }
+            }
+        });
+        root.addView(cameraPreview, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout controls = new LinearLayout(this);
+        controls.setGravity(Gravity.BOTTOM | Gravity.END);
+        controls.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 14));
+        controls.setBackgroundColor(0x66000000);
+        controls.addView(Ui.closeButton(this, t("✕ Close camera", "✕ ಕ್ಯಾಮೆರಾ ಕ್ಲೋಸ್"),
                 t("Close camera", "ಕ್ಯಾಮೆರಾ ಕ್ಲೋಸ್"),
                 new Runnable() { public void run() { stopCamera(); home(); } }));
-        setContentView(box);
+        FrameLayout.LayoutParams controlParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        root.addView(controls, controlParams);
+        setContentView(root);
         String rules = see
                 ? "You are the user's own human eyes. Speak " + lang() + ". "
                 + "Look ONLY at the live camera view RIGHT NOW. "
@@ -2107,8 +2255,13 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         ((SensorManager) getSystemService(SENSOR_SERVICE)).unregisterListener(this);
         if (walk != null) walk.close();
         walk = null;
-        if (camera != null) { camera.setOneShotPreviewCallback(null); camera.release(); }
+        Camera oldCamera = camera;
         camera = null;
+        cameraPreview = null;
+        if (oldCamera != null) {
+            try { oldCamera.setOneShotPreviewCallback(null); oldCamera.stopPreview(); } catch (Throwable ignored) { }
+            oldCamera.release();
+        }
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
     @Override protected void onStop() {

@@ -3,4 +3,12 @@
     <string name="app_name">Tech Vision</string>
     <string name="about">ಧ್ವನಿ ಮೂಲಕ ಕೇಳಿದಾಗ Tech Vision Live Assistant ಸ್ಕ್ರೀನ್ ಓದಲು, ಬಟನ್ ಒತ್ತಲು ಮತ್ತು ಎಡಿಟ್ ಬಾಕ್ಸ್‌ನಲ್ಲಿ ನೇರವಾಗಿ ಟೈಪ್ ಮಾಡಲು ಸಹಾಯ ಮಾಡುತ್ತದೆ. ಲೈವ್ ಅಸಿಸ್ಟೆಂಟ್ ಸಕ್ರಿಯವಾಗಿರುವಾಗ ಮಾತ್ರ ಸ್ಕ್ರೀನ್ ಟೆಕ್ಸ್ಟ್ ಬಳಸಲಾಗುತ್ತದೆ.</string>
     <string name="accessibility_service_description">ದೃಷ್ಟಿ ವಿಕಲಚೇತನರು ಮತ್ತು PwD ಬಳಕೆದಾರರಿಗೆ ಸ್ಕ್ರೀನ್ ಮೇಲಿನ ವಿಷಯವನ್ನು ಓದಿ ಹೇಳಲು, ಬಟನ್/ಅಂಶಗಳನ್ನು ವಿವರಿಸಲು ಮತ್ತು ಧ್ವನಿ ಆಜ್ಞೆಗಳ ಮೂಲಕ ಆ್ಯಪ್‌ಗಳನ್ನು ನ್ಯಾವಿಗೇಟ್ ಮಾಡಲು ಮಾತ್ರ Tech Vision Android AccessibilityService API ಬಳಸುತ್ತದೆ. ಯಾವುದೇ ಪಾಸ್‌ವರ್ಡ್‌ಗಳು ಅಥವಾ ಹಿನ್ನೆಲೆ ಡೇಟಾವನ್ನು ಸಂಗ್ರಹಿಸುವುದಿಲ್ಲ.</string>
+    <string name="terms_gate_title">ನಿಯಮಗಳು ಮತ್ತು ಷರತ್ತುಗಳು ಹಾಗೂ ಗೌಪ್ಯತಾ ನೀತಿ</string>
+    <string name="terms_gate_description">Tech Vision ಬಳಸುವ ಮೊದಲು ನಿಯಮಗಳು ಮತ್ತು ಷರತ್ತುಗಳು ಹಾಗೂ ಗೌಪ್ಯತಾ ನೀತಿಯನ್ನು ಪರಿಶೀಲಿಸಿ. ನೀವು ಆಯ್ಕೆಮಾಡುವ ಸಹಾಯಕ ವೈಶಿಷ್ಟ್ಯಗಳಿಗಾಗಿ ಮಾತ್ರ ಕ್ಯಾಮೆರಾ, ಮೈಕ್ರೋಫೋನ್ ಮತ್ತು ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ವೈಶಿಷ್ಟ್ಯಗಳನ್ನು ಬಳಸಲಾಗುತ್ತದೆ.</string>
+    <string name="privacy_policy_link">ಗೌಪ್ಯತಾ ನೀತಿ ಓದಿ</string>
+    <string name="terms_conditions_link">ನಿಯಮಗಳು ಮತ್ತು ಷರತ್ತುಗಳನ್ನು ಓದಿ</string>
+    <string name="terms_gate_checkbox">ನಾನು ನಿಯಮಗಳು ಮತ್ತು ಷರತ್ತುಗಳು ಹಾಗೂ ಗೌಪ್ಯತಾ ನೀತಿಯನ್ನು ಓದಿ ಒಪ್ಪುತ್ತೇನೆ.</string>
+    <string name="terms_gate_agree">ಒಪ್ಪಿ ಮುಂದುವರಿಯಿರಿ</string>
+    <string name="developer_mission_title">ನಾನು Tech Vision ಏಕೆ ನಿರ್ಮಿಸಿದೆ (ಡೆವಲಪರ್‌ನ ಧ್ಯೇಯ)</string>
+    <string name="developer_mission_body">ನಾನು ಸುದೀಪಾ ಕೆ ಎಂ (ಕನ್ನಡ ಟೆಕ್ ವಿಷನ್), ದೃಷ್ಟಿಹೀನ ವ್ಯಕ್ತಿ. ಅಂಧರು ಮತ್ತು ದೃಷ್ಟಿಹೀನರು ಹೆಚ್ಚು ಸ್ವತಂತ್ರವಾಗಿ ಬದುಕಲು ಸಹಾಯವಾಗಲೆಂದು Tech Vision ನಿರ್ಮಿಸಿದೆ. ಸ್ವತಂತ್ರ ಡೆವಲಪರ್ ಆಗಿ, ನಿಮ್ಮ ಪ್ರತಿಕ್ರಿಯೆಯ ಆಧಾರದ ಮೇಲೆ ದೋಷಗಳನ್ನು ಸರಿಪಡಿಸಲು ಮತ್ತು ಮುಂದಿನ ನವೀಕರಣಗಳಲ್ಲಿ ಆ್ಯಪ್ ಸುಧಾರಿಸಲು ಸಕ್ರಿಯವಾಗಿ ಕೆಲಸ ಮಾಡುತ್ತೇನೆ.</string>
 </resources>
