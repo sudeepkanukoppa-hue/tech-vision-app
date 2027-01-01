@@ -413,9 +413,19 @@ public class Assist extends AccessibilityService {
                 }
                 throw new IOException(String.valueOf(status));
             }
+            long trialSessionMs = LicenseManager.PLAY_TRIAL_WS_SESSION_MS;
             String line;
-            while ((line = inp.readLine()) != null && line.length() > 0) { }
+            while ((line = inp.readLine()) != null && line.length() > 0) {
+                String header = line.toLowerCase(java.util.Locale.US);
+                if (usePlayTrial && header.startsWith("x-trial-session-seconds:")) {
+                    try {
+                        long seconds = Long.parseLong(line.substring(line.indexOf(':') + 1).trim());
+                        if (seconds > 0) trialSessionMs = seconds * 1000L;
+                    } catch (NumberFormatException ignored) { }
+                }
+            }
             if (usePlayTrial) {
+                final long capMs = trialSessionMs;
                 ui.postDelayed(new Runnable() {
                     public void run() {
                         if (session == s && !s.stop.get()) {
@@ -423,7 +433,7 @@ public class Assist extends AccessibilityService {
                             LicenseManager.promptForGeminiApiKey(Assist.this);
                         }
                     }
-                }, LicenseManager.PLAY_TRIAL_WS_SESSION_MS);
+                }, capMs);
             }
 
             // Exact setup matching the fast Lua Live Assistant

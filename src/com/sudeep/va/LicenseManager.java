@@ -40,8 +40,8 @@ final class LicenseManager {
     static final String MSG_TRIAL_EXPIRED_EN = "Your 5-minute free trial has ended. Please enter your own Google Gemini API Key to continue free unlimited use.";
     static final String MSG_DAILY_LIMIT_KN = "ಇಂದಿನ ಉಚಿತ ಟ್ರಯಲ್ ಮಿತಿ ಮುಗಿದಿದೆ. ದಯವಿಟ್ಟು ನಿಮ್ಮದೇ Google Gemini API Key ಎಂಟ್ರಿ ಮಾಡಿ ಅಥವಾ ನಾಳೆ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.";
     static final String MSG_DAILY_LIMIT_EN = "Today's free trial limit is reached. Please enter your own Google Gemini API Key or try again tomorrow.";
-    static final String MSG_TRIAL_SESSION_PAUSED_KN = "60 ಸೆಕೆಂಡ್‌ಗಳ ಉಚಿತ ಲೈವ್ ಸೆಷನ್ ಮುಗಿದಿದೆ. ಮಿತಿಯಿಲ್ಲದೆ ಮುಂದುವರಿಸಲು ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ನಿಮ್ಮದೇ Google Gemini API Key ಎಂಟ್ರಿ ಮಾಡಿ, ಅಥವಾ ಉಳಿದ ಟ್ರಯಲ್ ಸಮಯಕ್ಕೆ ಮತ್ತೆ ಪ್ರಾರಂಭಿಸಿ.";
-    static final String MSG_TRIAL_SESSION_PAUSED_EN = "Your 60-second free trial Live session has ended. Enter your own Google Gemini API Key in Settings to continue without a session limit, or start another session with your remaining trial time.";
+    static final String MSG_TRIAL_SESSION_PAUSED_KN = "ನಿಮ್ಮ ಉಚಿತ ಟ್ರಯಲ್ Live ಸೆಷನ್ ಸಮಯ ಮುಗಿದಿದೆ. ಮಿತಿಯಿಲ್ಲದೆ ಮುಂದುವರಿಸಲು ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ನಿಮ್ಮದೇ Google Gemini API Key ಎಂಟ್ರಿ ಮಾಡಿ, ಅಥವಾ ಉಳಿದ ಟ್ರಯಲ್ ಸಮಯಕ್ಕೆ ಮತ್ತೆ ಪ್ರಾರಂಭಿಸಿ.";
+    static final String MSG_TRIAL_SESSION_PAUSED_EN = "Your free trial Live session has ended. Enter your own Google Gemini API Key in Settings to continue without a session limit, or start another session with your remaining trial time.";
     static final String MSG_DEVICE_LOCKED_KN = "ಈ ಲೈಸೆನ್ಸ್ ಕೀ ಈಗಾಗಲೇ ಬೇರೆ ಫೋನ್‌ನಲ್ಲಿ ಆಕ್ಟಿವೇಟ್ ಆಗಿದೆ";
     static final String MSG_DEVICE_LOCKED_EN = "This license key is already activated on another phone";
     static final String MSG_PAUSED_KN = "ನಿಮ್ಮ ಸಬ್ಸ್ಕ್ರಿಪ್ಷನ್ ತಾತ್ಕಾಲಿಕವಾಗಿ ನಿಲ್ಲಿಸಲಾಗಿದೆ (Paused). ದಯವಿಟ್ಟು ಬೆಂಬಲವನ್ನು ಸಂಪರ್ಕಿಸಿ.";
@@ -151,10 +151,16 @@ final class LicenseManager {
 
     static boolean checkAndHandleTrialError(final Context context, int httpCode, String errorBody) {
         if (!FlavorConfig.USE_PLAY_BYOK || context == null || hasOwnApiKey(context)) return false;
-        String low = errorBody == null ? "" : errorBody.toLowerCase(Locale.US);
-        boolean isDaily = low.contains("daily_limit_reached");
-        boolean isExpired = low.contains("trial_expired");
-        if (!isDaily && !isExpired && httpCode != 429 && httpCode != 402) return false;
+        String status = "";
+        String error = "";
+        try {
+            org.json.JSONObject body = new org.json.JSONObject(errorBody == null ? "" : errorBody);
+            status = body.optString("status", "").toLowerCase(Locale.US);
+            error = body.optString("error", "").toLowerCase(Locale.US);
+        } catch (org.json.JSONException ignored) { }
+        boolean isDaily = "daily_limit_reached".equals(status) || "daily_limit_reached".equals(error);
+        boolean isExpired = "trial_expired".equals(status) || "trial_expired".equals(error);
+        if (!isDaily && !isExpired) return false;
 
         final String reason = isDaily ? "daily_limit_reached" : "trial_expired";
         final Context appCtx = context.getApplicationContext();

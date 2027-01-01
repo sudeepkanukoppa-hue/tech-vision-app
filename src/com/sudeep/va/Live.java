@@ -387,11 +387,21 @@ class Live {
             }
             throw new IOException(String.valueOf(status));
         }
+        long trialSessionMs = LicenseManager.PLAY_TRIAL_WS_SESSION_MS;
         String line;
-        while ((line = in.readLine()) != null && line.length() > 0) { }
+        while ((line = in.readLine()) != null && line.length() > 0) {
+            String header = line.toLowerCase(java.util.Locale.US);
+            if (usePlayTrial && header.startsWith("x-trial-session-seconds:")) {
+                try {
+                    long seconds = Long.parseLong(line.substring(line.indexOf(':') + 1).trim());
+                    if (seconds > 0) trialSessionMs = seconds * 1000L;
+                } catch (NumberFormatException ignored) { }
+            }
+        }
         if (usePlayTrial) {
             final android.content.Context capCtx = ctx;
             final SSLSocket capSocket = socket;
+            final long capMs = trialSessionMs;
             ui.postDelayed(new Runnable() {
                 public void run() {
                     if (open && socket == capSocket) {
@@ -399,7 +409,7 @@ class Live {
                         LicenseManager.promptForGeminiApiKey(capCtx);
                     }
                 }
-            }, LicenseManager.PLAY_TRIAL_WS_SESSION_MS);
+            }, capMs);
         }
 
         JSONObject setup = new JSONObject()

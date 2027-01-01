@@ -163,7 +163,7 @@ export default {
       if (!cfg.enabled) {
         return json({ available: false, reason: "daily_limit_reached", limit_seconds: cfg.durationSeconds }, 200);
       }
-      if (!env.TECH_VISION_KV && !env.FIREBASE_DATABASE_URL) {
+      if (!env.FIREBASE_DATABASE_URL) {
         return json({ available: false, reason: "trial_storage_unavailable" }, 503);
       }
       const today = utcDateKey();
@@ -198,7 +198,10 @@ export default {
     }
 
     const userApiKey = String(request.headers.get("X-User-Api-Key") || "").trim();
-    if (userApiKey && isAllowedTrialPath(url.pathname)) {
+    if (userApiKey) {
+      if (!isAllowedTrialRequest(request, url)) {
+        return json({ error: "forbidden_path", message: "Endpoint is not available through this proxy" }, 403);
+      }
       return handleByokRequest(request, url, userApiKey);
     }
 
@@ -335,9 +338,13 @@ function isValidTrialDeviceId(devId) {
   return /^[a-zA-Z0-9_-]{8,64}$/.test(String(devId || ""));
 }
 
-function isAllowedTrialPath(pathname) {
-  return pathname.startsWith("/v1beta/models/") ||
-         pathname.startsWith("/ws/google.ai.generativelanguage.");
+function isAllowedTrialRequest(request, url) {
+  if (url.pathname === "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent") {
+    return request.method === "GET" &&
+      String(request.headers.get("Upgrade") || "").toLowerCase() === "websocket";
+  }
+  return request.method === "POST" &&
+    /^\/v1beta\/models\/[A-Za-z0-9._-]+:generateContent$/.test(url.pathname);
 }
 
 function utcDateKey() {
@@ -378,22 +385,137 @@ function relayWithTimeLimit(upstreamResponse, seconds) {
   };
   pipe(upstream, server);
   pipe(server, upstream);
-  return new Response(null, { status: 101, webSocket: client });
+  return new Response(null, {
+    status: 101,
+    webSocket: client,
+    headers: { "X-Trial-Session-Seconds": String(seconds) }
+  });
+}
+
+async function firebaseTransaction(env, path, update) {
+  const dbBase = String(env.FIREBASE_DATABASE_URL || "").replace(/\/+$/, "");
+  if (!dbBase) throw new Error("FIREBASE_DATABASE_URL is not configured");
+  let url = `${dbBase}${path}`;
+  const token = await getFirebaseAccessToken(env);
+  if (token) url += `?access_token=${encodeURIComponent(token)}`;
+
+  for (let attempt = 0; attempt < 64; attempt++) {
+    const read = await fetch(url, { headers: { "X-Firebase-ETag": "true" } });
+    if (!read.ok) throw new Error(`Firebase transaction read failed: HTTP ${read.status}`);
+    const etag = read.headers.get("ETag");
+    if (!etag) throw new Error("Firebase did not return an ETag for a trial transaction");
+    const change = update(await read.json());
+    if (!change.write) return { committed: false, result: change.result };
+
+    const write = await fetch(url, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", "If-Match": etag },
+      body: JSON.stringify(change.value)
+    });
+    if (write.status === 412) {
+      await new Promise(resolve => setTimeout(resolve, 2 + Math.floor(Math.random() * 8)));
+      continue;
+    }
+    if (!write.ok) throw new Error(`Firebase transaction write failed: HTTP ${write.status}`);
+    return { committed: true, result: change.result };
+  }
+  throw new Error("Firebase trial transaction contention exceeded retry limit");
+}
+
+async function reserveTrialCounter(env, path, limit) {
+  const transaction = await firebaseTransaction(env, path, current => {
+    const count = Math.max(0, Number(current) || 0);
+    if (count >= limit) return { write: false, result: { allowed: false, count } };
+    return { write: true, value: count + 1, result: { allowed: true, count: count + 1 } };
+  });
+  return transaction.result;
+}
+
+async function changeTrialCounter(env, path, delta) {
+  await firebaseTransaction(env, path, current => ({
+    write: true,
+    value: Math.max(0, (Number(current) || 0) + delta)
+  }));
+}
+
+async function reserveTrialDevice(env, devId, cfg, nowSec, isWs, wsChargeSeconds) {
+  const path = `/trial_devices/${encodeURIComponent(devId)}.json`;
+  const transaction = await firebaseTransaction(env, path, current => {
+    const record = current || {};
+    const usedSec = Math.max(0, Number(record.used_seconds) || 0);
+    const requestsUsed = Math.max(0, Number(record.requests_used) || 0);
+    if (usedSec >= cfg.durationSeconds || requestsUsed >= cfg.maxRequestsPerDevice) {
+      return {
+        write: false,
+        result: { allowed: false, reason: "trial_expired", record }
+      };
+    }
+
+    const lastUsedAt = Number(record.last_used_at) || 0;
+    const remainingBefore = cfg.durationSeconds - usedSec;
+    const addSec = isWs
+      ? Math.min(remainingBefore, wsChargeSeconds)
+      : lastUsedAt > 0 && nowSec >= lastUsedAt && nowSec - lastUsedAt <= 60
+        ? Math.max(3, Math.min(30, nowSec - lastUsedAt))
+        : 5;
+    const updated = {
+      device_id: devId,
+      used_seconds: Math.min(cfg.durationSeconds, usedSec + addSec),
+      requests_used: requestsUsed + 1,
+      first_used_at: Number(record.first_used_at) || nowSec,
+      last_used_at: nowSec
+    };
+    return {
+      write: true,
+      value: updated,
+      result: {
+        allowed: true,
+        record: updated,
+        addSec,
+        remainingSec: Math.max(0, cfg.durationSeconds - updated.used_seconds),
+        remainingReq: Math.max(0, cfg.maxRequestsPerDevice - updated.requests_used)
+      }
+    };
+  });
+  return transaction.result;
+}
+
+function dailyTrialLimitResponse(cfg) {
+  return json({
+    error: "daily_limit_reached",
+    status: "daily_limit_reached",
+    message: "Daily free trial capacity reached. Please enter your own Google Gemini API key in Settings or try again tomorrow.",
+    daily_limit: cfg.dailyGlobalLimit
+  }, 429);
+}
+
+function trialExpiredResponse(cfg, record) {
+  const usedSec = Math.max(0, Number(record && record.used_seconds) || 0);
+  const requestsUsed = Math.max(0, Number(record && record.requests_used) || 0);
+  return json({
+    error: "trial_expired",
+    status: "trial_expired",
+    message: "Your 5-minute free trial has ended. Please enter your own Google Gemini API key in Settings to continue free unlimited use.",
+    used_seconds: usedSec,
+    limit_seconds: cfg.durationSeconds,
+    requests_used: requestsUsed,
+    request_limit: cfg.maxRequestsPerDevice
+  }, 429);
 }
 
 async function handlePlayTrialRequest(request, env, url, devId) {
   if (!isValidTrialDeviceId(devId)) {
     return json({ error: "invalid_device_id", message: "Valid X-Device-ID required" }, 400);
   }
-  if (!isAllowedTrialPath(url.pathname)) {
+  if (!isAllowedTrialRequest(request, url)) {
     return json({ error: "forbidden_path", message: "Endpoint not available in free trial mode" }, 403);
   }
   if (!env.GEMINI_API_KEY) {
     return json({ error: "server_misconfigured", message: "Trial service unavailable" }, 503);
   }
-  if (!env.TECH_VISION_KV && !env.FIREBASE_DATABASE_URL) {
-    // Fail closed so missing persistence can never expose the owner's API key
-    return json({ error: "trial_storage_unavailable", message: "Free trial storage is not configured" }, 503);
+  if (!env.FIREBASE_DATABASE_URL) {
+    // Firebase ETag transactions are required to enforce quotas under concurrency.
+    return json({ error: "trial_storage_unavailable", message: "Atomic free trial storage is not configured" }, 503);
   }
 
   const cfg = getTrialConfig(env);
@@ -416,68 +538,36 @@ async function handlePlayTrialRequest(request, env, url, devId) {
 
   const today = utcDateKey();
   const ipHash = await hashIp(request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For"));
-  const [rec, dailyCount, ipCount] = await Promise.all([
-    getTrialDeviceRecord(env, devId),
-    getDailyTrialCount(env, today),
-    getIpDailyTrialCount(env, today, ipHash)
-  ]);
-
-  const usedSec = Number((rec && rec.used_seconds) || 0);
-  const reqUsed = Number((rec && rec.requests_used) || 0);
-  const firstUsedAt = Number((rec && rec.first_used_at) || 0);
-  const lastUsedAt = Number((rec && rec.last_used_at) || 0);
-
-  if (usedSec >= cfg.durationSeconds || reqUsed >= cfg.maxRequestsPerDevice) {
-    return json({
-      error: "trial_expired",
-      status: "trial_expired",
-      message: "Your 5-minute free trial has ended. Please enter your own Google Gemini API key in Settings to continue free unlimited use.",
-      used_seconds: usedSec,
-      limit_seconds: cfg.durationSeconds,
-      requests_used: reqUsed,
-      request_limit: cfg.maxRequestsPerDevice
-    }, 429);
-  }
-
-  if (dailyCount >= cfg.dailyGlobalLimit || ipCount >= cfg.dailyPerIpLimit) {
-    return json({
-      error: "daily_limit_reached",
-      status: "daily_limit_reached",
-      message: "Daily free trial capacity reached. Please enter your own Google Gemini API key in Settings or try again tomorrow.",
-      daily_limit: cfg.dailyGlobalLimit
-    }, 429);
-  }
-
   const nowSec = Math.floor(Date.now() / 1000);
   const isWs = url.pathname.startsWith("/ws/");
-  const remainingBefore = Math.max(0, cfg.durationSeconds - usedSec);
-  let addSec;
-  if (isWs) {
-    addSec = Math.max(10, Math.min(remainingBefore, cfg.wsChargeSeconds));
-  } else if (lastUsedAt > 0 && nowSec >= lastUsedAt && (nowSec - lastUsedAt) <= 60) {
-    addSec = Math.max(3, Math.min(30, nowSec - lastUsedAt));
-  } else {
-    addSec = 5;
+  const globalPath = `/trial_daily/${encodeURIComponent(today)}/count.json`;
+  const ipPath = `/trial_daily/${encodeURIComponent(today)}/ips/${encodeURIComponent(ipHash)}.json`;
+  const globalReservation = await reserveTrialCounter(env, globalPath, cfg.dailyGlobalLimit);
+  if (!globalReservation.allowed) return dailyTrialLimitResponse(cfg);
+
+  const ipReservation = await reserveTrialCounter(env, ipPath, cfg.dailyPerIpLimit);
+  if (!ipReservation.allowed) {
+    await changeTrialCounter(env, globalPath, -1);
+    return dailyTrialLimitResponse(cfg);
   }
 
-  const newUsedSec = Math.min(cfg.durationSeconds, usedSec + addSec);
-  const newReqUsed = reqUsed + 1;
-  const remainingSec = Math.max(0, cfg.durationSeconds - newUsedSec);
-  const remainingReq = Math.max(0, cfg.maxRequestsPerDevice - newReqUsed);
+  const deviceReservation = await reserveTrialDevice(
+    env, devId, cfg, nowSec, isWs, cfg.wsChargeSeconds
+  );
+  if (!deviceReservation.allowed) {
+    await Promise.all([
+      changeTrialCounter(env, ipPath, -1),
+      changeTrialCounter(env, globalPath, -1)
+    ]);
+    if (deviceReservation.reason === "daily_limit_reached") return dailyTrialLimitResponse(cfg);
+    return trialExpiredResponse(cfg, deviceReservation.record);
+  }
 
-  const updatedRec = {
-    device_id: devId,
-    used_seconds: newUsedSec,
-    requests_used: newReqUsed,
-    first_used_at: firstUsedAt || nowSec,
-    last_used_at: nowSec
-  };
-
-  // Persist usage BEFORE proxying to prevent concurrent-request bypass
+  const { record: updatedRec, addSec, remainingSec, remainingReq } = deviceReservation;
   await Promise.all([
     saveTrialDeviceRecord(env, updatedRec),
-    saveDailyTrialCount(env, today, dailyCount + 1),
-    saveIpDailyTrialCount(env, today, ipHash, ipCount + 1)
+    saveDailyTrialCount(env, today, globalReservation.count),
+    saveIpDailyTrialCount(env, today, ipHash, ipReservation.count)
   ]);
 
   // WebSocket BidiGenerateContent proxy (do not mutate 101 headers)
@@ -514,90 +604,63 @@ async function handlePlayTrialRequest(request, env, url, devId) {
 }
 
 async function getTrialDeviceRecord(env, deviceId) {
+  if (env.FIREBASE_DATABASE_URL) {
+    return await fbFetch(env, `/trial_devices/${encodeURIComponent(deviceId)}.json`);
+  }
   if (env.TECH_VISION_KV) {
     try {
       const kvVal = await env.TECH_VISION_KV.get(`trial_device:${deviceId}`, { type: "json" });
       if (kvVal) return kvVal;
     } catch (_) { /* fall through to Firebase */ }
   }
-  if (env.FIREBASE_DATABASE_URL) {
-    try {
-      return await fbFetch(env, `/trial_devices/${encodeURIComponent(deviceId)}.json`);
-    } catch (_) {
-      return null;
-    }
-  }
   return null;
 }
 
 async function saveTrialDeviceRecord(env, record) {
   const deviceId = cleanDeviceId(record.device_id);
-  const writes = [];
   if (env.TECH_VISION_KV) {
-    writes.push(env.TECH_VISION_KV.put(`trial_device:${deviceId}`, JSON.stringify(record)));
+    await env.TECH_VISION_KV.put(`trial_device:${deviceId}`, JSON.stringify(record));
   }
-  if (env.FIREBASE_DATABASE_URL) {
-    writes.push(fbFetch(env, `/trial_devices/${encodeURIComponent(deviceId)}.json`, "PUT", record));
-  }
-  await Promise.all(writes);
 }
 
 async function getDailyTrialCount(env, dateKey) {
+  if (env.FIREBASE_DATABASE_URL) {
+    const val = await fbFetch(env, `/trial_daily/${encodeURIComponent(dateKey)}/count.json`);
+    return Math.max(0, Number(val) || 0);
+  }
   if (env.TECH_VISION_KV) {
     try {
       const val = await env.TECH_VISION_KV.get(`trial_daily:${dateKey}`);
       if (val !== null) return Math.max(0, parseInt(val, 10) || 0);
     } catch (_) { /* fall through */ }
   }
-  if (env.FIREBASE_DATABASE_URL) {
-    try {
-      const val = await fbFetch(env, `/trial_daily/${encodeURIComponent(dateKey)}/count.json`);
-      return Math.max(0, Number(val) || 0);
-    } catch (_) {
-      return 0;
-    }
-  }
   return 0;
 }
 
 async function saveDailyTrialCount(env, dateKey, newCount) {
-  const writes = [];
   if (env.TECH_VISION_KV) {
-    writes.push(env.TECH_VISION_KV.put(`trial_daily:${dateKey}`, String(newCount), { expirationTtl: 172800 }));
+    await env.TECH_VISION_KV.put(`trial_daily:${dateKey}`, String(newCount), { expirationTtl: 172800 });
   }
-  if (env.FIREBASE_DATABASE_URL) {
-    writes.push(fbFetch(env, `/trial_daily/${encodeURIComponent(dateKey)}/count.json`, "PUT", newCount));
-  }
-  await Promise.all(writes);
 }
 
 async function getIpDailyTrialCount(env, dateKey, ipHash) {
+  if (env.FIREBASE_DATABASE_URL) {
+    const val = await fbFetch(env, `/trial_daily/${encodeURIComponent(dateKey)}/ips/${encodeURIComponent(ipHash)}.json`);
+    return Math.max(0, Number(val) || 0);
+  }
   if (env.TECH_VISION_KV) {
     try {
       const val = await env.TECH_VISION_KV.get(`trial_daily_ip:${dateKey}:${ipHash}`);
       if (val !== null) return Math.max(0, parseInt(val, 10) || 0);
     } catch (_) { /* fall through */ }
   }
-  if (env.FIREBASE_DATABASE_URL) {
-    try {
-      const val = await fbFetch(env, `/trial_daily/${encodeURIComponent(dateKey)}/ips/${encodeURIComponent(ipHash)}.json`);
-      return Math.max(0, Number(val) || 0);
-    } catch (_) {
-      return 0;
-    }
-  }
   return 0;
 }
 
 async function saveIpDailyTrialCount(env, dateKey, ipHash, newCount) {
-  const writes = [];
   if (env.TECH_VISION_KV) {
-    writes.push(env.TECH_VISION_KV.put(`trial_daily_ip:${dateKey}:${ipHash}`, String(newCount), { expirationTtl: 172800 }));
+    await env.TECH_VISION_KV.put(`trial_daily_ip:${dateKey}:${ipHash}`, String(newCount), { expirationTtl: 172800 });
   }
-  if (env.FIREBASE_DATABASE_URL) {
-    writes.push(fbFetch(env, `/trial_daily/${encodeURIComponent(dateKey)}/ips/${encodeURIComponent(ipHash)}.json`, "PUT", newCount));
-  }
-  await Promise.all(writes);
 }
 
 // ======================================================================
