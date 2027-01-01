@@ -136,7 +136,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         content.addView(accepted);
 
         final Button agree = Ui.styledButton(this, Ui.localizedString(this, R.string.terms_gate_agree, Ui.appLanguage(this)), 0xFF1565C0,
-                Color.WHITE, 0xFF81D4FA, new Runnable() {
+                Color.WHITE, new Runnable() {
                     public void run() {
                         if (!accepted.isChecked()) return;
                         prefs.edit().putBoolean("terms_privacy_accepted", true).apply();

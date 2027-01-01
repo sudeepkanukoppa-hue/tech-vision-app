@@ -2,6 +2,7 @@ package com.sudeep.va;
 
 import android.content.Context;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
@@ -23,7 +24,7 @@ final class AudioRouter {
     private static final Object LIVE_ROUTE_LOCK = new Object();
     private static int liveRouteUsers;
     private static AudioManager liveAudioManager;
-    private static AudioManager.AudioDeviceCallback liveDeviceCallback;
+    private static AudioDeviceCallback liveDeviceCallback;
     private static int previousAudioMode = AudioManager.MODE_NORMAL;
     private static boolean previousSpeakerphoneOn;
     private static boolean previousBluetoothScoOn;
@@ -111,7 +112,7 @@ final class AudioRouter {
             }
             requestSpeechFocus(c, am);
             if (Build.VERSION.SDK_INT >= 23) {
-                liveDeviceCallback = new AudioManager.AudioDeviceCallback() {
+                liveDeviceCallback = new AudioDeviceCallback() {
                     @Override public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
                         rerouteLiveCommunication();
                     }
