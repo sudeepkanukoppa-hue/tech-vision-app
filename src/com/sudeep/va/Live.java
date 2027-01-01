@@ -340,7 +340,12 @@ class Live {
         boolean usePlayTrial = FlavorConfig.USE_PLAY_BYOK && !useDirectGemini;
 
         if (usePlayTrial && !LicenseManager.isPlayTrialAvailableLocally(ctx)) {
-            LicenseManager.requireProAccess(ctx);
+            final android.content.Context uiCtx = ctx;
+            ui.post(new Runnable() {
+                public void run() {
+                    LicenseManager.requireProAccess(uiCtx);
+                }
+            });
             throw new TrialLimitException(LicenseManager.needGeminiKeyMsg(ctx));
         }
         if (!FlavorConfig.USE_PLAY_BYOK && !LicenseManager.isActivatedLocally(ctx)) {
@@ -384,6 +389,11 @@ class Live {
                 String reason = errBody.toLowerCase(java.util.Locale.US).contains("daily_limit_reached")
                         ? "daily_limit_reached" : "trial_expired";
                 throw new TrialLimitException(LicenseManager.trialLimitMsg(ctx, reason));
+            }
+            if (usePlayTrial && (httpCode == 401 || httpCode == 503)) {
+                throw new TrialLimitException(Ui.t(ctx,
+                        "Free trial server is temporarily unavailable. Enter your own Google Gemini API Key in Settings to continue immediately.",
+                        "ಉಚಿತ ಟ್ರಯಲ್ ಸರ್ವರ್ ತಾತ್ಕಾಲಿಕವಾಗಿ ಲಭ್ಯವಿಲ್ಲ. ತಕ್ಷಣ ಮುಂದುವರಿಸಲು ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ನಿಮ್ಮದೇ Google Gemini API Key ಎಂಟ್ರಿ ಮಾಡಿ."));
             }
             throw new IOException(String.valueOf(status));
         }

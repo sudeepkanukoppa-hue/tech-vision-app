@@ -167,10 +167,19 @@ export default {
         return json({ available: false, reason: "trial_storage_unavailable" }, 503);
       }
       const today = utcDateKey();
-      const [rec, dailyCount] = await Promise.all([
+      const ipHash = await hashIp(request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For"));
+      const [adminDev, rec, dailyCount, ipCount] = await Promise.all([
+        getDeviceRecord(env, devId),
         getTrialDeviceRecord(env, devId),
-        getDailyTrialCount(env, today)
+        getDailyTrialCount(env, today),
+        getIpDailyTrialCount(env, today, ipHash)
       ]);
+      if (adminDev) {
+        const adminEval = evaluateRecord(adminDev);
+        if (adminEval.status === "blocked" || adminEval.status === "revoked") {
+          return json({ available: false, reason: adminEval.status, limit_seconds: cfg.durationSeconds }, 200);
+        }
+      }
       const usedSec = Number((rec && rec.used_seconds) || 0);
       const reqUsed = Number((rec && rec.requests_used) || 0);
       const remainingSec = Math.max(0, cfg.durationSeconds - usedSec);
@@ -180,7 +189,7 @@ export default {
       if (usedSec >= cfg.durationSeconds || reqUsed >= cfg.maxRequestsPerDevice) {
         available = false;
         reason = "trial_expired";
-      } else if (dailyCount >= cfg.dailyGlobalLimit) {
+      } else if (dailyCount >= cfg.dailyGlobalLimit || ipCount >= cfg.dailyPerIpLimit) {
         available = false;
         reason = "daily_limit_reached";
       }
@@ -193,7 +202,8 @@ export default {
         requests_used: reqUsed,
         requests_remaining: remainingReq,
         request_limit: cfg.maxRequestsPerDevice,
-        daily_remaining: Math.max(0, cfg.dailyGlobalLimit - dailyCount)
+        daily_remaining: Math.max(0, cfg.dailyGlobalLimit - dailyCount),
+        ip_daily_remaining: Math.max(0, cfg.dailyPerIpLimit - ipCount)
       }, 200);
     }
 
@@ -542,40 +552,64 @@ async function handlePlayTrialRequest(request, env, url, devId) {
   const isWs = url.pathname.startsWith("/ws/");
   const globalPath = `/trial_daily/${encodeURIComponent(today)}/count.json`;
   const ipPath = `/trial_daily/${encodeURIComponent(today)}/ips/${encodeURIComponent(ipHash)}.json`;
-  const globalReservation = await reserveTrialCounter(env, globalPath, cfg.dailyGlobalLimit);
-  if (!globalReservation.allowed) return dailyTrialLimitResponse(cfg);
+  let globalReserved = false;
+  let ipReserved = false;
+  let globalReservation;
+  let ipReservation;
+  let deviceReservation;
+  try {
+    globalReservation = await reserveTrialCounter(env, globalPath, cfg.dailyGlobalLimit);
+    if (!globalReservation.allowed) return dailyTrialLimitResponse(cfg);
+    globalReserved = true;
 
-  const ipReservation = await reserveTrialCounter(env, ipPath, cfg.dailyPerIpLimit);
-  if (!ipReservation.allowed) {
-    await changeTrialCounter(env, globalPath, -1);
-    return dailyTrialLimitResponse(cfg);
-  }
+    ipReservation = await reserveTrialCounter(env, ipPath, cfg.dailyPerIpLimit);
+    if (!ipReservation.allowed) {
+      await changeTrialCounter(env, globalPath, -1);
+      globalReserved = false;
+      return dailyTrialLimitResponse(cfg);
+    }
+    ipReserved = true;
 
-  const deviceReservation = await reserveTrialDevice(
-    env, devId, cfg, nowSec, isWs, cfg.wsChargeSeconds
-  );
-  if (!deviceReservation.allowed) {
-    await Promise.all([
-      changeTrialCounter(env, ipPath, -1),
-      changeTrialCounter(env, globalPath, -1)
-    ]);
-    if (deviceReservation.reason === "daily_limit_reached") return dailyTrialLimitResponse(cfg);
-    return trialExpiredResponse(cfg, deviceReservation.record);
+    deviceReservation = await reserveTrialDevice(
+      env, devId, cfg, nowSec, isWs, cfg.wsChargeSeconds
+    );
+    if (!deviceReservation.allowed) {
+      await Promise.allSettled([
+        changeTrialCounter(env, ipPath, -1),
+        changeTrialCounter(env, globalPath, -1)
+      ]);
+      ipReserved = false;
+      globalReserved = false;
+      if (deviceReservation.reason === "daily_limit_reached") return dailyTrialLimitResponse(cfg);
+      return trialExpiredResponse(cfg, deviceReservation.record);
+    }
+  } catch (err) {
+    const rollbacks = [];
+    if (ipReserved) rollbacks.push(changeTrialCounter(env, ipPath, -1));
+    if (globalReserved) rollbacks.push(changeTrialCounter(env, globalPath, -1));
+    if (rollbacks.length > 0) await Promise.allSettled(rollbacks);
+    throw err;
   }
 
   const { record: updatedRec, addSec, remainingSec, remainingReq } = deviceReservation;
-  await Promise.all([
+  await Promise.allSettled([
     saveTrialDeviceRecord(env, updatedRec),
     saveDailyTrialCount(env, today, globalReservation.count),
     saveIpDailyTrialCount(env, today, ipHash, ipReservation.count)
   ]);
 
-  // WebSocket BidiGenerateContent proxy (do not mutate 101 headers)
+  // WebSocket BidiGenerateContent proxy (strip internal proxy headers)
   if (isWs) {
     const wsUrl = new URL(url.pathname + url.search, GEMINI_WS_HOST);
     wsUrl.searchParams.delete("trial");
+    wsUrl.searchParams.delete("key");
     wsUrl.searchParams.set("key", env.GEMINI_API_KEY);
-    return relayWithTimeLimit(await fetch(wsUrl.toString(), request), addSec);
+    const fwdHeaders = new Headers(request.headers);
+    fwdHeaders.delete("X-License-Key");
+    fwdHeaders.delete("X-Device-ID");
+    fwdHeaders.delete("X-Trial-Mode");
+    fwdHeaders.delete("X-User-Api-Key");
+    return relayWithTimeLimit(await fetch(new Request(wsUrl.toString(), { method: "GET", headers: fwdHeaders })), addSec);
   }
 
   // REST generateContent proxy

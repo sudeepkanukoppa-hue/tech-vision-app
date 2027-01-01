@@ -413,6 +413,17 @@ public class Assist extends AccessibilityService {
                 String errBody = AiProxy.readWsErrorBody(inp);
                 if (usePlayTrial && LicenseManager.checkAndHandleTrialError(this, httpCode, errBody)) {
                     trialErrorHandled = true;
+                } else if (usePlayTrial && (httpCode == 401 || httpCode == 503)) {
+                    trialErrorHandled = true;
+                    final String msg = Ui.t(this,
+                            "Free trial server is temporarily unavailable. Enter your own Google Gemini API Key in Settings to continue immediately.",
+                            "ಉಚಿತ ಟ್ರಯಲ್ ಸರ್ವರ್ ತಾತ್ಕಾಲಿಕವಾಗಿ ಲಭ್ಯವಿಲ್ಲ. ತಕ್ಷಣ ಮುಂದುವರಿಸಲು ಸೆಟ್ಟಿಂಗ್ಸ್‌ನಲ್ಲಿ ನಿಮ್ಮದೇ Google Gemini API Key ಎಂಟ್ರಿ ಮಾಡಿ.");
+                    ui.post(new Runnable() {
+                        public void run() {
+                            try { Ui.toast(Assist.this, msg); } catch (Throwable ignored) { }
+                            try { Ui.speakAnnouncement(Assist.this, msg); } catch (Throwable ignored) { }
+                        }
+                    });
                 }
                 throw new IOException(String.valueOf(status));
             }
