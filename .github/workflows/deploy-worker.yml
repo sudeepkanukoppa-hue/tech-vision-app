@@ -43,7 +43,7 @@ jobs:
         run: |
           npm install -g wrangler@3
           if [ -n "$FIREBASE_DATABASE_URL" ]; then
-            wrangler deploy --var "FIREBASE_DATABASE_URL:${FIREBASE_DATABASE_URL}"
+            wrangler deploy --keep-vars --var "FIREBASE_DATABASE_URL:${FIREBASE_DATABASE_URL}"
           else
             wrangler deploy --keep-vars
           fi
