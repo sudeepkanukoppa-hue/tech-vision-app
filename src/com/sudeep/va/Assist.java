@@ -349,6 +349,7 @@ public class Assist extends AccessibilityService {
         SSLSocket sock = null;
         AudioTrack track = null;
         boolean trialErrorHandled = false;
+        boolean trialSessionTimeout = false;
         try {
             String ownKey = FlavorConfig.USE_PLAY_BYOK ? AiProxy.getOwnKey(this) : "";
             boolean useDirectGemini = FlavorConfig.USE_PLAY_BYOK && ownKey.length() > 0;
@@ -479,7 +480,9 @@ public class Assist extends AccessibilityService {
                 inp.readFully(data);
                 int op = first & 15;
                 if (op == 8) {
-                    throw new IOException("Server closed " + (n > 2 ? new String(data, 2, (int) n - 2, "UTF-8") : ""));
+                    String closeReason = n > 2 ? new String(data, 2, (int) n - 2, "UTF-8") : "";
+                    trialSessionTimeout = usePlayTrial && closeReason.contains("trial_time_limit");
+                    throw new IOException("Server closed " + closeReason);
                 } else if (op == 9) {
                     wsSend(s, new String(data, "UTF-8"), 10);
                 } else if (op <= 2) {
@@ -529,12 +532,15 @@ public class Assist extends AccessibilityService {
             }
         } catch (final Throwable e) {
             if (!s.stop.get()) {
-                final boolean skipMsg = trialErrorHandled;
+                final boolean promptForKey = trialSessionTimeout;
+                final boolean skipMsg = trialErrorHandled || promptForKey;
                 ui.post(new Runnable() {
                     public void run() {
                         if (session == s) {
                             stop();
-                            if (!skipMsg) {
+                            if (promptForKey) {
+                                LicenseManager.promptForGeminiApiKey(Assist.this);
+                            } else if (!skipMsg) {
                                 Ui.speakAnnouncement(Assist.this, Ui.t(Assist.this,
                                         "Live stopped.", "ಲೈವ್ ನಿಂತಿದೆ."));
                             }

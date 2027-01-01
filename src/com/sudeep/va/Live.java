@@ -429,7 +429,19 @@ class Live {
             byte[] data = new byte[(int) n];
             in.readFully(data);
             int op = first & 15;
-            if (op == 8) throw new IOException("Server closed: " + (n > 2 ? new String(data, 2, (int) n - 2, "UTF-8") : ""));
+            if (op == 8) {
+                String closeReason = n > 2 ? new String(data, 2, (int) n - 2, "UTF-8") : "";
+                if (usePlayTrial && closeReason.contains("trial_time_limit")) {
+                    close();
+                    ui.post(new Runnable() {
+                        public void run() {
+                            LicenseManager.promptForGeminiApiKey(ctx);
+                        }
+                    });
+                    return gotSetup;
+                }
+                throw new IOException("Server closed: " + closeReason);
+            }
             if (op == 9) frame(data, 10);
             if (op > 2) continue;
             message.write(data);

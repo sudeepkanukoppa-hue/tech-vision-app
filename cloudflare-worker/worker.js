@@ -353,6 +353,34 @@ async function hashIp(ip) {
   return hex;
 }
 
+// Close a trial Live session once the seconds charged for it are used up
+function relayWithTimeLimit(upstreamResponse, seconds) {
+  const upstream = upstreamResponse.webSocket;
+  if (!upstream) return upstreamResponse;
+  const [client, server] = Object.values(new WebSocketPair());
+  upstream.binaryType = "arraybuffer";
+  server.binaryType = "arraybuffer";
+  upstream.accept();
+  server.accept();
+  const closeBoth = (reason) => {
+    clearTimeout(timer);
+    for (const ws of [upstream, server]) {
+      try { ws.close(1000, reason); } catch (_) { /* already closed */ }
+    }
+  };
+  const timer = setTimeout(() => closeBoth("trial_time_limit"), seconds * 1000);
+  const pipe = (from, to) => {
+    from.addEventListener("message", (e) => {
+      try { to.send(e.data); } catch (_) { closeBoth("relay_error"); }
+    });
+    from.addEventListener("close", () => closeBoth("closed"));
+    from.addEventListener("error", () => closeBoth("error"));
+  };
+  pipe(upstream, server);
+  pipe(server, upstream);
+  return new Response(null, { status: 101, webSocket: client });
+}
+
 async function handlePlayTrialRequest(request, env, url, devId) {
   if (!isValidTrialDeviceId(devId)) {
     return json({ error: "invalid_device_id", message: "Valid X-Device-ID required" }, 400);
@@ -457,7 +485,7 @@ async function handlePlayTrialRequest(request, env, url, devId) {
     const wsUrl = new URL(url.pathname + url.search, GEMINI_WS_HOST);
     wsUrl.searchParams.delete("trial");
     wsUrl.searchParams.set("key", env.GEMINI_API_KEY);
-    return fetch(wsUrl.toString(), request);
+    return relayWithTimeLimit(await fetch(wsUrl.toString(), request), addSec);
   }
 
   // REST generateContent proxy
