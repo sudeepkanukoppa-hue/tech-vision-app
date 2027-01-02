@@ -36,15 +36,8 @@ public class VaApp extends Application {
 
     static void saveCrash(Context c, String where, Throwable e) {
         if (c == null || e == null) return;
-        StringWriter sw = new StringWriter();
-        sw.append("[").append(where).append("] Android ")
-                .append(android.os.Build.VERSION.RELEASE)
-                .append(" (API ").append(String.valueOf(android.os.Build.VERSION.SDK_INT))
-                .append(") ").append(android.os.Build.MANUFACTURER)
-                .append(" ").append(android.os.Build.MODEL).append("\n");
-        e.printStackTrace(new PrintWriter(sw));
-        String trace = sw.toString();
-        if (trace.length() > 6000) trace = trace.substring(0, 6000);
+        String trace = ErrorReporter.formatError(c, where, String.valueOf(e), e);
+        if (trace.length() > 8000) trace = trace.substring(0, 8000);
         try {
             c.getSharedPreferences(PREF, Context.MODE_PRIVATE)
                     .edit().putString(KEY_CRASH, trace).commit();

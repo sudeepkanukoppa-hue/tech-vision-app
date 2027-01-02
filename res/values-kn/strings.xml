@@ -11,4 +11,59 @@
     <string name="terms_gate_agree">ಒಪ್ಪಿ ಮುಂದುವರಿಯಿರಿ</string>
     <string name="developer_mission_title">ನಾನು Tech Vision ಏಕೆ ನಿರ್ಮಿಸಿದೆ (ಡೆವಲಪರ್‌ನ ಧ್ಯೇಯ)</string>
     <string name="developer_mission_body">ನಾನು ಸುದೀಪಾ ಕೆ ಎಂ (ಕನ್ನಡ ಟೆಕ್ ವಿಷನ್), ದೃಷ್ಟಿಹೀನ ವ್ಯಕ್ತಿ. ಅಂಧರು ಮತ್ತು ದೃಷ್ಟಿಹೀನರು ಹೆಚ್ಚು ಸ್ವತಂತ್ರವಾಗಿ ಬದುಕಲು ಸಹಾಯವಾಗಲೆಂದು Tech Vision ನಿರ್ಮಿಸಿದೆ. ಸ್ವತಂತ್ರ ಡೆವಲಪರ್ ಆಗಿ, ನಿಮ್ಮ ಪ್ರತಿಕ್ರಿಯೆಯ ಆಧಾರದ ಮೇಲೆ ದೋಷಗಳನ್ನು ಸರಿಪಡಿಸಲು ಮತ್ತು ಮುಂದಿನ ನವೀಕರಣಗಳಲ್ಲಿ ಆ್ಯಪ್ ಸುಧಾರಿಸಲು ಸಕ್ರಿಯವಾಗಿ ಕೆಲಸ ಮಾಡುತ್ತೇನೆ.</string>
+
+    <!-- Error reporting dialog -->
+    <string name="error_dialog_title">ಎರರ್ ವಿವರಗಳು</string>
+    <string name="error_copy_btn">ಎರರ್ ಕಾಪಿ ಮಾಡಿ</string>
+    <string name="error_copied_toast">ಎರರ್ ವಿವರಗಳು ಕ್ಲಿಪ್‌ಬೋರ್ಡ್‌ಗೆ ಕಾಪಿ ಆಗಿವೆ</string>
+    <string name="error_send_dev_btn">ಡೆವಲಪರ್‌ಗೆ ಕಳಿಸಿ</string>
+    <string name="error_send_chooser">ಎರರ್ ವರದಿ ಕಳಿಸಿ</string>
+    <string name="error_close_btn">ಮುಚ್ಚಿ</string>
+
+    <!-- Accessibility disclosure (silent text-only, TalkBack/Jieshuo friendly) -->
+    <string name="access_disclosure_title">ಆಕ್ಸೆಸಿಬಿಲಿಟಿ ಸೇವಾ ವಿವರಣೆ</string>
+    <string name="access_disclosure_subtitle">Tech Vision • ಅಧಿಕೃತ ಸಹಾಯಕ ಸಾಧನ</string>
+    <string name="access_disclosure_why_title">ಇದು ಏಕೆ ಅಗತ್ಯವಿದೆ</string>
+    <string name="access_disclosure_why_body">ದೃಷ್ಟಿಹೀನ ಮತ್ತು ದೃಷ್ಟಿ ವಿಕಲಚೇತನ ಬಳಕೆದಾರರಿಗೆ ಸಹಾಯ ಮಾಡಲು ಮಾತ್ರ Tech Vision Android AccessibilityService API ಅನ್ನು ಬಳಸುತ್ತದೆ.</string>
+    <string name="access_disclosure_what_title">ಇದು ಏನು ಮಾಡುತ್ತದೆ</string>
+    <string name="access_disclosure_what_body">ಸ್ಕ್ರೀನ್ ಮೇಲಿನ ವಿಷಯವನ್ನು ಓದಿ ಹೇಳುತ್ತದೆ, ಬಟನ್ ಮತ್ತು ಅಂಶಗಳನ್ನು ವಿವರಿಸುತ್ತದೆ, ಹಾಗೂ ಬಳಕೆದಾರರು ಕೇಳಿದ ಕ್ರಿಯೆಗಳನ್ನು (ಉದಾ: Live Assistant ಮತ್ತು ಸ್ಕ್ರೀನ್ ರೀಡಿಂಗ್) ನಿರ್ವಹಿಸುತ್ತದೆ.</string>
+    <string name="access_disclosure_privacy_title">ಸ್ಕ್ರೀನ್ ವಿಷಯ ಮತ್ತು ಗೌಪ್ಯತೆ</string>
+    <string name="access_disclosure_privacy_body">Live Assistant ಸಕ್ರಿಯವಾಗಿರುವಾಗ, ನೀವು ಕೇಳಿದ ಧ್ವನಿ ಮಾರ್ಗದರ್ಶನ ನೀಡಲು ಪ್ರಸ್ತುತ ಸ್ಕ್ರೀನ್ ವಿಷಯವನ್ನು ಎನ್‌ಕ್ರಿಪ್ಟ್ ಮಾಡಿದ ಸಂಪರ್ಕದ ಮೂಲಕ Google Gemini AI ಗೆ ಕಳುಹಿಸಬಹುದು. Tech Vision ಸ್ಕ್ರೀನ್ ವಿಷಯವನ್ನು ಫೈಲ್ ಆಗಿ ಉಳಿಸುವುದಿಲ್ಲ. ಪಾಸ್‌ವರ್ಡ್, OTP ಅಥವಾ ಪೇಮೆಂಟ್ ವಿವರಗಳನ್ನು ತೋರಿಸಬೇಡಿ.</string>
+    <string name="access_disclosure_control_title">ನಿಮ್ಮ ನಿಯಂತ್ರಣ</string>
+    <string name="access_disclosure_control_body">ನೀವು ಯಾವುದೇ ಸಮಯದಲ್ಲಿ Android Settings → Accessibility ನಲ್ಲಿ ಇದನ್ನು ನಿರಾಕರಿಸಬಹುದು ಅಥವಾ ಆಫ್ ಮಾಡಬಹುದು. ಉಳಿದ ಫೀಚರ್‌ಗಳು (Walking Assistant, Location Finder, Document Reader) ಇದು ಇಲ್ಲದೆಯೇ ಕೆಲಸ ಮಾಡುತ್ತವೆ.</string>
+    <string name="access_disclosure_agree">ಸಮ್ಮತಿಸಿ &amp; ಮುಂದುವರಿಯಿರಿ</string>
+    <string name="access_disclosure_agree_cd">ಸಮ್ಮತಿಸಿ ಮತ್ತು ಮುಂದುವರಿಯಿರಿ. Tech Vision ಆನ್ ಮಾಡಲು Android Accessibility Settings ಓಪನ್ ಮಾಡುತ್ತದೆ.</string>
+    <string name="access_disclosure_cancel">ರದ್ದುಮಾಡಿ</string>
+    <string name="access_disclosure_cancel_cd">ರದ್ದುಮಾಡಿ. ಈ ವಿವರಣೆಯನ್ನು ಮುಚ್ಚುತ್ತದೆ; Walking Assistant, Location Finder ಮತ್ತು Document Reader ಎಂದಿನಂತೆ ಕೆಲಸ ಮಾಡುತ್ತವೆ.</string>
+
+    <!-- OCR progress controls -->
+    <string name="ocr_mute_sound">ಸೌಂಡ್ ಮ್ಯೂಟ್ ಮಾಡಿ</string>
+    <string name="ocr_unmute_sound">ಸೌಂಡ್ ಆನ್ ಮಾಡಿ</string>
+    <string name="ocr_cancel">ರದ್ದುಮಾಡಿ</string>
+    <string name="ocr_cancelling">ರದ್ದಾಗುತ್ತಿದೆ…</string>
+    <string name="ocr_eta_calculating">ಉಳಿದಿರುವ ಸಮಯ: ಲೆಕ್ಕಾಚಾರ ಮಾಡಲಾಗುತ್ತಿದೆ…</string>
+    <string name="ocr_eta_seconds">ಉಳಿದಿರುವ ಸಮಯ: ಸುಮಾರು %1$d ಸೆ.</string>
+    <string name="ocr_eta_minutes">ಉಳಿದಿರುವ ಸಮಯ: ಸುಮಾರು %1$d ನಿ. %2$d ಸೆ.</string>
+    <string name="ocr_sound_muted">ಸೌಂಡ್ ಮ್ಯೂಟ್ ಆಗಿದೆ</string>
+    <string name="ocr_sound_playing">♪ ಸಿದ್ಧವಾಗುವ ತನಕ ಸೌಮ್ಯ ಸಂಗೀತ ಬರುತ್ತಿದೆ…</string>
+    <string name="ocr_cancelled_toast">ರದ್ದುಮಾಡಲಾಗಿದೆ</string>
+
+    <!-- Document Reader controls & status -->
+    <string name="doc_play">ಪ್ಲೇ</string>
+    <string name="doc_pause">ಪಾಸ್</string>
+    <string name="doc_play_pause_cd">ಪ್ಲೇ ಅಥವಾ ಪಾಸ್</string>
+    <string name="doc_rewind_cd">10 ಸೆಕೆಂಡ್ ಹಿಂದಕ್ಕೆ</string>
+    <string name="doc_forward_cd">10 ಸೆಕೆಂಡ್ ಮುಂದಕ್ಕೆ</string>
+    <string name="doc_prev_page_cd">ಹಿಂದಿನ ಪುಟ</string>
+    <string name="doc_next_page_cd">ಮುಂದಿನ ಪುಟ</string>
+    <string name="doc_next_para_cd">ಮುಂದಿನ ಪ್ಯಾರಾಗ್ರಾಫ್</string>
+    <string name="doc_para_cd">ಪ್ಯಾರಾಗ್ರಾಫ್ %1$d ರಲ್ಲಿ %2$d. %3$s</string>
+    <string name="doc_paused_swipe">ವಿರಾಮ · ಸ್ವೈಪ್ ಮಾಡಿ ಓದಿ · ಪುಟ %1$d/%2$d</string>
+    <string name="doc_finished_all">ಡಾಕ್ಯುಮೆಂಟ್ ಓದುವುದು ಮುಗಿದಿದೆ (%1$d/%2$d).</string>
+
+    <!-- Play Store in-app update fallback dialog -->
+    <string name="update_available_title">ಹೊಸ ಅಪ್‌ಡೇಟ್ ಲಭ್ಯವಿದೆ</string>
+    <string name="update_available_message">Play Store ನಲ್ಲಿ ಹೊಸ ಅಪ್‌ಡೇಟ್ ಲಭ್ಯವಿದೆ. ದಯವಿಟ್ಟು ಅಪ್‌ಡೇಟ್ ಮಾಡಿ.</string>
+    <string name="update_now_btn">ಈಗ ಅಪ್‌ಡೇಟ್ ಮಾಡಿ</string>
+    <string name="update_later_btn">ನಂತರ</string>
 </resources>

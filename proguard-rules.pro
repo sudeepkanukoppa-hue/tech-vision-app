@@ -42,3 +42,6 @@
 -dontwarn com.google.mlkit.**
 -dontwarn com.google.android.gms.**
 
+# Keep reflection-loaded Google Play In-App Update SDK (Play flavor)
+-keep class com.google.android.play.core.** { *; }
+-dontwarn com.google.android.play.core.**

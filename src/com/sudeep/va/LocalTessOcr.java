@@ -275,8 +275,17 @@ class LocalTessOcr {
         return "";
     }
 
-    /** Renders scanned PDF pages at ~300 DPI (up to 2400px) and runs offline OCR on each page. */
+    interface OcrProgressListener {
+        boolean isCancelled();
+        void onProgress(int pageDone, int totalPages);
+    }
+
     static String ocrPdf(Context ctx, byte[] rawPdf, String langPref) {
+        return ocrPdf(ctx, rawPdf, langPref, null);
+    }
+
+    /** Renders scanned PDF pages at ~300 DPI (up to 2400px) and runs offline OCR on each page. */
+    static String ocrPdf(Context ctx, byte[] rawPdf, String langPref, OcrProgressListener progress) {
         if (ctx == null || rawPdf == null || rawPdf.length == 0 || !isAnyEngineAvailable()) return "";
         ensureModelsSync(ctx);
         File tmp = null;
@@ -290,17 +299,30 @@ class LocalTessOcr {
             pfd = ParcelFileDescriptor.open(tmp, ParcelFileDescriptor.MODE_READ_ONLY);
             renderer = new PdfRenderer(pfd);
             int count = Math.min(renderer.getPageCount(), 40);
+            if (progress != null) progress.onProgress(0, count);
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < count; i++) {
+                if (progress != null && progress.isCancelled()) return "";
                 PdfRenderer.Page page = renderer.openPage(i);
                 int maxPage = Math.max(page.getWidth(), page.getHeight());
                 float scale = Math.min(4.0f, Math.max(2.2f, 2200f / Math.max(1, maxPage)));
                 int w = Math.min(2400, Math.max(1200, Math.round(page.getWidth() * scale)));
                 int h = Math.round((float) page.getHeight() * w / Math.max(1, page.getWidth()));
-                Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                Bitmap bmp;
+                try {
+                    bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                } catch (OutOfMemoryError oom) {
+                    w = Math.max(600, w / 2);
+                    h = Math.max(600, h / 2);
+                    bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                }
                 bmp.eraseColor(0xFFFFFFFF);
                 page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
                 page.close();
+                if (progress != null && progress.isCancelled()) {
+                    bmp.recycle();
+                    return "";
+                }
                 String pt = recognizeBitmap(ctx, bmp, langPref);
                 bmp.recycle();
                 if (pt != null && pt.trim().length() > 0) {
@@ -308,6 +330,7 @@ class LocalTessOcr {
                     if (count > 1) sb.append("--- Page ").append(i + 1).append(" ---\n");
                     sb.append(pt.trim());
                 }
+                if (progress != null) progress.onProgress(i + 1, count);
             }
             return sb.toString().trim();
         } catch (Throwable e) {
@@ -383,15 +406,15 @@ class LocalTessOcr {
                     gray[i] = ((gray[i] - minG) * 255) / span;
                 }
             }
-            // 2. Fast 3x3 noise reduction (mild smoothing removes JPEG grain without blurring Kannada strokes)
+            // 2. Mild 3x3 noise reduction (preserves crisp Kannada ottaksharas & matras)
             int[] denoised = new int[total];
             System.arraycopy(gray, 0, denoised, 0, total);
             for (int y = 1; y < h - 1; y++) {
                 int row = y * w;
                 for (int x = 1; x < w - 1; x++) {
                     int idx = row + x;
-                    int sum = gray[idx] * 4
-                            + gray[idx - 1] + gray[idx + 1] + gray[idx - w] + gray[idx + w];
+                    int sum = gray[idx] * 6
+                            + (gray[idx - 1] + gray[idx + 1] + gray[idx - w] + gray[idx + w]) / 2;
                     denoised[idx] = sum >> 3;
                 }
             }
@@ -422,14 +445,14 @@ class LocalTessOcr {
                     if (y1 > 0) sum -= integral[(y1 - 1) * w + x2];
                     if (x1 > 0) sum -= integral[y2 * w + (x1 - 1)];
                     if (y1 > 0 && x1 > 0) sum += integral[(y1 - 1) * w + (x1 - 1)];
-                    boolean dark = (gray[rowOff + x] * (long) count) < (sum * 86L / 100L);
+                    boolean dark = (gray[rowOff + x] * (long) count) < (sum * 87L / 100L);
                     px[rowOff + x] = dark ? 0xFF000000 : 0xFFFFFFFF;
                 }
             }
             Bitmap bin = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             bin.setPixels(px, 0, w, 0, 0, w, h);
 
-            // 4. Automatic skew angle detection & deskewing (-10°..+10°)
+            // 4. Fast 2-stage automatic skew detection & deskewing (-10°..+10°)
             float skewDeg = estimateSkewAngle(px, w, h);
             if (Math.abs(skewDeg) >= 0.7f && Math.abs(skewDeg) <= 12f) {
                 Matrix m = new Matrix();
@@ -446,7 +469,7 @@ class LocalTessOcr {
         }
     }
 
-    /** Fast projection-profile variance skew estimator on a subsampled binary grid. */
+    /** Fast 2-stage (coarse + fine) projection-profile variance skew estimator on a subsampled binary grid. */
     private static float estimateSkewAngle(int[] binPx, int w, int h) {
         try {
             int step = Math.max(3, Math.max(w, h) / 260);
@@ -461,35 +484,42 @@ class LocalTessOcr {
             }
             if (darkCount < 100 || darkCount > sw * sh * 0.65) return 0f;
 
-            float bestAngle = 0f;
-            double bestScore = -1.0;
             int diag = sw + sh;
             int[] proj = new int[diag * 2];
-            for (float deg = -10.0f; deg <= 10.0f; deg += 0.5f) {
-                java.util.Arrays.fill(proj, 0);
-                double rad = Math.toRadians(deg);
-                double sinA = Math.sin(rad), cosA = Math.cos(rad);
-                for (int sy = 0; sy < sh; sy += 2) {
-                    int y = sy * step;
-                    int cy = sy - sh / 2;
-                    for (int sx = 0; sx < sw; sx += 2) {
-                        if (binPx[y * w + sx * step] != 0xFF000000) continue;
-                        int cx = sx - sw / 2;
-                        int ry = (int) Math.round(-cx * sinA + cy * cosA) + diag;
-                        if (ry >= 0 && ry < proj.length) proj[ry]++;
-                    }
-                }
-                double score = 0.0;
-                for (int v : proj) score += (double) v * v;
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestAngle = deg;
-                }
+            float coarseBest = 0f;
+            double bestScore = -1.0;
+            for (float deg = -10.0f; deg <= 10.0f; deg += 2.0f) {
+                double sc = skewScore(binPx, w, step, sw, sh, diag, proj, deg);
+                if (sc > bestScore) { bestScore = sc; coarseBest = deg; }
+            }
+            float bestAngle = coarseBest;
+            for (float deg = coarseBest - 1.5f; deg <= coarseBest + 1.5f; deg += 0.5f) {
+                double sc = skewScore(binPx, w, step, sw, sh, diag, proj, deg);
+                if (sc > bestScore) { bestScore = sc; bestAngle = deg; }
             }
             return bestAngle;
         } catch (Throwable ignored) {
             return 0f;
         }
+    }
+
+    private static double skewScore(int[] binPx, int w, int step, int sw, int sh, int diag, int[] proj, float deg) {
+        java.util.Arrays.fill(proj, 0);
+        double rad = Math.toRadians(deg);
+        double sinA = Math.sin(rad), cosA = Math.cos(rad);
+        for (int sy = 0; sy < sh; sy += 2) {
+            int y = sy * step;
+            int cy = sy - sh / 2;
+            for (int sx = 0; sx < sw; sx += 2) {
+                if (binPx[y * w + sx * step] != 0xFF000000) continue;
+                int cx = sx - sw / 2;
+                int ry = (int) Math.round(-cx * sinA + cy * cosA) + diag;
+                if (ry >= 0 && ry < proj.length) proj[ry]++;
+            }
+        }
+        double score = 0.0;
+        for (int v : proj) score += (double) v * v;
+        return score;
     }
 
     private static class TessResult {
@@ -534,12 +564,19 @@ class LocalTessOcr {
         for (String ln : lines) {
             String t = ln.trim().replaceAll("[ \\t]{2,}", " ");
             if (t.length() == 0) {
-                if (sb.length() > 0 && sb.charAt(sb.length() - 1) != '\n') sb.append('\n');
+                if (sb.length() > 0 && sb.charAt(sb.length() - 1) != '\n') sb.append("\n\n");
+                else if (sb.length() > 1 && sb.charAt(sb.length() - 2) != '\n') sb.append('\n');
                 continue;
             }
             // Skip stray single-symbol border artifacts like "|", "~", "_"
             if (t.length() == 1 && !Character.isLetterOrDigit(t.charAt(0))) continue;
             if (t.matches("^[|_~`^\\\\/]+$")) continue;
+            // Join broken hyphenated line wraps cleanly
+            if (sb.length() >= 2 && sb.charAt(sb.length() - 1) == '\n' && sb.charAt(sb.length() - 2) == '-') {
+                sb.delete(sb.length() - 2, sb.length());
+                sb.append(t).append('\n');
+                continue;
+            }
             sb.append(t).append('\n');
         }
         return sb.toString().replaceAll("\\n{3,}", "\n\n").trim();

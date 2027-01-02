@@ -239,6 +239,7 @@ final class LicenseManager {
     }
 
     static void promptForGeminiApiKey(Context context) {
+        if (hasOwnApiKey(context)) return;
         String msg = Ui.t(context, MSG_TRIAL_SESSION_PAUSED_EN, MSG_TRIAL_SESSION_PAUSED_KN);
         Ui.toast(context, msg);
         Ui.speakAnnouncement(context, msg);

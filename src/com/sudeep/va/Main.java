@@ -56,6 +56,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     private boolean seeing, waiting, turnPending, deepDone, deepPlaying, hasGyro;
     private long asked, moved, turnedAt, gyroAt, lastWalkFrameAt, lastTapTriggerAt, lastBumpAt;
     private final java.util.concurrent.atomic.AtomicBoolean walkFrameBusy = new java.util.concurrent.atomic.AtomicBoolean(false);
+    private java.util.concurrent.ExecutorService walkEncoder;
     private long walkCaptureSequence;
     private double heading, toldHeading;
     private int[] before, told;
@@ -85,6 +86,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
             if (lastCrash != null && lastCrash.length() > 0) showCrashLog(lastCrash);
             if (processLaunchIntent) handle(getIntent());
             tools.checkForUpdate(false);
+            PlayUpdateHelper.check(this, false);
             if (prefs.getBoolean("registered", false) && !prefs.getBoolean("perms_asked_v14", false)) {
                 ui.postDelayed(new Runnable() {
                     public void run() { startPermissionWizard(); }
@@ -162,8 +164,12 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
             waitingSettingsReturn = false;
             ui.postDelayed(new Runnable() { public void run() { nextPermissionStep(); } }, 300);
         }
-        if (prefs != null && prefs.getBoolean("terms_privacy_accepted", false) && !FlavorConfig.IS_PLAY_STORE) {
-            LicenseManager.syncDeviceActivationAsync(this, false, null);
+        if (prefs != null && prefs.getBoolean("terms_privacy_accepted", false)) {
+            if (FlavorConfig.IS_PLAY_STORE) {
+                PlayUpdateHelper.check(this, false);
+            } else {
+                LicenseManager.syncDeviceActivationAsync(this, false, null);
+            }
         }
     }
 
@@ -339,32 +345,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
     }
 
     private void showCrashLog(final String trace) {
-        try {
-            ScrollView sv = new ScrollView(this);
-            TextView tv = new TextView(this);
-            tv.setText(trace);
-            tv.setTextSize(12);
-            tv.setTextIsSelectable(true);
-            tv.setPadding(24, 16, 24, 16);
-            sv.addView(tv);
-            new AlertDialog.Builder(this)
-                    .setTitle("Previous Error Log")
-                    .setView(sv)
-                    .setPositiveButton("Copy Error", new DialogInterface.OnClickListener() {
-                        public void onClick(DialogInterface d, int i) {
-                            try {
-                                ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
-                                        .setPrimaryClip(ClipData.newPlainText("va_err", trace));
-                                Toast.makeText(Main.this, "Copied error log", Toast.LENGTH_LONG).show();
-                            } catch (Throwable ignored) { }
-                            VaApp.clearCrash(Main.this);
-                        }
-                    })
-                    .setNegativeButton("Close", new DialogInterface.OnClickListener() {
-                        public void onClick(DialogInterface d, int i) { VaApp.clearCrash(Main.this); }
-                    })
-                    .show();
-        } catch (Throwable ignored) { }
+        ErrorReporter.showFormattedDialog(this, trace, true);
     }
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
@@ -375,6 +356,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         handle(i);
     }
     @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (code == PlayUpdateHelper.REQ_PLAY_UPDATE) return;
         if (code == 7 && result == RESULT_OK && data != null && data.getData() != null) tools.picked(data.getData());
         if (code == Ui.REQ_SAVE_TXT && result == RESULT_OK && data != null && data.getData() != null) Ui.onSafResult(this, data.getData());
         if (code == Tools.REQ_PICK_LOCAL_APK && result == RESULT_OK && data != null && data.getData() != null) tools.installLocalApk(data.getData());
@@ -2174,7 +2156,9 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
             camera = Camera.open(0);
             Camera.Parameters p = camera.getParameters();
             Camera.Size best = p.getPreviewSize();
-            for (Camera.Size z : p.getSupportedPreviewSizes()) if (Math.abs(z.width - 1280) < Math.abs(best.width - 1280)) best = z;
+            for (Camera.Size z : p.getSupportedPreviewSizes()) {
+                if (z.width >= 480 && z.width <= 960 && Math.abs(z.width - 720) < Math.abs(best.width - 720)) best = z;
+            }
             p.setPreviewSize(best.width, best.height);
             if (p.getSupportedFocusModes().contains("continuous-picture")) p.setFocusMode("continuous-picture");
             camera.setParameters(p);
@@ -2219,23 +2203,29 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                 ? "You are the user's own human eyes. Speak " + lang() + ". "
                 + "Look ONLY at the live camera view RIGHT NOW. "
                 + "ZERO INTRO: NEVER say 'In this image', 'I see', 'Looking at', 'This is', 'ಈ ಚಿತ್ರದಲ್ಲಿ', 'ನನಗೆ ಕಾಣಿಸುತ್ತಿದೆ', 'ಅನಾಲೈಸ್ ಮಾಡಲಾಗುತ್ತಿದೆ'. "
-                + "Start with the object name immediately in 1 very short natural sentence (3 to 8 words max), like a friend sitting beside them. "
-                + "Examples (translate naturally to " + lang() + " if not Kannada): "
-                + "'ನಿಮ್ಮ ಕೈ ಮುಂದೆ ನೀರಿನ ಬಾಟಲಿ ಇದೆ.', 'ಇದು 500 ರೂಪಾಯಿ ನೋಟು.', 'ಬಿಳಿ ಫೋನ್ ಚಾರ್ಜರ್.', 'ಎಡಕ್ಕೆ ಬಾಗಿಲು.', 'ಸ್ಪಷ್ಟವಾಗಿ ಕಾಣಿಸ್ತಿಲ್ಲ, ಹತ್ರ ಹಿಡಿಯಿರಿ.' "
-                + "For currency notes or coins, say the currency and value FIRST; if unclear, say unsure in 4 words. Never claim a note is genuine."
+                + "Start with the object name immediately in 1 to 2 clear, medium-length natural sentences (complete useful detail — DO NOT cut out important details like color, shape, readable text, label, position, or nearby objects). "
+                + "For currency notes or coins, say the currency and value FIRST, then brief visual cue; if unclear, say unsure clearly. Never claim a note is genuine."
                 : "You are a blind friend's own human eyes walking right beside them. Speak " + lang() + ". "
                 + "LOOK ONLY at the brand-new live camera frame RIGHT NOW — completely forget earlier frames! "
                 + "ZERO INTRO: NEVER say 'In this image', 'I can see', 'Analyzing', 'Your surroundings are as follows', 'ಈ ಚಿತ್ರದಲ್ಲಿ', 'ನನಗೆ ಕಾಣಿಸುತ್ತಿದೆ', 'ಅನಾಲೈಸ್ ಮಾಡಲಾಗುತ್ತಿದೆ', or 'ನೀವು ಇರುವ ಪರಿಸರ ಹೀಗಿದೆ'. "
-                + "Say the answer on the VERY FIRST WORD — ultra-short, natural, 3 to 9 words max! "
-                + "Normal view examples (in " + lang() + "): "
-                + "'ಮುಂದೆ ಮೆಟ್ಟಿಲು ಇದೆ.', 'ಎಡಕ್ಕೆ ಬಾಗಿಲು.', 'ದಾರಿ ಖಾಲಿ ಇದೆ, ನೇರವಾಗಿ ನಡೆಯಿರಿ.', 'ಬಲಕ್ಕೆ ಕುರ್ಚಿ, 1 ಮೀಟರ್.' "
-                + "NATURAL FRIEND ALERT TONE for ANY hazard (pothole/hole, vehicle, wall, stairs, pole, kerb, obstacle, person): "
-                + "'ನಿಲ್ಲು, ಮುಂದೆ ಗುಂಡಿ ಇದೆ.', 'ಸ್ವಲ್ಪ ಬಲಕ್ಕೆ ಸರಿ, ಕಂಬ ಇದೆ.', 'ನಿಲ್ಲು, ಮುಂದೆ ಬೈಕ್ ಬರ್ತಿದೆ.', 'ಎಚ್ಚರ, 1 ಮೀಟರ್‌ನಲ್ಲಿ ಗೋಡೆ.' "
-                + "Give rough meter distance when visible; do not invent distances. NEVER say a road with traffic is safe to cross.";
+                + "Start answering on the VERY FIRST WORD with clear, medium-length, complete walking details (1 to 2 crisp natural sentences, do NOT omit useful safety info!). "
+                + "Always mention road/floor condition, potholes or uneven ground, obstacles, stairs, kerbs, poles, walls, people, vehicles, AND clear left/right/ahead directions with rough meter distances when visible. "
+                + "Use a natural friend alert tone FIRST for any hazard (e.g. 'ನಿಲ್ಲು, ಮುಂದೆ ಗುಂಡಿ ಇದೆ, ಬಲಕ್ಕೆ ಸ್ವಲ್ಪ ಜಾಗ ಇದೆ.' / 'ಎಚ್ಚರ, ಎಡಕ್ಕೆ ಬೈಕ್ ಬರ್ತಿದೆ, ಪಕ್ಕಕ್ಕೆ ಸರಿ.'). "
+                + "Do not invent distances. NEVER say a road with traffic is safe to cross.";
         lastWalkFrameAt = 0;
         lastTapTriggerAt = 0;
         lastBumpAt = 0;
         walkCaptureSequence = 0;
+        if (walkEncoder == null || walkEncoder.isShutdown()) {
+            walkEncoder = java.util.concurrent.Executors.newSingleThreadExecutor(
+                    new java.util.concurrent.ThreadFactory() {
+                        public Thread newThread(Runnable r) {
+                            Thread t = new Thread(r, "TV_WalkEncoder");
+                            t.setDaemon(true);
+                            return t;
+                        }
+                    });
+        }
         walk = new Live(key(), rules, "[]", voice(), this);
         walk.setLowLatencyMode(true);
         SensorManager s = (SensorManager) getSystemService(SENSOR_SERVICE);
@@ -2255,6 +2245,10 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         ((SensorManager) getSystemService(SENSOR_SERVICE)).unregisterListener(this);
         if (walk != null) walk.close();
         walk = null;
+        if (walkEncoder != null) {
+            try { walkEncoder.shutdownNow(); } catch (Throwable ignored) { }
+            walkEncoder = null;
+        }
         Camera oldCamera = camera;
         camera = null;
         cameraPreview = null;
@@ -2409,31 +2403,43 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
 
     private void streamLiveFrameAsync(final byte[] nv21, final Camera.Size size) {
         if (!walkFrameBusy.compareAndSet(false, true)) return;
+        final java.util.concurrent.ExecutorService exec = walkEncoder;
+        if (exec == null || exec.isShutdown()) {
+            walkFrameBusy.set(false);
+            return;
+        }
         final int w = size.width, h = size.height;
-        final int maxDim = seeing ? 448 : 384;
-        final int jpegQ = seeing ? 52 : 40;
-        new Thread("TV_WalkFrame") {
-            public void run() {
-                try {
-                    ByteArrayOutputStream raw = new ByteArrayOutputStream(24576);
-                    new YuvImage(nv21, ImageFormat.NV21, w, h, null).compressToJpeg(new Rect(0, 0, w, h), jpegQ, raw);
-                    Bitmap bmp = BitmapFactory.decodeByteArray(raw.toByteArray(), 0, raw.size());
-                    Matrix turn = new Matrix();
-                    turn.postRotate(90);
-                    float scale = Math.min(1f, (float) maxDim / Math.max(bmp.getWidth(), bmp.getHeight()));
-                    turn.postScale(scale, scale);
-                    Bitmap rot = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), turn, true);
-                    ByteArrayOutputStream out = new ByteArrayOutputStream(16384);
-                    rot.compress(Bitmap.CompressFormat.JPEG, jpegQ, out);
-                    if (walk != null && walk.open) walk.sendFrame(out.toByteArray());
-                    bmp.recycle();
-                    if (rot != bmp) rot.recycle();
-                } catch (Throwable ignored) {
-                } finally {
-                    walkFrameBusy.set(false);
+        final int maxDim = seeing ? 720 : 640;
+        final int jpegQ = seeing ? 68 : 62;
+        try {
+            exec.execute(new Runnable() {
+                public void run() {
+                    Bitmap bmp = null;
+                    Bitmap rot = null;
+                    try {
+                        ByteArrayOutputStream raw = new ByteArrayOutputStream(32768);
+                        new YuvImage(nv21, ImageFormat.NV21, w, h, null).compressToJpeg(new Rect(0, 0, w, h), jpegQ, raw);
+                        bmp = BitmapFactory.decodeByteArray(raw.toByteArray(), 0, raw.size());
+                        if (bmp == null) return;
+                        Matrix turn = new Matrix();
+                        turn.postRotate(90);
+                        float scale = Math.min(1f, (float) maxDim / Math.max(bmp.getWidth(), bmp.getHeight()));
+                        turn.postScale(scale, scale);
+                        rot = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), turn, true);
+                        ByteArrayOutputStream out = new ByteArrayOutputStream(24576);
+                        rot.compress(Bitmap.CompressFormat.JPEG, jpegQ, out);
+                        if (walk != null && walk.open) walk.sendFrame(out.toByteArray());
+                    } catch (Throwable ignored) {
+                    } finally {
+                        if (rot != null && rot != bmp) rot.recycle();
+                        if (bmp != null) bmp.recycle();
+                        walkFrameBusy.set(false);
+                    }
                 }
-            }
-        }.start();
+            });
+        } catch (Throwable ignored) {
+            walkFrameBusy.set(false);
+        }
     }
 
     private void requestLiveDescription(byte[] data, Camera.Size size, boolean full, int[] g, boolean wasTurn) {
@@ -2448,62 +2454,71 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         asked = System.currentTimeMillis();
         String prompt;
         if (seeing) {
-            prompt = "NEW FRAME. Speak " + lang() + ". ZERO intro words. Say what object/currency is right here in 3-8 words like human eyes.";
+            prompt = "NEW FRAME. Speak " + lang() + ". ZERO intro words. Identify the object/currency FIRST, then give medium clear details (color, shape, text, position, nearby items) in 1-2 natural sentences — do not omit useful info.";
         } else if (wasTurn && ("left".equals(side) || "right".equals(side))) {
             prompt = "NEW FRAME (" + side.toUpperCase(java.util.Locale.US) + "). Speak " + lang()
-                    + ". ZERO intro. Say immediately what is here (3-8 words) with rough distance; warn naturally if hazard ('ನಿಲ್ಲು...' / 'ಸ್ವಲ್ಪ ಸರಿ...').";
+                    + ". ZERO intro. Give medium clear walking detail (1-2 sentences): road/floor, obstacles, people, vehicles, direction & rough distance. Natural alert tone first for any hazard.";
         } else if (full) {
             prompt = "NEW FRAME. Speak " + lang()
-                    + ". ZERO intro. Instant human-eye answer (3-9 words): obstacle + rough distance or 'ದಾರಿ ಖಾಲಿ'. Natural alert tone for hazards.";
+                    + ". ZERO intro. Give medium clear walking guidance (1-2 crisp sentences, full safety detail): road condition, potholes, obstacles, stairs, people, vehicles, left/right/ahead direction & rough meter distance. Natural alert tone for hazards.";
         } else {
             prompt = "UPDATE. Speak " + lang()
-                    + ". ZERO intro. Only what changed now (3-8 words); natural alert if hazard.";
+                    + ". ZERO intro. Describe clearly what changed ahead/left/right (medium detail with direction & rough distance); alert naturally for any hazard.";
         }
         final Live session = walk;
         final long captureSequence = ++walkCaptureSequence;
         final byte[] freshFrame = data.clone();
         final String framePrompt = prompt;
         final int width = size.width, height = size.height;
-        final int maxDim = seeing ? 448 : 384;
-        final int quality = seeing ? 52 : 40;
-        new Thread("TV_WalkCapture") {
-            public void run() {
-                Bitmap bitmap = null;
-                Bitmap rotated = null;
-                try {
-                    ByteArrayOutputStream raw = new ByteArrayOutputStream(24576);
-                    if (!new YuvImage(freshFrame, ImageFormat.NV21, width, height, null)
-                            .compressToJpeg(new Rect(0, 0, width, height), Math.max(40, quality), raw)) {
-                        throw new IOException("Could not encode camera frame");
-                    }
-                    byte[] jpeg = raw.toByteArray();
-                    bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
-                    if (bitmap == null) throw new IOException("Could not decode camera frame");
-                    Matrix rotation = new Matrix();
-                    rotation.postRotate(90);
-                    float scale = Math.min(1f, (float) maxDim / Math.max(bitmap.getWidth(), bitmap.getHeight()));
-                    rotation.postScale(scale, scale);
-                    rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), rotation, true);
-                    ByteArrayOutputStream encoded = new ByteArrayOutputStream(16384);
-                    rotated.compress(Bitmap.CompressFormat.JPEG, quality, encoded);
-                    if (walk == session && session.open && captureSequence == walkCaptureSequence) {
-                        session.sendImageAndPrompt(encoded.toByteArray(), framePrompt);
-                    }
-                } catch (Exception e) {
-                    ui.post(new Runnable() {
-                        public void run() {
-                            if (walk == session) {
-                                waiting = false;
-                                say(t("Camera frame failed. Stop and check the camera.", "ಕ್ಯಾಮೆರಾ ಚಿತ್ರ ಸಿದ್ಧವಾಗಲಿಲ್ಲ. ನಿಲ್ಲಿ ಮತ್ತು ಕ್ಯಾಮೆರಾವನ್ನು ಪರಿಶೀಲಿಸಿ."));
-                            }
+        final int maxDim = seeing ? 720 : 640;
+        final int quality = seeing ? 68 : 62;
+        final java.util.concurrent.ExecutorService exec = walkEncoder;
+        if (exec == null || exec.isShutdown()) {
+            waiting = false;
+            return;
+        }
+        try {
+            exec.execute(new Runnable() {
+                public void run() {
+                    Bitmap bitmap = null;
+                    Bitmap rotated = null;
+                    try {
+                        ByteArrayOutputStream raw = new ByteArrayOutputStream(32768);
+                        if (!new YuvImage(freshFrame, ImageFormat.NV21, width, height, null)
+                                .compressToJpeg(new Rect(0, 0, width, height), quality, raw)) {
+                            throw new IOException("Could not encode camera frame");
                         }
-                    });
-                } finally {
-                    if (rotated != null && rotated != bitmap) rotated.recycle();
-                    if (bitmap != null) bitmap.recycle();
+                        byte[] jpeg = raw.toByteArray();
+                        bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
+                        if (bitmap == null) throw new IOException("Could not decode camera frame");
+                        Matrix rotation = new Matrix();
+                        rotation.postRotate(90);
+                        float scale = Math.min(1f, (float) maxDim / Math.max(bitmap.getWidth(), bitmap.getHeight()));
+                        rotation.postScale(scale, scale);
+                        rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), rotation, true);
+                        ByteArrayOutputStream encoded = new ByteArrayOutputStream(24576);
+                        rotated.compress(Bitmap.CompressFormat.JPEG, quality, encoded);
+                        if (walk == session && session.open && captureSequence == walkCaptureSequence) {
+                            session.sendImageAndPrompt(encoded.toByteArray(), framePrompt);
+                        }
+                    } catch (Exception e) {
+                        ui.post(new Runnable() {
+                            public void run() {
+                                if (walk == session) {
+                                    waiting = false;
+                                    say(t("Camera frame failed. Stop and check the camera.", "ಕ್ಯಾಮೆರಾ ಚಿತ್ರ ಸಿದ್ಧವಾಗಲಿಲ್ಲ. ನಿಲ್ಲಿ ಮತ್ತು ಕ್ಯಾಮೆರಾವನ್ನು ಪರಿಶೀಲಿಸಿ."));
+                                }
+                            }
+                        });
+                    } finally {
+                        if (rotated != null && rotated != bitmap) rotated.recycle();
+                        if (bitmap != null) bitmap.recycle();
+                    }
                 }
-            }
-        }.start();
+            });
+        } catch (Throwable ignored) {
+            waiting = false;
+        }
     }
     public void ready() { waiting = false; deepDone = false; moved = System.currentTimeMillis(); ui.post(loop); }
     public void heard() { }

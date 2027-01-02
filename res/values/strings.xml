@@ -8,4 +8,59 @@
     <string name="terms_gate_agree">Agree &amp; Continue</string>
     <string name="developer_mission_title">Why I Built Tech Vision (Developer\'s Mission)</string>
     <string name="developer_mission_body">I am Sudeepa K M (Kannada Tech Vision), a visually impaired individual. I built Tech Vision to help people who are blind or visually impaired live more independently. As an independent developer, I will actively work to fix bugs and improve the app based on your feedback in future updates.</string>
+
+    <!-- Error reporting dialog -->
+    <string name="error_dialog_title">Error Details</string>
+    <string name="error_copy_btn">Copy Error</string>
+    <string name="error_copied_toast">Error details copied to clipboard</string>
+    <string name="error_send_dev_btn">Send to Developer</string>
+    <string name="error_send_chooser">Send error report</string>
+    <string name="error_close_btn">Close</string>
+
+    <!-- Accessibility disclosure (silent text-only, TalkBack/Jieshuo friendly) -->
+    <string name="access_disclosure_title">Accessibility Service Disclosure</string>
+    <string name="access_disclosure_subtitle">Tech Vision • Official Accessibility Tool</string>
+    <string name="access_disclosure_why_title">Why we need it</string>
+    <string name="access_disclosure_why_body">Tech Vision uses the Android AccessibilityService API solely as an accessibility tool to assist visually impaired and PwD users.</string>
+    <string name="access_disclosure_what_title">What it does</string>
+    <string name="access_disclosure_what_body">Reads on-screen content aloud, describes interface elements, and performs user-requested actions (such as Live Assistant and screen reading).</string>
+    <string name="access_disclosure_privacy_title">Screen Content &amp; Privacy</string>
+    <string name="access_disclosure_privacy_body">While Live Assistant is active, current screen content may be sent over an encrypted connection to Google\'s Gemini AI to generate your requested spoken guidance. Tech Vision does not intentionally save screen content as a file. Never expose passwords, OTPs, or payment details.</string>
+    <string name="access_disclosure_control_title">Your Control</string>
+    <string name="access_disclosure_control_body">You can decline or turn this off anytime in Android Settings → Accessibility. Other features (Walking Assistant, Location Finder, Document Reader) still work without it.</string>
+    <string name="access_disclosure_agree">Agree &amp; Continue</string>
+    <string name="access_disclosure_agree_cd">Agree and Continue. Opens Android Accessibility Settings so you can enable Tech Vision.</string>
+    <string name="access_disclosure_cancel">Cancel</string>
+    <string name="access_disclosure_cancel_cd">Cancel. Closes this disclosure; Walking Assistant, Location Finder, and Document Reader still work.</string>
+
+    <!-- OCR progress controls -->
+    <string name="ocr_mute_sound">Mute Sound</string>
+    <string name="ocr_unmute_sound">Unmute Sound</string>
+    <string name="ocr_cancel">Cancel</string>
+    <string name="ocr_cancelling">Cancelling…</string>
+    <string name="ocr_eta_calculating">Estimated time remaining: Calculating…</string>
+    <string name="ocr_eta_seconds">Estimated time remaining: ~%1$ds</string>
+    <string name="ocr_eta_minutes">Estimated time remaining: ~%1$dm %2$ds</string>
+    <string name="ocr_sound_muted">Sound muted</string>
+    <string name="ocr_sound_playing">♪ Soft music playing while ready…</string>
+    <string name="ocr_cancelled_toast">Cancelled</string>
+
+    <!-- Document Reader controls & status -->
+    <string name="doc_play">Play</string>
+    <string name="doc_pause">Pause</string>
+    <string name="doc_play_pause_cd">Play or Pause</string>
+    <string name="doc_rewind_cd">Rewind 10 seconds</string>
+    <string name="doc_forward_cd">Fast Forward 10 seconds</string>
+    <string name="doc_prev_page_cd">Previous Page</string>
+    <string name="doc_next_page_cd">Next Page</string>
+    <string name="doc_next_para_cd">Next Paragraph</string>
+    <string name="doc_para_cd">Paragraph %1$d of %2$d. %3$s</string>
+    <string name="doc_paused_swipe">Paused · Swipe text to read · Page %1$d/%2$d</string>
+    <string name="doc_finished_all">Finished reading document (%1$d/%2$d).</string>
+
+    <!-- Play Store in-app update fallback dialog -->
+    <string name="update_available_title">Update Available</string>
+    <string name="update_available_message">A new update is available on Play Store. Please update.</string>
+    <string name="update_now_btn">Update Now</string>
+    <string name="update_later_btn">Later</string>
 </resources>

@@ -117,6 +117,10 @@ class DocReader {
             "Odia", "Urdu", "ORIGINAL"
     };
     private TextView headerView, statusView, bodyView;
+    private LinearLayout paragraphContainer;
+    private ScrollView readerScroll;
+    private long lastParaRenderMs = 0L;
+    private long ignoreScrollUntilMs = 0L;
     private ImageView previewImg;
     private Button playPauseBtn;
     private int paraIndex;
@@ -390,21 +394,35 @@ class DocReader {
         statusView.setPadding(0, Ui.dp(a, 2), 0, Ui.dp(a, 6));
         content.addView(statusView);
 
-        // Scrollable PDF page preview + live transcript text ABOVE bottom controls
-        ScrollView sv = new ScrollView(a);
-        sv.setBackground(Ui.roundStroke(0xFF1A222B, 0x33FFFFFF, 1, 10, a));
+        // Scrollable PDF page preview + paragraph-by-paragraph accessible text ABOVE bottom controls
+        readerScroll = new ScrollView(a);
+        readerScroll.setBackground(Ui.roundStroke(0xFF1A222B, 0x33FFFFFF, 1, 10, a));
+        readerScroll.setOnTouchListener(new View.OnTouchListener() {
+            float downX, downY;
+            final int touchSlop = android.view.ViewConfiguration.get(a).getScaledTouchSlop();
+            public boolean onTouch(View v, android.view.MotionEvent e) {
+                if (e.getAction() == android.view.MotionEvent.ACTION_DOWN) {
+                    downX = e.getX();
+                    downY = e.getY();
+                } else if (e.getAction() == android.view.MotionEvent.ACTION_MOVE && playing
+                        && System.currentTimeMillis() > ignoreScrollUntilMs) {
+                    float dx = Math.abs(e.getX() - downX);
+                    float dy = Math.abs(e.getY() - downY);
+                    if (dx > touchSlop * 2 || dy > touchSlop * 2) {
+                        pauseReading();
+                    }
+                }
+                return false;
+            }
+        });
         LinearLayout inner = new LinearLayout(a);
         inner.setOrientation(LinearLayout.VERTICAL);
         inner.setPadding(Ui.dp(a, 10), Ui.dp(a, 10), Ui.dp(a, 10), Ui.dp(a, 10));
 
-        if (showVisual) {
-            previewImg = new ImageView(a);
-            previewImg.setAdjustViewBounds(true);
-            previewImg.setMaxHeight(Ui.dp(a, 300));
-            previewImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            previewImg.setPadding(0, 0, 0, Ui.dp(a, 8));
-            inner.addView(previewImg);
-        }
+        // Paragraph-by-paragraph accessible display at the TOP of the reader screen
+        paragraphContainer = new LinearLayout(a);
+        paragraphContainer.setOrientation(LinearLayout.VERTICAL);
+        inner.addView(paragraphContainer);
 
         bodyView = new TextView(a);
         bodyView.setTextColor(Color.WHITE);
@@ -416,8 +434,17 @@ class DocReader {
         bodyView.setLineSpacing(Ui.dp(a, 4), 1.0f);
         inner.addView(bodyView);
 
-        sv.addView(inner);
-        content.addView(sv, new LinearLayout.LayoutParams(
+        if (showVisual) {
+            previewImg = new ImageView(a);
+            previewImg.setAdjustViewBounds(true);
+            previewImg.setMaxHeight(Ui.dp(a, 300));
+            previewImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            previewImg.setPadding(0, Ui.dp(a, 8), 0, 0);
+            inner.addView(previewImg);
+        }
+
+        readerScroll.addView(inner);
+        content.addView(readerScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // Bottom Controls Row 1 — EXACT ORDER:
@@ -435,38 +462,38 @@ class DocReader {
             }
         });
         prevBtn.setTextSize(9); prevBtn.setPadding(1, 2, 1, 2);
-        prevBtn.setContentDescription(Ui.t(a, "Previous Page", "ಹಿಂದಿನ ಪುಟ"));
+        prevBtn.setContentDescription(Ui.localizedString(a, R.string.doc_prev_page_cd, Ui.appLanguage(a)));
         row1.addView(prevBtn, cp);
 
         Button rewBtn = Ui.styledButton(a, "⏪\n-10s", 0xFF263238, Color.WHITE, new Runnable() {
             public void run() { rewind(); }
         });
         rewBtn.setTextSize(9); rewBtn.setPadding(1, 2, 1, 2);
-        rewBtn.setContentDescription(Ui.t(a, "Rewind", "ಹಿಂದಕ್ಕೆ"));
+        rewBtn.setContentDescription(Ui.localizedString(a, R.string.doc_rewind_cd, Ui.appLanguage(a)));
         row1.addView(rewBtn, cp);
 
-        playPauseBtn = Ui.styledButton(a, "▶\n" + Ui.t(a, "Play", "ಪ್ಲೇ"), 0xFF0288D1, Color.WHITE, new Runnable() {
+        playPauseBtn = Ui.styledButton(a, "▶\n" + Ui.localizedString(a, R.string.doc_play, Ui.appLanguage(a)), 0xFF0288D1, Color.WHITE, new Runnable() {
             public void run() {
                 if (playing) pauseReading();
                 else resumeReading();
             }
         });
         playPauseBtn.setTextSize(9); playPauseBtn.setPadding(1, 2, 1, 2);
-        playPauseBtn.setContentDescription(Ui.t(a, "Play or Pause", "ಪ್ಲೇ ಅಥವಾ ಪಾಸ್"));
+        playPauseBtn.setContentDescription(Ui.localizedString(a, R.string.doc_play_pause_cd, Ui.appLanguage(a)));
         row1.addView(playPauseBtn, cp);
 
         Button fwdBtn = Ui.styledButton(a, "⏩\n+10s", 0xFF263238, Color.WHITE, new Runnable() {
             public void run() { forward(); }
         });
         fwdBtn.setTextSize(9); fwdBtn.setPadding(1, 2, 1, 2);
-        fwdBtn.setContentDescription(Ui.t(a, "Fast Forward", "ಮುಂದಕ್ಕೆ"));
+        fwdBtn.setContentDescription(Ui.localizedString(a, R.string.doc_forward_cd, Ui.appLanguage(a)));
         row1.addView(fwdBtn, cp);
 
         Button nextParaBtn = Ui.styledButton(a, "¶\n" + Ui.t(a, "Para", "ಪ್ಯಾರಾ"), 0xFF00695C, Color.WHITE, new Runnable() {
             public void run() { nextParagraph(); }
         });
         nextParaBtn.setTextSize(9); nextParaBtn.setPadding(1, 2, 1, 2);
-        nextParaBtn.setContentDescription(Ui.t(a, "Next Paragraph", "ಮುಂದಿನ ಪ್ಯಾರಾಗ್ರಾಫ್"));
+        nextParaBtn.setContentDescription(Ui.localizedString(a, R.string.doc_next_para_cd, Ui.appLanguage(a)));
         row1.addView(nextParaBtn, cp);
 
         Button nextBtn = Ui.styledButton(a, "⏭\n" + Ui.t(a, "Next", "ಮುಂದೆ"), 0xFF2E7D32, Color.WHITE, new Runnable() {
@@ -476,7 +503,7 @@ class DocReader {
             }
         });
         nextBtn.setTextSize(9); nextBtn.setPadding(1, 2, 1, 2);
-        nextBtn.setContentDescription(Ui.t(a, "Next Page", "ಮುಂದಿನ ಪುಟ"));
+        nextBtn.setContentDescription(Ui.localizedString(a, R.string.doc_next_page_cd, Ui.appLanguage(a)));
         row1.addView(nextBtn, cp);
         content.addView(row1);
 
@@ -519,11 +546,77 @@ class DocReader {
         a.setContentView(root);
     }
 
+    private void renderParagraphViews(String text, boolean force) {
+        if (paragraphContainer == null) return;
+        long now = System.currentTimeMillis();
+        if (!force && (now - lastParaRenderMs) < 350L) return;
+        lastParaRenderMs = now;
+
+        String clean = text == null ? "" : text.trim();
+        if (clean.length() == 0) {
+            paragraphContainer.removeAllViews();
+            if (bodyView != null) {
+                bodyView.setVisibility(View.VISIBLE);
+                bodyView.setText("");
+            }
+            return;
+        }
+        List<String> paras = Ui.splitParagraphs(clean);
+        if (paras.size() <= 1) {
+            paragraphContainer.removeAllViews();
+            if (bodyView != null) {
+                bodyView.setVisibility(View.VISIBLE);
+                bodyView.setText(clean);
+            }
+            return;
+        }
+        pageParagraphs = paras;
+        if (bodyView != null) {
+            bodyView.setVisibility(View.GONE);
+            bodyView.setText(clean);
+        }
+        paragraphContainer.removeAllViews();
+        String fmt = Ui.localizedString(a, R.string.doc_para_cd, Ui.appLanguage(a));
+        int total = paras.size();
+        for (int i = 0; i < total; i++) {
+            final int pIdx = i;
+            final String pText = paras.get(i);
+            TextView pTv = new TextView(a);
+            pTv.setText(pText);
+            pTv.setTextColor(Color.WHITE);
+            pTv.setTextSize(16);
+            pTv.setLineSpacing(Ui.dp(a, 4), 1.0f);
+            pTv.setTextIsSelectable(true);
+            pTv.setFocusable(true);
+            pTv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            pTv.setBackground(Ui.roundStroke(i == paraIndex ? 0xFF1F3654 : 0xFF152030, 0x334FC3F7, 1, 8, a));
+            int pad = Ui.dp(a, 10);
+            pTv.setPadding(pad, pad, pad, pad);
+            try {
+                pTv.setContentDescription(String.format(fmt, Integer.valueOf(i + 1), Integer.valueOf(total), pText));
+            } catch (Throwable ignored) {
+                pTv.setContentDescription(pText);
+            }
+            pTv.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    paraIndex = pIdx;
+                    if (playing) pauseReading();
+                }
+            });
+            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            pp.bottomMargin = Ui.dp(a, 8);
+            paragraphContainer.addView(pTv, pp);
+        }
+    }
+
     private void updatePlayPauseUi() {
         if (playPauseBtn == null) return;
-        playPauseBtn.setText(playing ? "⏸\n" + Ui.t(a, "Pause", "ಪಾಸ್") : "▶\n" + Ui.t(a, "Play", "ಪ್ಲೇ"));
+        String playLbl = Ui.localizedString(a, R.string.doc_play, Ui.appLanguage(a));
+        String pauseLbl = Ui.localizedString(a, R.string.doc_pause, Ui.appLanguage(a));
+        playPauseBtn.setText(playing ? "⏸\n" + pauseLbl : "▶\n" + playLbl);
         playPauseBtn.setBackground(Ui.round(playing ? 0xFFE65100 : 0xFF0288D1, 10, a));
-        playPauseBtn.setContentDescription(playing ? Ui.t(a, "Pause", "ಪಾಸ್") : Ui.t(a, "Play", "ಪ್ಲೇ"));
+        playPauseBtn.setContentDescription(playing ? pauseLbl : playLbl);
     }
 
     private void openMoreOptions() {
@@ -739,12 +832,20 @@ class DocReader {
             public void turnDone() {
                 if (closed || !playing || liveReader == null || liveReader.isPaused()) return;
                 String tr = liveTranscript.toString().trim();
-                if (tr.length() > 0) pageTextCache.put(pageIndex, tr);
+                if (tr.length() > 0) {
+                    pageTextCache.put(pageIndex, tr);
+                    renderParagraphViews(tr, true);
+                }
+                if (pageIndex + 1 < pageCount) {
+                    goToPage(pageIndex + 1, true);
+                    return;
+                }
                 playing = false;
+                state = STATE_STOPPED;
                 updatePlayPauseUi();
-                statusView.setText(Ui.t(a,
-                        "Page " + (pageIndex + 1) + "/" + pageCount + " finished. Tap Next for next page.",
-                        "ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount + " ಮುಗಿದಿದೆ. ಮುಂದಿನ ಪೇಜ್‌ಗೆ Next ಒತ್ತಿ."));
+                statusView.setText(String.format(
+                        Ui.localizedString(a, R.string.doc_finished_all, Ui.appLanguage(a)),
+                        Integer.valueOf(pageIndex + 1), Integer.valueOf(pageCount)));
             }
             public void tools(JSONArray calls) { }
             public void failed(String why) {
@@ -786,7 +887,7 @@ class DocReader {
                             prefixChecked = true;
                             if (rest.length() > 0) {
                                 liveTranscript.append(rest);
-                                if (bodyView != null) bodyView.setText(liveTranscript.toString());
+                                renderParagraphViews(liveTranscript.toString(), true);
                                 pageTextCache.put(pageIndex, liveTranscript.toString().trim());
                             }
                         }
@@ -797,14 +898,14 @@ class DocReader {
                         liveTranscript.append(soFar);
                         rawPrefixBuf.setLength(0);
                         String full = liveTranscript.toString();
-                        if (bodyView != null) bodyView.setText(full);
+                        renderParagraphViews(full, true);
                         if (full.trim().length() > 0) pageTextCache.put(pageIndex, full.trim());
                     }
                     return;
                 }
                 liveTranscript.append(text);
                 String full = liveTranscript.toString();
-                if (bodyView != null) bodyView.setText(full);
+                renderParagraphViews(full, text.indexOf('\n') >= 0);
                 if (full.trim().length() > 0) pageTextCache.put(pageIndex, full.trim());
             }
         });
@@ -949,7 +1050,11 @@ class DocReader {
                 if (headerView != null) headerView.setText(docTitle + " (" + (pageIndex + 1) + " / " + pageCount + ")");
                 if (previewImg != null && finalBmp != null) previewImg.setImageBitmap(finalBmp);
                 String cached = pageTextCache.get(pageIndex);
-                if (bodyView != null) bodyView.setText(cached != null ? cached : "");
+                renderParagraphViews(cached != null ? cached : "", true);
+                if (readerScroll != null) {
+                    ignoreScrollUntilMs = System.currentTimeMillis() + 300L;
+                    readerScroll.scrollTo(0, 0);
+                }
                 if (onUiDone != null) onUiDone.run();
             }
         });
@@ -965,7 +1070,16 @@ class DocReader {
                             if (closed || tok != activeToken) return;
                             String txt = LocalTessOcr.recognizeBitmap(a, warmCopy, Ui.lang(a));
                             if (txt != null && txt.trim().length() >= 8 && !pageTextCache.containsKey(finalTarget)) {
-                                pageTextCache.put(finalTarget, txt.trim());
+                                final String trimmed = txt.trim();
+                                pageTextCache.put(finalTarget, trimmed);
+                                ui.post(new Runnable() {
+                                    public void run() {
+                                        if (!closed && tok == activeToken && pageIndex == finalTarget
+                                                && liveTranscript.length() == 0) {
+                                            renderParagraphViews(trimmed, true);
+                                        }
+                                    }
+                                });
                             }
                         } catch (Throwable ignored) {
                         } finally {
@@ -1024,7 +1138,11 @@ class DocReader {
         PageItem it = pages.get(idx);
         String full = it.heading.length() > 0 ? it.heading + "\n\n" + it.text : it.text;
         pageTextCache.put(idx, full);
-        if (bodyView != null) bodyView.setText(full);
+        renderParagraphViews(full, true);
+        if (readerScroll != null) {
+            ignoreScrollUntilMs = System.currentTimeMillis() + 300L;
+            readerScroll.scrollTo(0, 0);
+        }
     }
 
     private void goToPage(final int idx, final boolean autoPlay) {
@@ -1091,12 +1209,13 @@ class DocReader {
         if ((cached == null || cached.trim().length() == 0) && liveTranscript.length() > 0) {
             cached = liveTranscript.toString().trim();
         }
-        if (bodyView != null && cached != null && cached.trim().length() > 0) {
-            bodyView.setText(cached);
+        if (cached != null && cached.trim().length() > 0) {
+            renderParagraphViews(cached, true);
         }
         if (statusView != null) {
-            statusView.setText(Ui.t(a, "Paused · Swipe text to read · Page " + (pageIndex + 1) + "/" + pageCount,
-                    "ವಿರಾಮ · ಸ್ವೈಪ್ ಮಾಡಿ ಓದಿ · ಪೇಜ್ " + (pageIndex + 1) + "/" + pageCount));
+            statusView.setText(String.format(
+                    Ui.localizedString(a, R.string.doc_paused_swipe, Ui.appLanguage(a)),
+                    Integer.valueOf(pageIndex + 1), Integer.valueOf(pageCount)));
         }
     }
 
@@ -1484,12 +1603,17 @@ class DocReader {
     private void saveDocumentTxtWithMusic() {
         final String loaded = getLoadedTextAll();
         if (pdf != null && pageTextCache.size() < pageCount) {
-            UploadMusic.show(a, Ui.t(a, "Saving TXT, please wait...", "TXT ಸೇವ್ ಆಗುತ್ತಿದೆ, ದಯವಿಟ್ಟು ವೇಟ್ ಮಾಡಿ..."));
+            final java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean(false);
+            UploadMusic.show(a, Ui.t(a, "Saving TXT, please wait...", "TXT ಸೇವ್ ಆಗುತ್ತಿದೆ, ದಯವಿಟ್ಟು ವೇಟ್ ಮಾಡಿ..."),
+                    new Runnable() {
+                        public void run() { cancelled.set(true); }
+                    });
+            UploadMusic.setProgress(0, pageCount);
             new Thread("TV_SaveAllPdfTxt") {
                 public void run() {
                     StringBuilder all = new StringBuilder();
                     try {
-                        for (int i = 0; i < pageCount && !closed; i++) {
+                        for (int i = 0; i < pageCount && !closed && !cancelled.get() && !UploadMusic.isCancelled(); i++) {
                             String txt = pageTextCache.get(i);
                             if (txt == null || txt.trim().length() == 0) {
                                 Bitmap bmp = renderPdfPage(i, 1800);
@@ -1512,11 +1636,14 @@ class DocReader {
                                 if (all.length() > 0) all.append("\n\n");
                                 all.append("--- Page ").append(i + 1).append(" ---\n").append(txt.trim());
                             }
+                            UploadMusic.setProgress(i + 1, pageCount);
                         }
                     } catch (Throwable ignored) { }
+                    if (cancelled.get() || UploadMusic.isCancelled()) return;
                     final String outTxt = all.length() > 0 ? all.toString() : loaded;
                     ui.post(new Runnable() {
                         public void run() {
+                            if (cancelled.get()) return;
                             UploadMusic.stop();
                             Ui.saveTxtToDownloads(a, docTitle + ".txt", outTxt);
                         }
@@ -1614,7 +1741,8 @@ class DocReader {
         statusView.setText(Ui.t(a, "Analyzing document for your answer...", "ಡಾಕ್ಯುಮೆಂಟ್ ವಿಶ್ಲೇಷಿಸಿ ಉತ್ತರ ಹುಡುಕುತ್ತಿದೆ..."));
         new Thread("TV_DocQA") {
             public void run() {
-                String ans = null, err = null;
+                String ans = null;
+                Throwable errObj = null;
                 try {
                     JSONArray parts = new JSONArray();
                     if (sourcePdfUri != null) {
@@ -1634,14 +1762,19 @@ class DocReader {
                     parts.put(new JSONObject().put("text", prompt));
                     ans = tools.generatePublic(parts, false);
                 } catch (Throwable e) {
-                    err = String.valueOf(e.getMessage());
+                    errObj = e;
                 }
-                final String finalAns = ans, finalErr = err;
+                final String finalAns = ans;
+                final Throwable finalErr = errObj;
                 ui.post(new Runnable() {
                     public void run() {
                         if (closed) return;
                         if (finalErr != null || finalAns == null || finalAns.trim().length() == 0) {
-                            statusView.setText(Ui.t(a, "Q&A error: ", "ದೋಷ: ") + finalErr);
+                            String msg = finalErr != null ? String.valueOf(finalErr.getMessage()) : "Empty answer";
+                            statusView.setText(Ui.t(a, "Q&A error: ", "ದೋಷ: ") + msg);
+                            if (finalErr != null) {
+                                ErrorReporter.showErrorDialog(a, "DocReader.Q&A", msg, finalErr);
+                            }
                             return;
                         }
                         showQaAnswerDialog(question, finalAns);

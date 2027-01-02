@@ -70,13 +70,16 @@ class Tools {
             ui.postDelayed(this, 95 + (long) (Math.random() * 90));
         } });
         new Thread() { public void run() {
-            String out = null, problem = null;
-            try { out = job.call(); } catch (Exception e) { problem = String.valueOf(e.getMessage()); }
-            final String result = out, error = problem;
+            String out = null;
+            Throwable problem = null;
+            try { out = job.call(); } catch (Throwable e) { problem = e; }
+            final String result = out;
+            final Throwable errObj = problem;
             ui.post(new Runnable() { public void run() {
                 if (mine != request || a.isFinishing()) return;
                 wait.dismiss();
-                if (error != null) say("Failed: " + error); else done.with(result);
+                if (errObj != null) ErrorReporter.showErrorDialog(a, "Tools.run", String.valueOf(errObj.getMessage()), errObj);
+                else done.with(result);
             } });
         } }.start();
     }
@@ -742,9 +745,9 @@ class Tools {
                     ? "Transcribe this audio and translate it naturally into " + lang() + "."
                     : "Describe this video in time order for a blind person, with what is said. Reply in " + lang() + ".";
             ask(prompt, finalMime, rawData, false);
-        } catch (Exception e) {
+        } catch (Throwable e) {
             UploadMusic.stop();
-            say("Cannot read the file: " + e.getMessage());
+            ErrorReporter.showErrorDialog(a, "Tools.picked", "Cannot read the file: " + e.getMessage(), e);
         }
     }
 
@@ -768,36 +771,55 @@ class Tools {
     private void runDirectGeminiOcr(final Uri uri, final String title, final String rawMime, final byte[] rawData,
                                     final String sendMime, final byte[] sendData, final String prompt) {
         final boolean hasKey = LicenseManager.hasProAccess(a);
-        UploadMusic.show(a, Ui.t(a, "Uploading, please wait...", "ಅಪ್‌ಲೋಡ್ ಆಗುತ್ತಿದೆ, ದಯವಿಟ್ಟು ವೇಟ್ ಮಾಡಿ..."));
+        final java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean(false);
+        UploadMusic.show(a, Ui.t(a, "Processing document, please wait...", "ಡಾಕ್ಯುಮೆಂಟ್ ಪ್ರೋಸೆಸ್ ಆಗುತ್ತಿದೆ, ದಯವಿಟ್ಟು ವೇಟ್ ಮಾಡಿ..."),
+                new Runnable() {
+                    public void run() { cancelled.set(true); }
+                });
+        // Initial rough estimate based on payload size so ETA ticks right away
+        long estMs = Math.max(6000L, Math.min(90000L, (rawData == null ? 0L : rawData.length) / 35L));
+        UploadMusic.setEstimatedDurationMs(estMs);
+
         new Thread("TV_DirectGeminiOcr") {
             public void run() {
                 String out = null;
-                String err = null;
-                if (hasKey && sendData != null && sendData.length <= LIMIT) {
+                Throwable failObj = null;
+                if (hasKey && sendData != null && sendData.length <= LIMIT && !cancelled.get()) {
                     try {
                         JSONArray parts = new JSONArray();
                         parts.put(media(sendMime, sendData));
                         parts.put(textPart(prompt));
                         out = generate(parts, false);
                     } catch (Throwable e) {
-                        err = String.valueOf(e.getMessage());
+                        failObj = e;
                     }
                 }
+                if (cancelled.get()) return;
                 // Automatic offline fallback (searchable PDF layer + bundled Tesseract4Android / ML Kit)
                 if (out == null || out.trim().length() == 0) {
                     try {
-                        String offline = VisionOcrEngine.extractWithoutGeminiKey(a, uri, title, rawMime, rawData);
+                        LocalTessOcr.OcrProgressListener listener = new LocalTessOcr.OcrProgressListener() {
+                            public boolean isCancelled() { return cancelled.get() || UploadMusic.isCancelled(); }
+                            public void onProgress(int pageDone, int totalPages) {
+                                UploadMusic.setProgress(pageDone, totalPages);
+                            }
+                        };
+                        String offline = VisionOcrEngine.extractWithoutGeminiKey(a, uri, title, rawMime, rawData, listener);
                         if (offline != null && offline.trim().length() > 0) {
                             out = offline.trim();
-                            err = null;
+                            failObj = null;
                         }
-                    } catch (Throwable ignored) { }
+                    } catch (Throwable e) {
+                        if (failObj == null) failObj = e;
+                    }
                 }
+                if (cancelled.get() || UploadMusic.isCancelled()) return;
                 final String res = out;
-                final String fail = err;
+                final Throwable fail = failObj;
                 final boolean engineLinked = LocalTessOcr.isAnyEngineAvailable();
                 ui.post(new Runnable() {
                     public void run() {
+                        if (cancelled.get()) return;
                         UploadMusic.stop();
                         if (res != null && res.trim().length() > 0) {
                             new OcrView(a, Tools.this, title, res);
@@ -809,10 +831,15 @@ class Tools {
                             say(Ui.t(a,
                                     "No readable text found in this file.",
                                     "ಈ ಫೈಲ್‌ನಲ್ಲಿ ಓದಬಹುದಾದ ಟೆಕ್ಸ್ಟ್ ಸಿಗಲಿಲ್ಲ."));
+                        } else if (fail != null) {
+                            ErrorReporter.showErrorDialog(a, "OCR (" + title + ")",
+                                    Ui.t(a, "Reading failed. Check internet connection. ",
+                                            "ಓದಲು ವಿಫಲವಾಗಿದೆ. ಇಂಟರ್ನೆಟ್ ಸಂಪರ್ಕ ಪರಿಶೀಲಿಸಿ. ") + fail.getMessage(),
+                                    fail);
                         } else {
                             say(Ui.t(a,
-                                    "Reading failed. Check internet connection. " + (fail == null ? "" : fail),
-                                    "ಓದಲು ವಿಫಲವಾಗಿದೆ. ಇಂಟರ್ನೆಟ್ ಸಂಪರ್ಕ ಪರಿಶೀಲಿಸಿ. " + (fail == null ? "" : fail)));
+                                    "No readable text found in this file.",
+                                    "ಈ ಫೈಲ್‌ನಲ್ಲಿ ಓದಬಹುದಾದ ಟೆಕ್ಸ್ಟ್ ಸಿಗಲಿಲ್ಲ."));
                         }
                     }
                 });

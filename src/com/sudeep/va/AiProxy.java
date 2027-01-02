@@ -28,6 +28,7 @@ final class AiProxy {
                 connection.setReadTimeout(readTimeout);
                 connection.setDoOutput(true);
                 connection.setRequestProperty("Content-Type", "application/json");
+                connection.setRequestProperty("Connection", "keep-alive");
                 connection.setRequestProperty("x-goog-api-key", ownKey);
                 return connection;
             }
@@ -40,6 +41,7 @@ final class AiProxy {
             connection.setReadTimeout(readTimeout);
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/json");
+            connection.setRequestProperty("Connection", "keep-alive");
             connection.setRequestProperty("X-Trial-Mode", "play");
             connection.setRequestProperty("X-Device-ID", LicenseManager.getDeviceId(context));
             return connection;
@@ -54,6 +56,7 @@ final class AiProxy {
         connection.setReadTimeout(readTimeout);
         connection.setDoOutput(true);
         connection.setRequestProperty("Content-Type", "application/json");
+        connection.setRequestProperty("Connection", "keep-alive");
         SharedPreferences prefs = context.getSharedPreferences("va", Context.MODE_PRIVATE);
         connection.setRequestProperty("X-License-Key", prefs.getString(LicenseManager.PREF_LICENSE_KEY, ""));
         connection.setRequestProperty("X-Device-ID", LicenseManager.getDeviceId(context));

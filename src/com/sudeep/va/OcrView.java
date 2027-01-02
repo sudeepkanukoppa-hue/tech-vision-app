@@ -189,11 +189,32 @@ class OcrView {
         bodyView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         bodyView.setContentDescription(Ui.t(a, "Document text. Swipe left or right to switch paragraphs.", "ಡಾಕ್ಯುಮೆಂಟ್ ಟೆಕ್ಸ್ಟ್. ಪ್ಯಾರಾಗ್ರಾಫ್ ಬದಲಿಸಲು ಸ್ವೈಪ್ ಮಾಡಿ."));
         bodyView.setPadding(Ui.dp(a, 16), Ui.dp(a, 14), Ui.dp(a, 16), Ui.dp(a, 14));
-        bodyView.setOnTouchListener(new View.OnTouchListener() {
-            float sx;
+        bodyScroll.setOnTouchListener(new View.OnTouchListener() {
+            float startY;
+            final int slop = android.view.ViewConfiguration.get(a).getScaledTouchSlop();
             public boolean onTouch(View v, MotionEvent e) {
-                if (e.getAction() == MotionEvent.ACTION_DOWN) sx = e.getX();
-                else if (e.getAction() == MotionEvent.ACTION_UP) {
+                if (!paused && e.getAction() == MotionEvent.ACTION_DOWN) {
+                    startY = e.getY();
+                } else if (!paused && e.getAction() == MotionEvent.ACTION_MOVE) {
+                    if (Math.abs(e.getY() - startY) > slop * 2) {
+                        pauseAudio();
+                    }
+                }
+                return false;
+            }
+        });
+        bodyView.setOnTouchListener(new View.OnTouchListener() {
+            float sx, sy;
+            final int slop = android.view.ViewConfiguration.get(a).getScaledTouchSlop();
+            public boolean onTouch(View v, MotionEvent e) {
+                if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                    sx = e.getX();
+                    sy = e.getY();
+                } else if (e.getAction() == MotionEvent.ACTION_MOVE && !paused) {
+                    if (Math.abs(e.getX() - sx) > slop * 2 || Math.abs(e.getY() - sy) > slop * 2) {
+                        pauseAudio();
+                    }
+                } else if (e.getAction() == MotionEvent.ACTION_UP) {
                     float dx = e.getX() - sx;
                     if (Math.abs(dx) > Ui.dp(a, 70) && !showAll) {
                         if (dx < 0) nextParagraph(false); else prevParagraph(false);
@@ -221,45 +242,45 @@ class OcrView {
             public void run() { goToPage(pageIndex - 1, !paused); }
         });
         prevBtn.setTextSize(9); prevBtn.setPadding(1, 2, 1, 2);
-        prevBtn.setContentDescription(Ui.t(a, "Previous Page", "ಹಿಂದಿನ ಪುಟ"));
+        prevBtn.setContentDescription(Ui.localizedString(a, R.string.doc_prev_page_cd, Ui.appLanguage(a)));
         ctrlBar.addView(prevBtn, cp);
 
         Button rewBtn = Ui.styledButton(a, "⏪\n-10s", 0xFF263238, Color.WHITE, new Runnable() {
             public void run() { seekMs(-10000); }
         });
         rewBtn.setTextSize(9); rewBtn.setPadding(1, 2, 1, 2);
-        rewBtn.setContentDescription(Ui.t(a, "Rewind", "ಹಿಂದಕ್ಕೆ"));
+        rewBtn.setContentDescription(Ui.localizedString(a, R.string.doc_rewind_cd, Ui.appLanguage(a)));
         ctrlBar.addView(rewBtn, cp);
 
-        playPauseBtn = Ui.styledButton(a, "▶\n" + Ui.t(a, "Play", "ಪ್ಲೇ"), 0xFF0288D1, Color.WHITE, new Runnable() {
+        playPauseBtn = Ui.styledButton(a, "▶\n" + Ui.localizedString(a, R.string.doc_play, Ui.appLanguage(a)), 0xFF0288D1, Color.WHITE, new Runnable() {
             public void run() {
                 if (!paused) pauseAudio();
                 else playOrResume();
             }
         });
         playPauseBtn.setTextSize(9); playPauseBtn.setPadding(1, 2, 1, 2);
-        playPauseBtn.setContentDescription(Ui.t(a, "Play or Pause", "ಪ್ಲೇ ಅಥವಾ ಪಾಸ್"));
+        playPauseBtn.setContentDescription(Ui.localizedString(a, R.string.doc_play_pause_cd, Ui.appLanguage(a)));
         ctrlBar.addView(playPauseBtn, cp);
 
         Button fwdBtn = Ui.styledButton(a, "⏩\n+10s", 0xFF263238, Color.WHITE, new Runnable() {
             public void run() { seekMs(10000); }
         });
         fwdBtn.setTextSize(9); fwdBtn.setPadding(1, 2, 1, 2);
-        fwdBtn.setContentDescription(Ui.t(a, "Fast Forward", "ಮುಂದಕ್ಕೆ"));
+        fwdBtn.setContentDescription(Ui.localizedString(a, R.string.doc_forward_cd, Ui.appLanguage(a)));
         ctrlBar.addView(fwdBtn, cp);
 
         Button nextParaBtn = Ui.styledButton(a, "¶\n" + Ui.t(a, "Para", "ಪ್ಯಾರಾ"), 0xFF00695C, Color.WHITE, new Runnable() {
             public void run() { nextParagraph(!paused); }
         });
         nextParaBtn.setTextSize(9); nextParaBtn.setPadding(1, 2, 1, 2);
-        nextParaBtn.setContentDescription(Ui.t(a, "Next Paragraph", "ಮುಂದಿನ ಪ್ಯಾರಾಗ್ರಾಫ್"));
+        nextParaBtn.setContentDescription(Ui.localizedString(a, R.string.doc_next_para_cd, Ui.appLanguage(a)));
         ctrlBar.addView(nextParaBtn, cp);
 
         Button nextBtn = Ui.styledButton(a, "⏭\n" + Ui.t(a, "Next", "ಮುಂದೆ"), 0xFF2E7D32, Color.WHITE, new Runnable() {
             public void run() { goToPage(pageIndex + 1, !paused); }
         });
         nextBtn.setTextSize(9); nextBtn.setPadding(1, 2, 1, 2);
-        nextBtn.setContentDescription(Ui.t(a, "Next Page", "ಮುಂದಿನ ಪುಟ"));
+        nextBtn.setContentDescription(Ui.localizedString(a, R.string.doc_next_page_cd, Ui.appLanguage(a)));
         ctrlBar.addView(nextBtn, cp);
         root.addView(ctrlBar);
 

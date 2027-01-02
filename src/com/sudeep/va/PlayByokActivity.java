@@ -199,7 +199,8 @@ public class PlayByokActivity extends Activity {
                     "Please enter a valid Gemini API Key (at least 20 characters, with no spaces or line breaks).",
                     "ದಯವಿಟ್ಟು ಮಾನ್ಯವಾದ Gemini API Key ಎಂಟ್ರಿ ಮಾಡಿ (ಕನಿಷ್ಠ 20 ಅಕ್ಷರಗಳು, ಯಾವುದೇ ಸ್ಪೇಸ್ ಅಥವಾ ಹೊಸ ಲೈನ್ ಇಲ್ಲದೆ).");
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
-            Ui.speakAnnouncement(this, msg);
+            statusTv.setText(msg);
+            statusTv.setTextColor(0xFFFFAB91);
             return;
         }
         getSharedPreferences("va", MODE_PRIVATE).edit().putString("key", cleaned).apply();
@@ -209,7 +210,6 @@ public class PlayByokActivity extends Activity {
                 "Google Gemini API Key saved! Unlimited direct mode is ready.",
                 "Google Gemini API Key ಉಳಿಸಲಾಗಿದೆ! ಅನಿಯಮಿತ ನೇರ ಮೋಡ್ ಸಿದ್ಧವಾಗಿದೆ.");
         Toast.makeText(this, ok, Toast.LENGTH_LONG).show();
-        Ui.speakAnnouncement(this, ok);
         finish();
     }
 
@@ -230,10 +230,9 @@ public class PlayByokActivity extends Activity {
                                 "Google Gemini API Key deleted.",
                                 "Google Gemini API Key ಅಳಿಸಲಾಗಿದೆ.");
                         Toast.makeText(PlayByokActivity.this, msg, Toast.LENGTH_SHORT).show();
-                        Ui.speakAnnouncement(PlayByokActivity.this, msg);
                     }
                 })
-                .setNegativeButton(Ui.t(this, "Cancel", "ರದ್ದು"), null)
+                .setNegativeButton(Ui.t(this, "Cancel", "ರದ್ದುಮಾಡಿ"), null)
                 .show();
     }
 

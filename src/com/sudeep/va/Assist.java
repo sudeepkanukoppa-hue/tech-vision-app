@@ -442,7 +442,7 @@ public class Assist extends AccessibilityService {
                 final long capMs = trialSessionMs;
                 ui.postDelayed(new Runnable() {
                     public void run() {
-                        if (session == s && !s.stop.get()) {
+                        if (session == s && !s.stop.get() && !LicenseManager.hasOwnApiKey(Assist.this)) {
                             stop();
                             LicenseManager.promptForGeminiApiKey(Assist.this);
                         }
@@ -691,13 +691,31 @@ public class Assist extends AccessibilityService {
         } catch (Throwable ignored) { }
     }
 
+    private void dropOldVideoFrames(LinkedBlockingQueue<String> outbox) {
+        try {
+            java.util.Iterator<String> it = outbox.iterator();
+            while (it.hasNext()) {
+                String item = it.next();
+                if (item != null && item.startsWith("{\"realtimeInput\":{\"video\":")) {
+                    it.remove();
+                }
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    private final AtomicBoolean shotBusy = new AtomicBoolean(false);
+
     private void captureScreenNow(final FastLiveSession s, final String promptCue) {
         if (session != s || s.stop.get() || inSensitiveBankingApp) return;
         if (Build.VERSION.SDK_INT >= 30) {
+            if (!shotBusy.compareAndSet(false, true)) return;
             try {
                 takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
                     @Override public void onSuccess(ScreenshotResult res) {
-                        if (session != s || s.stop.get()) return;
+                        if (session != s || s.stop.get()) {
+                            shotBusy.set(false);
+                            return;
+                        }
                         try {
                             HardwareBuffer hb = res.getHardwareBuffer();
                             Bitmap hw = Bitmap.wrapHardwareBuffer(hb, res.getColorSpace());
@@ -712,37 +730,51 @@ public class Assist extends AccessibilityService {
                                                 int bw = copy.getWidth(), bh = copy.getHeight();
                                                 int maxSide = Math.max(bw, bh);
                                                 Bitmap sendBmp = copy;
-                                                if (maxSide > 720) {
-                                                    float sc = 720f / maxSide;
+                                                if (maxSide > 640) {
+                                                    float sc = 640f / maxSide;
                                                     sendBmp = Bitmap.createScaledBitmap(copy,
                                                             Math.max(1, Math.round(bw * sc)),
                                                             Math.max(1, Math.round(bh * sc)), true);
                                                 }
                                                 ByteArrayOutputStream out = new ByteArrayOutputStream(40960);
-                                                sendBmp.compress(Bitmap.CompressFormat.JPEG, 52, out);
+                                                sendBmp.compress(Bitmap.CompressFormat.JPEG, 65, out);
                                                 if (sendBmp != copy) sendBmp.recycle();
                                                 copy.recycle();
+                                                dropOldVideoFrames(s.outbox);
                                                 s.outbox.offer("{\"realtimeInput\":{\"video\":{\"mimeType\":\"image/jpeg\",\"data\":\""
                                                         + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP) + "\"}}}");
                                                 if (promptCue != null && promptCue.length() > 0) {
                                                     s.outbox.offer(new JSONObject().put("realtimeInput",
                                                             new JSONObject().put("text", promptCue)).toString());
                                                 }
-                                            } catch (Throwable ignored) { }
+                                            } catch (Throwable ignored) {
+                                            } finally {
+                                                shotBusy.set(false);
+                                            }
                                         }
                                     }.start();
+                                } else {
+                                    shotBusy.set(false);
                                 }
                             } else {
                                 hb.close();
+                                shotBusy.set(false);
                             }
-                        } catch (Throwable ignored) { }
+                        } catch (Throwable ignored) {
+                            shotBusy.set(false);
+                        }
                     }
-                    @Override public void onFailure(int errorCode) { }
+                    @Override public void onFailure(int errorCode) {
+                        shotBusy.set(false);
+                    }
                 });
-            } catch (Throwable ignored) { }
+            } catch (Throwable ignored) {
+                shotBusy.set(false);
+            }
         } else {
             byte[] frame = Quick.getLatestScreenFrame();
             if (frame != null) {
+                dropOldVideoFrames(s.outbox);
                 s.outbox.offer("{\"realtimeInput\":{\"video\":{\"mimeType\":\"image/jpeg\",\"data\":\""
                         + Base64.encodeToString(frame, Base64.NO_WRAP) + "\"}}}");
             }
@@ -760,7 +792,7 @@ public class Assist extends AccessibilityService {
         captureScreenNow(s, null);
         ui.postDelayed(new Runnable() {
             public void run() { scheduleScreenCapture(s); }
-        }, 2200L);
+        }, 1800L);
     }
 
     private synchronized void wsSend(FastLiveSession s, String text, int opcode) throws IOException {

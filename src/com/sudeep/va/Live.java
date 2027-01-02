@@ -82,7 +82,6 @@ class Live {
             while (it.hasNext()) {
                 String item = it.next();
                 if (item != null && (item.startsWith("{\"realtimeInput\":{\"video\":")
-                        || item.startsWith("{\"clientContent\":")
                         || item.startsWith("__TV_DELAY_"))) {
                     it.remove();
                 }
@@ -414,7 +413,7 @@ class Live {
             final long capMs = trialSessionMs;
             ui.postDelayed(new Runnable() {
                 public void run() {
-                    if (open && socket == capSocket) {
+                    if (open && socket == capSocket && !LicenseManager.hasOwnApiKey(capCtx)) {
                         close();
                         LicenseManager.promptForGeminiApiKey(capCtx);
                     }

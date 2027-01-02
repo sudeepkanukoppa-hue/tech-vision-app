@@ -65,6 +65,11 @@ class VisionOcrEngine {
      *   5) Honest local PDF/Image scan summary + spoken guidance (zero fake text, zero crashes!)
      */
     static String extractWithoutGeminiKey(Context c, Uri uri, String name, String mime, byte[] rawData) {
+        return extractWithoutGeminiKey(c, uri, name, mime, rawData, null);
+    }
+
+    static String extractWithoutGeminiKey(Context c, Uri uri, String name, String mime, byte[] rawData,
+                                          LocalTessOcr.OcrProgressListener progress) {
         String safeMime = mime == null ? "" : mime.toLowerCase(Locale.US);
         String safeName = name == null ? "document" : name;
         String lowerName = safeName.toLowerCase(Locale.US);
@@ -99,14 +104,16 @@ class VisionOcrEngine {
             if (layer.length() >= 12) {
                 return layer;
             }
+            if (progress != null && progress.isCancelled()) return "";
             // If user provided an optional key, OCR each rendered PDF page
             String cKey = chromeOcrKey(c);
             if (cKey.length() > 0) {
                 String chromeRes = ocrPdfWithChromeKey(c, rawData, cKey);
                 if (chromeRes != null && chromeRes.trim().length() > 0) return chromeRes.trim();
             }
+            if (progress != null && progress.isCancelled()) return "";
             // Bundled on-device offline OCR (Tesseract4Android kan+eng / ML Kit)
-            String localPdf = LocalTessOcr.ocrPdf(c, rawData, Ui.lang(c));
+            String localPdf = LocalTessOcr.ocrPdf(c, rawData, Ui.lang(c), progress);
             if (localPdf != null && localPdf.trim().length() > 0) return localPdf.trim();
             return "";
         }

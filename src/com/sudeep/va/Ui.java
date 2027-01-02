@@ -737,14 +737,21 @@ class Ui {
      */
     static void showAccessibilityDisclosure(final Context c, final Runnable onAgreed) {
         if (c == null) return;
-        final String s1Title = "Why we need it";
-        final String s1Body = "Tech Vision uses the Android AccessibilityService API solely as an accessibility tool to assist visually impaired and PwD users.";
-        final String s2Title = "What it does";
-        final String s2Body = "Reads on-screen content aloud, describes interface elements, and performs user-requested actions (such as Live Assistant and screen reading).";
-        final String s3Title = "Screen Content & Privacy";
-        final String s3Body = "While Live Assistant is active, current screen content may be sent over an encrypted connection to Google's Gemini AI to generate your requested spoken guidance. Tech Vision does not intentionally save screen content as a file. Never expose passwords, OTPs, or payment details.";
-        final String s4Title = "Your Control";
-        final String s4Body = "You can decline or turn this off anytime in Android Settings \u2192 Accessibility. Other features (Walking Assistant, Location Finder, Document Reader) still work without it.";
+        final String appLang = appLanguage(c);
+        final String titleText = localizedString(c, R.string.access_disclosure_title, appLang);
+        final String subText = localizedString(c, R.string.access_disclosure_subtitle, appLang);
+        final String s1Title = localizedString(c, R.string.access_disclosure_why_title, appLang);
+        final String s1Body = localizedString(c, R.string.access_disclosure_why_body, appLang);
+        final String s2Title = localizedString(c, R.string.access_disclosure_what_title, appLang);
+        final String s2Body = localizedString(c, R.string.access_disclosure_what_body, appLang);
+        final String s3Title = localizedString(c, R.string.access_disclosure_privacy_title, appLang);
+        final String s3Body = localizedString(c, R.string.access_disclosure_privacy_body, appLang);
+        final String s4Title = localizedString(c, R.string.access_disclosure_control_title, appLang);
+        final String s4Body = localizedString(c, R.string.access_disclosure_control_body, appLang);
+        final String agreeLabel = localizedString(c, R.string.access_disclosure_agree, appLang);
+        final String agreeCd = localizedString(c, R.string.access_disclosure_agree_cd, appLang);
+        final String cancelLabel = localizedString(c, R.string.access_disclosure_cancel, appLang);
+        final String cancelCd = localizedString(c, R.string.access_disclosure_cancel_cd, appLang);
 
         try {
             if (c instanceof android.app.Activity) {
@@ -797,7 +804,7 @@ class Ui {
             LinearLayout titleCol = new LinearLayout(c);
             titleCol.setOrientation(LinearLayout.VERTICAL);
             TextView titleTv = new TextView(c);
-            titleTv.setText("Accessibility Service Disclosure");
+            titleTv.setText(titleText);
             titleTv.setTextColor(Color.WHITE);
             titleTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 20);
             titleTv.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -807,7 +814,7 @@ class Ui {
             titleCol.addView(titleTv);
 
             TextView subTv = new TextView(c);
-            subTv.setText("Tech Vision \u2022 Official Accessibility Tool");
+            subTv.setText(subText);
             subTv.setTextColor(0xFF81D4FA);
             subTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f);
             subTv.setPadding(0, dp(c, 2), 0, 0);
@@ -823,8 +830,6 @@ class Ui {
             card.addView(divider, divP);
 
             // 2. Scrollable 4-section body with crisp spacing & high contrast
-            // Cap max height at 50% of screen so header & both buttons always remain visible,
-            // while still snugly wrapping content on tall screens without collapsing.
             final int maxScrollH = (int) (c.getResources().getDisplayMetrics().heightPixels * 0.50f);
             ScrollView scroll = new ScrollView(c) {
                 @Override
@@ -889,7 +894,7 @@ class Ui {
             // 3. Highlighted Primary Action Button: Agree & Continue
             Button agreeBtn = new Button(c);
             agreeBtn.setAllCaps(false);
-            agreeBtn.setText("Agree & Continue");
+            agreeBtn.setText(agreeLabel);
             agreeBtn.setTextColor(Color.WHITE);
             agreeBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);
             agreeBtn.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -900,7 +905,7 @@ class Ui {
             agreeBg.setStroke(dp(c, 2), 0xFF81D4FA);
             agreeBtn.setBackground(agreeBg);
             if (Build.VERSION.SDK_INT >= 21) agreeBtn.setElevation(dp(c, 4));
-            agreeBtn.setContentDescription("Agree and Continue. Opens Android Accessibility Settings so you can enable Tech Vision.");
+            agreeBtn.setContentDescription(agreeCd);
             agreeBtn.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     try {
@@ -916,10 +921,10 @@ class Ui {
             agreeP.bottomMargin = dp(c, 10);
             card.addView(agreeBtn, agreeP);
 
-            // 4. Outlined Neutral Action Button: Cancel / Decline
+            // 4. Outlined Neutral Action Button: Cancel
             Button cancelBtn = new Button(c);
             cancelBtn.setAllCaps(false);
-            cancelBtn.setText("Cancel / Decline");
+            cancelBtn.setText(cancelLabel);
             cancelBtn.setTextColor(0xFFECEFF1);
             cancelBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
             cancelBtn.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -929,19 +934,15 @@ class Ui {
             cancelBg.setCornerRadius(dp(c, 14));
             cancelBg.setStroke(dp(c, 2), 0xFF90A4AE);
             cancelBtn.setBackground(cancelBg);
-            cancelBtn.setContentDescription("Cancel or Decline. Closes this disclosure; Walking Assistant, Location Finder, and Document Reader still work.");
+            cancelBtn.setContentDescription(cancelCd);
             cancelBtn.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     try { dialog.dismiss(); } catch (Throwable ignored) { }
-                    shortToast(c, t(c,
-                            "Accessibility declined. Walking Assistant, Location Finder & Document Reader still work.",
-                            "\u0c86\u0c95\u0ccd\u0cb8\u0cc6\u0cb8\u0cbf\u0cac\u0cbf\u0cb2\u0cbf\u0c9f\u0cbf \u0ca8\u0cbf\u0cb0\u0cbe\u0c95\u0cb0\u0cbf\u0cb8\u0cb2\u0cbe\u0c97\u0cbf\u0ca6\u0cc6. Walking Assistant, Location Finder \u0cae\u0ca4\u0ccd\u0ca4\u0cc1 Document Reader \u0c8e\u0c82\u0ca6\u0cbf\u0ca8\u0c82\u0ca4\u0cc6 \u0c95\u0cc6\u0cb2\u0cb8 \u0cae\u0cbe\u0ca1\u0cc1\u0ca4\u0ccd\u0ca4\u0cb5\u0cc6."));
                 }
             });
             card.addView(cancelBtn, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 50)));
 
-            // Wrap card with outer margin so it floats cleanly in the center of the screen
             android.widget.FrameLayout wrapper = new android.widget.FrameLayout(c);
             wrapper.setBackgroundColor(Color.TRANSPARENT);
             wrapper.setPadding(dp(c, 12), dp(c, 16), dp(c, 12), dp(c, 16));
@@ -965,13 +966,8 @@ class Ui {
             }
             dialog.show();
 
-            // Announce heading + core disclosure for TalkBack / Jieshuo
+            // Pure silent text-only: let TalkBack / Jieshuo read naturally with NO auto-TTS!
             titleTv.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED);
-            speakAnnouncement(c, "Accessibility Service Disclosure. "
-                    + s1Title + ": " + s1Body + " "
-                    + s2Title + ": " + s2Body + " "
-                    + s3Title + ": " + s3Body + " "
-                    + s4Title + ": " + s4Body);
         } catch (Throwable ignored) { }
     }
 
