@@ -101,21 +101,53 @@ class OfflineVoiceEngine {
         }
     }
 
-    /** Detects best Locale from text script (Kannada > Hindi > fallback preference). */
+    /** Detects best Locale from text script and explicit language preference across all major Indian languages. */
     static Locale detectLocale(String text, String langPref) {
+        String p = langPref == null ? "" : langPref.toLowerCase(Locale.US);
+        // Honor explicit non-ORIGINAL target language preference first so translated text uses the chosen voice!
+        if (p.length() > 0 && !p.contains("original")) {
+            if (p.contains("kannada") || p.contains("kn")) return new Locale("kn", "IN");
+            if (p.contains("hindi") || p.contains("hi")) return new Locale("hi", "IN");
+            if (p.contains("telugu") || p.contains("te")) return new Locale("te", "IN");
+            if (p.contains("tamil") || p.contains("ta")) return new Locale("ta", "IN");
+            if (p.contains("malayalam") || p.contains("ml")) return new Locale("ml", "IN");
+            if (p.contains("marathi") || p.contains("mr")) return new Locale("mr", "IN");
+            if (p.contains("bengali") || p.contains("bn")) return new Locale("bn", "IN");
+            if (p.contains("gujarati") || p.contains("gu")) return new Locale("gu", "IN");
+            if (p.contains("punjabi") || p.contains("pa")) return new Locale("pa", "IN");
+            if (p.contains("odia") || p.contains("oriya") || p.contains("or")) return new Locale("or", "IN");
+            if (p.contains("urdu") || p.contains("ur")) return new Locale("ur", "IN");
+            if (p.contains("english") || p.contains("en")) return new Locale("en", "IN");
+        }
         if (text != null) {
-            int kn = 0, hi = 0;
+            int kn = 0, hi = 0, te = 0, ta = 0, ml = 0, bn = 0, gu = 0, pa = 0, or = 0, ur = 0;
             for (int i = 0; i < text.length() && i < 600; i++) {
                 char c = text.charAt(i);
                 if (c >= 0x0C80 && c <= 0x0CFF) kn++;
                 else if (c >= 0x0900 && c <= 0x097F) hi++;
+                else if (c >= 0x0C00 && c <= 0x0C7F) te++;
+                else if (c >= 0x0B80 && c <= 0x0BFF) ta++;
+                else if (c >= 0x0D00 && c <= 0x0D7F) ml++;
+                else if (c >= 0x0980 && c <= 0x09FF) bn++;
+                else if (c >= 0x0A80 && c <= 0x0AFF) gu++;
+                else if (c >= 0x0A00 && c <= 0x0A7F) pa++;
+                else if (c >= 0x0B00 && c <= 0x0B7F) or++;
+                else if (c >= 0x0600 && c <= 0x06FF) ur++;
             }
-            if (kn >= 3) return new Locale("kn", "IN");
-            if (hi >= 3) return new Locale("hi", "IN");
+            int max = 2;
+            Locale best = new Locale("en", "IN");
+            if (kn > max) { max = kn; best = new Locale("kn", "IN"); }
+            if (hi > max) { max = hi; best = new Locale("hi", "IN"); }
+            if (te > max) { max = te; best = new Locale("te", "IN"); }
+            if (ta > max) { max = ta; best = new Locale("ta", "IN"); }
+            if (ml > max) { max = ml; best = new Locale("ml", "IN"); }
+            if (bn > max) { max = bn; best = new Locale("bn", "IN"); }
+            if (gu > max) { max = gu; best = new Locale("gu", "IN"); }
+            if (pa > max) { max = pa; best = new Locale("pa", "IN"); }
+            if (or > max) { max = or; best = new Locale("or", "IN"); }
+            if (ur > max) { best = new Locale("ur", "IN"); }
+            return best;
         }
-        String p = langPref == null ? "" : langPref.toLowerCase(Locale.US);
-        if (p.contains("kannada") || p.contains("kn")) return new Locale("kn", "IN");
-        if (p.contains("hindi") || p.contains("hi")) return new Locale("hi", "IN");
         return new Locale("en", "IN");
     }
 

@@ -78,7 +78,7 @@ if [ -f "$R8_JAR" ] && [ -f proguard-rules.pro ]; then
   echo "Running R8 obfuscation & shrinking..."
   java -cp "$R8_JAR" com.android.tools.r8.R8 \
     --release \
-    --min-api 24 \
+    --min-api 26 \
     --lib "$J" \
     --pg-conf proguard-rules.pro \
     --pg-map-output dex/mapping.txt \
@@ -86,7 +86,7 @@ if [ -f "$R8_JAR" ] && [ -f proguard-rules.pro ]; then
     obj/com/sudeep/va/*.class
 else
   echo "WARN: r8.jar not found, falling back to d8"
-  "$BT/d8" --min-api 24 --lib "$J" --output dex obj/com/sudeep/va/*.class
+  "$BT/d8" --min-api 26 --lib "$J" --output dex obj/com/sudeep/va/*.class
 fi
 
 "$AAPT" package -f -0 traineddata -M "$MANIFEST" -S res -A assets -I "$J" -F unsigned.apk

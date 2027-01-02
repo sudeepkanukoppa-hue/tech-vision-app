@@ -170,6 +170,9 @@ public class Assist extends AccessibilityService {
         volatile double heading;
         volatile double toldHeading;
         volatile SensorEventListener sensorListener;
+        volatile LinkedBlockingQueue<byte[]> activeAudioQ;
+        volatile AudioTrack activeTrack;
+        volatile long staleDropUntilMs;
         Button closeBtn;
         final String key;
         final String instruction;
@@ -462,12 +465,14 @@ public class Assist extends AccessibilityService {
             wsSend(s, new JSONObject().put("setup", setup).toString(), 1);
 
             final LinkedBlockingQueue<byte[]> audioQ = new LinkedBlockingQueue<byte[]>(128);
+            s.activeAudioQ = audioQ;
             AudioRouter.beginLiveCommunication(this);
             liveRouteStarted = true;
             final AudioTrack spkTrack = AudioRouter.makeLiveAudioTrack(
                     24000, AudioFormat.CHANNEL_OUT_MONO, 4,
                     AudioRouter.isExternalAudioConnected(this) ? 76800 : 57600,
                     AudioTrack.MODE_STREAM);
+            s.activeTrack = spkTrack;
             track = spkTrack;
             spkTrack.play();
             new Thread("TV_AssistSpeaker") {
@@ -540,7 +545,7 @@ public class Assist extends AccessibilityService {
                             if (parts != null) {
                                 for (int i = 0; i < parts.length(); i++) {
                                     JSONObject audio = parts.getJSONObject(i).optJSONObject("inlineData");
-                                    if (audio != null) {
+                                    if (audio != null && System.currentTimeMillis() >= s.staleDropUntilMs) {
                                         byte[] pcm = Base64.decode(audio.getString("data"), Base64.DEFAULT);
                                         if (pcm != null && pcm.length > 0 && !s.stop.get()) {
                                             if (!audioQ.offer(pcm)) {
@@ -652,11 +657,13 @@ public class Assist extends AccessibilityService {
                         }
                         s.gyroAt = e.timestamp;
                         double delta = s.heading - s.toldHeading;
-                        if (Math.abs(delta) > 0.65 && now - s.lastTurnAt > 2200L) {
+                        if (Math.abs(delta) > 0.65 && now - s.lastTurnAt > 1800L) {
                             s.lastTurnAt = now;
                             s.toldHeading = s.heading;
+                            flushSessionAudio(s, 700L);
                             String dir = delta > 0 ? "left" : "right";
-                            captureScreenNow(s, "User turned " + dir + " — fresh screen update now.");
+                            dropOldVideoFrames(s.outbox);
+                            captureScreenNow(s, "STOP previous view. User turned " + dir + " — describe ONLY this fresh screen now with clear medium detail.");
                         }
                         return;
                     }
@@ -664,6 +671,8 @@ public class Assist extends AccessibilityService {
                     double linearMag = type == Sensor.TYPE_LINEAR_ACCELERATION ? size : Math.abs(size - 9.81);
                     if (linearMag > 11.5 && now - s.lastShakeAt > 1800L) {
                         s.lastShakeAt = now;
+                        flushSessionAudio(s, 700L);
+                        dropOldVideoFrames(s.outbox);
                         try {
                             Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
                             if (v != null && v.hasVibrator()) {
@@ -674,7 +683,7 @@ public class Assist extends AccessibilityService {
                                 }
                             }
                         } catch (Throwable ignored) { }
-                        captureScreenNow(s, "User shook phone (front refresh) — describe the freshest screen now briefly.");
+                        captureScreenNow(s, "STOP previous view. User shook phone (front refresh) — describe ONLY the freshest screen now with clear medium detail.");
                     }
                 }
                 public void onAccuracyChanged(Sensor sensor, int accuracy) { }
@@ -687,6 +696,23 @@ public class Assist extends AccessibilityService {
             else {
                 Sensor accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
                 if (accel != null) sm.registerListener(listener, accel, SensorManager.SENSOR_DELAY_UI);
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    private void flushSessionAudio(FastLiveSession s, long dropMs) {
+        if (s == null) return;
+        s.staleDropUntilMs = System.currentTimeMillis() + dropMs;
+        try {
+            LinkedBlockingQueue<byte[]> q = s.activeAudioQ;
+            if (q != null) q.clear();
+        } catch (Throwable ignored) { }
+        try {
+            AudioTrack t = s.activeTrack;
+            if (t != null) {
+                t.pause();
+                t.flush();
+                t.play();
             }
         } catch (Throwable ignored) { }
     }
@@ -744,6 +770,7 @@ public class Assist extends AccessibilityService {
                                                 s.outbox.offer("{\"realtimeInput\":{\"video\":{\"mimeType\":\"image/jpeg\",\"data\":\""
                                                         + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP) + "\"}}}");
                                                 if (promptCue != null && promptCue.length() > 0) {
+                                                    s.staleDropUntilMs = 0L;
                                                     s.outbox.offer(new JSONObject().put("realtimeInput",
                                                             new JSONObject().put("text", promptCue)).toString());
                                                 }

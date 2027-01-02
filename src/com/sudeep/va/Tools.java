@@ -771,6 +771,14 @@ class Tools {
     private void runDirectGeminiOcr(final Uri uri, final String title, final String rawMime, final byte[] rawData,
                                     final String sendMime, final byte[] sendData, final String prompt) {
         final boolean hasKey = LicenseManager.hasProAccess(a);
+        String ocrPref = a.prefs.getString("ocr_read_lang", "").trim();
+        String docPref = a.prefs.getString("doc_live_lang", "").trim();
+        final String targetLang = (ocrPref.length() > 0 && !"ORIGINAL".equalsIgnoreCase(ocrPref)) ? ocrPref
+                : ((docPref.length() > 0 && !"ORIGINAL".equalsIgnoreCase(docPref)) ? docPref : lang());
+        final String translatedPrompt = ("ORIGINAL".equalsIgnoreCase(ocrPref))
+                ? prompt
+                : (prompt + " MANDATORY LANGUAGE RULE: Even if the document is in English or another language, translate ALL headings, lines, numbers, tables, and paragraphs accurately and output strictly in " + targetLang + " script.");
+
         final java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean(false);
         UploadMusic.show(a, Ui.t(a, "Processing document, please wait...", "ಡಾಕ್ಯುಮೆಂಟ್ ಪ್ರೋಸೆಸ್ ಆಗುತ್ತಿದೆ, ದಯವಿಟ್ಟು ವೇಟ್ ಮಾಡಿ..."),
                 new Runnable() {
@@ -788,7 +796,7 @@ class Tools {
                     try {
                         JSONArray parts = new JSONArray();
                         parts.put(media(sendMime, sendData));
-                        parts.put(textPart(prompt));
+                        parts.put(textPart(translatedPrompt));
                         out = generate(parts, false);
                     } catch (Throwable e) {
                         failObj = e;
@@ -812,6 +820,23 @@ class Tools {
                     } catch (Throwable e) {
                         if (failObj == null) failObj = e;
                     }
+                }
+                if (cancelled.get() || UploadMusic.isCancelled()) return;
+                // Mandatory translation pass if extracted text is in a different script than targetLang (e.g. English PDF -> Kannada)
+                if (out != null && out.trim().length() >= 8 && hasKey
+                        && !"ORIGINAL".equalsIgnoreCase(ocrPref)
+                        && !DocReaderHelper.matchesTargetScript(out, targetLang)) {
+                    try {
+                        UploadMusic.setMessage(String.format(
+                                Ui.localizedString(a, R.string.doc_translating, Ui.appLanguage(a)), targetLang));
+                        String trPrompt = "Translate ALL of the following document text faithfully and completely into " + targetLang
+                                + ". Preserve headings, numbers, bullet points, and paragraph breaks. Output ONLY the translated text in "
+                                + targetLang + " script:\n\n" + out;
+                        String tr = generate(new JSONArray().put(textPart(trPrompt)), false);
+                        if (tr != null && tr.trim().length() >= 6) {
+                            out = tr.trim();
+                        }
+                    } catch (Throwable ignored) { }
                 }
                 if (cancelled.get() || UploadMusic.isCancelled()) return;
                 final String res = out;

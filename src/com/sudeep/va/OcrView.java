@@ -55,9 +55,34 @@ class OcrView {
     private int loadedParaKey = -1;
     private final Map<Integer, File> audioCache = new HashMap<Integer, File>();
 
-    private TextView statusView, paraBadge, bodyView;
+    private TextView statusView, paraBadge;
+    private LinearLayout layoutContainer;
     private Button playPauseBtn, langChipBtn;
     private ScrollView bodyScroll;
+    private GestureDetector gestureDetector;
+    private View.OnTouchListener readerTouchForwarder;
+    private final Runnable childTapAction = new Runnable() {
+        public void run() {
+            if (isTouchExplorationOn()) {
+                if (!paused) pauseAudio();
+                else playOrResume();
+            }
+        }
+    };
+
+    private boolean isTouchExplorationOn() {
+        try {
+            android.view.accessibility.AccessibilityManager am =
+                    (android.view.accessibility.AccessibilityManager) a.getSystemService(Context.ACCESSIBILITY_SERVICE);
+            return am != null && am.isTouchExplorationEnabled();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private String bookmarkId() {
+        return "ocr:" + title;
+    }
 
     OcrView(Main main, Tools tools, String title, String text) {
         this.a = main;
@@ -77,13 +102,22 @@ class OcrView {
 
         show();
         Ui.playOpenChime();
-        Ui.speakAnnouncement(a, Ui.t(a, "Your text is ready", "Your text is ready. ನಿಮ್ಮ ಟೆಕ್ಸ್ಟ್ ಸಿದ್ಧವಾಗಿದೆ"));
+        String wantLang = readingLang();
+        if (!"ORIGINAL".equalsIgnoreCase(wantLang)
+                && !DocReaderHelper.matchesTargetScript(this.originalText, wantLang)
+                && LicenseManager.hasProAccess(a)) {
+            applyLanguage(wantLang, wantLang);
+        } else {
+            Ui.speakAnnouncement(a, Ui.t(a, "Your text is ready", "Your text is ready. ನಿಮ್ಮ ಟೆಕ್ಸ್ಟ್ ಸಿದ್ಧವಾಗಿದೆ"));
+        }
     }
 
     private String readingLang() {
         String saved = a.prefs.getString("ocr_read_lang", "");
-        if (saved == null || saved.trim().length() == 0) return "ORIGINAL";
-        return saved.trim();
+        if (saved != null && saved.trim().length() > 0) return saved.trim();
+        String docSaved = a.prefs.getString("doc_live_lang", "");
+        if (docSaved != null && docSaved.trim().length() > 0) return docSaved.trim();
+        return "ORIGINAL";
     }
 
     private String readingLangShort() {
@@ -177,36 +211,29 @@ class OcrView {
         headerBox.addView(statusView);
         root.addView(headerBox);
 
-        // Main Swipeable Text Area (TalkBack / Jieshuo friendly)
+        // Main Swipeable Text Area (TalkBack / Jieshuo friendly, Paragraph / Line / Word modes)
         bodyScroll = new ScrollView(a);
         bodyScroll.setFillViewport(true);
-        bodyView = new TextView(a);
-        bodyView.setTextColor(Color.WHITE);
-        bodyView.setTextSize(Ui.textScale(a, 18));
-        bodyView.setLineSpacing(Ui.dp(a, 5), 1.0f);
-        bodyView.setTextIsSelectable(true);
-        bodyView.setFocusable(true);
-        bodyView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-        bodyView.setContentDescription(Ui.t(a, "Document text. Swipe left or right to switch paragraphs.", "ಡಾಕ್ಯುಮೆಂಟ್ ಟೆಕ್ಸ್ಟ್. ಪ್ಯಾರಾಗ್ರಾಫ್ ಬದಲಿಸಲು ಸ್ವೈಪ್ ಮಾಡಿ."));
-        bodyView.setPadding(Ui.dp(a, 16), Ui.dp(a, 14), Ui.dp(a, 16), Ui.dp(a, 14));
-        bodyScroll.setOnTouchListener(new View.OnTouchListener() {
-            float startY;
-            final int slop = android.view.ViewConfiguration.get(a).getScaledTouchSlop();
-            public boolean onTouch(View v, MotionEvent e) {
-                if (!paused && e.getAction() == MotionEvent.ACTION_DOWN) {
-                    startY = e.getY();
-                } else if (!paused && e.getAction() == MotionEvent.ACTION_MOVE) {
-                    if (Math.abs(e.getY() - startY) > slop * 2) {
-                        pauseAudio();
-                    }
-                }
-                return false;
+        layoutContainer = new LinearLayout(a);
+        layoutContainer.setOrientation(LinearLayout.VERTICAL);
+        layoutContainer.setPadding(Ui.dp(a, 12), Ui.dp(a, 12), Ui.dp(a, 12), Ui.dp(a, 14));
+        layoutContainer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+
+        gestureDetector = new GestureDetector(a, new GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onDoubleTap(MotionEvent e) {
+                if (!paused) pauseAudio();
+                else playOrResume();
+                return true;
             }
         });
-        bodyView.setOnTouchListener(new View.OnTouchListener() {
+        readerTouchForwarder = new View.OnTouchListener() {
             float sx, sy;
             final int slop = android.view.ViewConfiguration.get(a).getScaledTouchSlop();
             public boolean onTouch(View v, MotionEvent e) {
+                if (gestureDetector != null && gestureDetector.onTouchEvent(e)) {
+                    return true;
+                }
                 if (e.getAction() == MotionEvent.ACTION_DOWN) {
                     sx = e.getX();
                     sy = e.getY();
@@ -216,15 +243,19 @@ class OcrView {
                     }
                 } else if (e.getAction() == MotionEvent.ACTION_UP) {
                     float dx = e.getX() - sx;
-                    if (Math.abs(dx) > Ui.dp(a, 70) && !showAll) {
+                    float dy = e.getY() - sy;
+                    if (Math.abs(dx) > Ui.dp(a, 70) && Math.abs(dx) > Math.abs(dy) * 1.5f
+                            && !showAll && DocReaderHelper.LAYOUT_PARAGRAPH.equals(DocReaderHelper.getReadingLayout(a))) {
                         if (dx < 0) nextParagraph(false); else prevParagraph(false);
                         return true;
                     }
                 }
                 return false;
             }
-        });
-        bodyScroll.addView(bodyView);
+        };
+        bodyScroll.setOnTouchListener(readerTouchForwarder);
+        layoutContainer.setOnTouchListener(readerTouchForwarder);
+        bodyScroll.addView(layoutContainer);
         root.addView(bodyScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -292,18 +323,26 @@ class OcrView {
         LinearLayout.LayoutParams r2p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         r2p.setMargins(Ui.dp(a, 3), 0, Ui.dp(a, 3), 0);
 
-        Button askBtn = Ui.styledButton(a, "❓ " + Ui.t(a, "Ask", "ಪ್ರಶ್ನೆ ಕೇಳಿ (Ask)"), 0xFFE65100, Color.WHITE, new Runnable() {
+        Button askBtn = Ui.styledButton(a, "❓ " + Ui.t(a, "Ask", "ಪ್ರಶ್ನೆ"), 0xFFE65100, Color.WHITE, new Runnable() {
             public void run() { openQaDialog(); }
         });
         askBtn.setTextSize(12);
         askBtn.setContentDescription(Ui.t(a, "Ask a question about this document", "ಈ ಡಾಕ್ಯುಮೆಂಟ್ ಬಗ್ಗೆ ಪ್ರಶ್ನೆ ಕೇಳಿ"));
         row2.addView(askBtn, r2p);
 
+        Button guideBtn = Ui.styledButton(a, "📖 " + Ui.localizedString(a, R.string.doc_guide_btn, Ui.appLanguage(a)), 0xFF00695C, Color.WHITE, new Runnable() {
+            public void run() { DocReaderHelper.showUserGuide(a); }
+        });
+        guideBtn.setTextSize(12);
+        guideBtn.setContentDescription(Ui.localizedString(a, R.string.doc_guide_btn_cd, Ui.appLanguage(a)));
+        row2.addView(guideBtn, r2p);
+
         Button moreBtn = Ui.styledButton(a, "⋮ " + Ui.t(a, "More Options", "ಹೆಚ್ಚಿನ ಆಯ್ಕೆಗಳು"), 0xFF4A148C, Color.WHITE, new Runnable() {
             public void run() { openMoreOptions(); }
         });
         moreBtn.setTextSize(12);
-        moreBtn.setContentDescription(Ui.t(a, "More Options: Save TXT, Save Audio, Language, Voice", "ಹೆಚ್ಚಿನ ಆಯ್ಕೆಗಳು: TXT ಸೇವ್, ಆಡಿಯೋ ಡೌನ್‌ಲೋಡ್, ಭಾಷೆ, ಧ್ವನಿ"));
+        moreBtn.setContentDescription(Ui.t(a, "More Options: Settings, Download Text, Download Audio, Bookmark, User Guide",
+                "ಹೆಚ್ಚಿನ ಆಯ್ಕೆಗಳು: ಸೆಟ್ಟಿಂಗ್ಸ್, TXT, ಆಡಿಯೋ, ಬುಕ್‌ಮಾರ್ಕ್, ಯೂಸರ್ ಗೈಡ್"));
         row2.addView(moreBtn, r2p);
         root.addView(row2);
 
@@ -327,9 +366,16 @@ class OcrView {
     }
 
     private void openMoreOptions() {
+        final String appLang = Ui.appLanguage(a);
+        boolean marked = DocReaderHelper.isBookmarked(a, bookmarkId());
+        String layoutName = DocReaderHelper.layoutLabel(a, DocReaderHelper.getReadingLayout(a));
         String[] opts = {
-                "💾 " + Ui.t(a, "Save to TXT", "TXT ಫೈಲ್ ಸೇವ್ ಮಾಡಿ"),
-                "🔊 " + Ui.t(a, "Save Audio / Download", "ಆಡಿಯೋ ಸೇವ್ / ಡೌನ್‌ಲೋಡ್"),
+                "⚙ " + Ui.localizedString(a, R.string.doc_more_settings, appLang) + ": " + layoutName,
+                "💾 " + Ui.localizedString(a, R.string.doc_more_download_txt, appLang),
+                "🔊 " + Ui.localizedString(a, R.string.doc_more_download_audio, appLang),
+                (marked ? "★ " : "☆ ") + Ui.localizedString(a,
+                        marked ? R.string.doc_more_bookmarked : R.string.doc_more_bookmark, appLang),
+                "📖 " + Ui.localizedString(a, R.string.doc_more_user_guide, appLang),
                 "🌐 " + Ui.t(a, "Language: " + readingLangShort(), "ಭಾಷೆ: " + readingLangShort()),
                 "🗣 " + Ui.t(a, "Voice: " + activeVoice(), "ಧ್ವನಿ: " + activeVoice()),
                 showAll ? ("¶ " + Ui.t(a, "Paragraph Swipe View", "ಪ್ಯಾರಾಗ್ರಾಫ್ ಸ್ವೈಪ್ ವೀಕ್ಷಣೆ"))
@@ -341,12 +387,20 @@ class OcrView {
                 .setItems(opts, new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int which) {
                         if (which == 0) {
-                            Ui.saveTxtToDownloads(a, title + ".txt", activeText);
+                            DocReaderHelper.showLayoutSettings(a, new Runnable() {
+                                public void run() { renderParagraph(); }
+                            });
                         } else if (which == 1) {
-                            Ui.synthesizeAndSaveAudio(a, activeText, title, null);
+                            Ui.saveTxtToDownloads(a, title + ".txt", activeText);
                         } else if (which == 2) {
-                            pickReadingLanguage();
+                            Ui.synthesizeAndSaveAudio(a, activeText, title, null);
                         } else if (which == 3) {
+                            DocReaderHelper.toggleBookmark(a, bookmarkId(), title, pageIndex + 1);
+                        } else if (which == 4) {
+                            DocReaderHelper.showUserGuide(a);
+                        } else if (which == 5) {
+                            pickReadingLanguage();
+                        } else if (which == 6) {
                             Ui.pickVoiceDialog(a, new Runnable() {
                                 public void run() {
                                     audioCache.clear();
@@ -355,10 +409,10 @@ class OcrView {
                                     if (!paused) playParagraph(paraIndex, true);
                                 }
                             });
-                        } else if (which == 4) {
+                        } else if (which == 7) {
                             showAll = !showAll;
                             renderParagraph();
-                        } else if (which == 5) {
+                        } else if (which == 8) {
                             ((ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE))
                                     .setPrimaryClip(ClipData.newPlainText("va", activeText));
                             ClipboardVault.save(a, "OCR", activeText);
@@ -410,7 +464,12 @@ class OcrView {
         }
         if (translating) return;
         translating = true;
-        statusView.setText(Ui.t(a, "Converting text to " + langVal + "...", "ಟೆಕ್ಸ್ಟ್ ಅನ್ನು " + langVal + " ಭಾಷೆಗೆ ಬದಲಿಸುತ್ತಿದೆ..."));
+        try {
+            statusView.setText(String.format(
+                    Ui.localizedString(a, R.string.doc_translating, Ui.appLanguage(a)), langVal));
+        } catch (Throwable ignored) {
+            statusView.setText(Ui.t(a, "Translating to " + langVal + "...", langVal + " ಭಾಷೆಗೆ ಅನುವಾದವಾಗುತ್ತಿದೆ..."));
+        }
         new Thread("TV_OcrLang") {
             public void run() {
                 String out = null, err = null;
@@ -444,15 +503,22 @@ class OcrView {
     }
 
     private void renderParagraph() {
-        if (paragraphs.isEmpty()) return;
+        if (paragraphs.isEmpty() || layoutContainer == null) return;
         paraIndex = Math.max(0, Math.min(paragraphs.size() - 1, paraIndex));
+        String mode = DocReaderHelper.getReadingLayout(a);
+        String textToShow;
         if (showAll) {
-            bodyView.setText(activeText);
+            textToShow = activeText;
             paraBadge.setText("P" + (pageIndex + 1) + "/" + pages.size() + " · All");
-        } else {
-            bodyView.setText(paragraphs.get(paraIndex));
+        } else if (DocReaderHelper.LAYOUT_PARAGRAPH.equals(mode)) {
+            textToShow = paragraphs.get(paraIndex);
             paraBadge.setText("P" + (pageIndex + 1) + "/" + pages.size() + " · ¶" + (paraIndex + 1) + "/" + paragraphs.size());
+        } else {
+            // In Line or Word layout mode, show the full current page so TalkBack/Jieshuo can swipe line-by-line or word-by-word!
+            textToShow = pages.isEmpty() ? paragraphs.get(paraIndex) : pages.get(pageIndex).text;
+            paraBadge.setText("P" + (pageIndex + 1) + "/" + pages.size() + " · " + DocReaderHelper.layoutLabel(a, mode));
         }
+        DocReaderHelper.populateLayout(a, layoutContainer, textToShow, mode, 0, readerTouchForwarder, childTapAction);
         if (bodyScroll != null) bodyScroll.scrollTo(0, 0);
     }
 

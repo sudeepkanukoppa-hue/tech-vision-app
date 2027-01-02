@@ -66,4 +66,25 @@
     <string name="update_available_message">Play Store ನಲ್ಲಿ ಹೊಸ ಅಪ್‌ಡೇಟ್ ಲಭ್ಯವಿದೆ. ದಯವಿಟ್ಟು ಅಪ್‌ಡೇಟ್ ಮಾಡಿ.</string>
     <string name="update_now_btn">ಈಗ ಅಪ್‌ಡೇಟ್ ಮಾಡಿ</string>
     <string name="update_later_btn">ನಂತರ</string>
+
+    <!-- Document Reader Settings, Layout Modes, Bookmark & User Guide -->
+    <string name="doc_more_settings">ಸೆಟ್ಟಿಂಗ್ಸ್ (ಟೆಕ್ಸ್ಟ್ ಓದುವ ಲೇಔಟ್)</string>
+    <string name="doc_more_download_txt">ಟೆಕ್ಸ್ಟ್ ಡೌನ್‌ಲೋಡ್ (.txt)</string>
+    <string name="doc_more_download_audio">ಆಡಿಯೋ ಡೌನ್‌ಲೋಡ್</string>
+    <string name="doc_more_bookmark">ಬುಕ್‌ಮಾರ್ಕ್ (Bookmark)</string>
+    <string name="doc_more_bookmarked">ಬುಕ್‌ಮಾರ್ಕ್ ಆಗಿದೆ ✓ (ತೆಗೆಯಲು ಟ್ಯಾಪ್ ಮಾಡಿ)</string>
+    <string name="doc_more_user_guide">ಯೂಸರ್ ಗೈಡ್</string>
+    <string name="doc_layout_title">ಟೆಕ್ಸ್ಟ್ ಓದುವ ಲೇಔಟ್</string>
+    <string name="doc_layout_paragraph">ಪ್ಯಾರಾಗ್ರಾಫ್ (Paragraph)</string>
+    <string name="doc_layout_line">ಲೈನ್ (Line)</string>
+    <string name="doc_layout_word">ಪದವಾರು / ವರ್ಡ್ (Word)</string>
+    <string name="doc_layout_saved">ಓದುವ ಲೇಔಟ್ ಬದಲಿಸಲಾಗಿದೆ: %1$s</string>
+    <string name="doc_line_cd">ಲೈನ್ %1$d ರಲ್ಲಿ %2$d. %3$s</string>
+    <string name="doc_bookmark_saved">ಈ ಡಾಕ್ಯುಮೆಂಟ್‌ಗೆ ಬುಕ್‌ಮಾರ್ಕ್ ಸೇವ್ ಆಗಿದೆ (ಪುಟ %1$d)</string>
+    <string name="doc_bookmark_removed">ಬುಕ್‌ಮಾರ್ಕ್ ತೆಗೆಯಲಾಗಿದೆ</string>
+    <string name="doc_guide_btn">ಗೈಡ್</string>
+    <string name="doc_guide_btn_cd">ಡಾಕ್ಯುಮೆಂಟ್ ರೀಡರ್ ಯೂಸರ್ ಗೈಡ್ ಓಪನ್ ಮಾಡಿ</string>
+    <string name="doc_guide_title">ಡಾಕ್ಯುಮೆಂಟ್ ರೀಡರ್ ಯೂಸರ್ ಗೈಡ್</string>
+    <string name="doc_guide_body">1. ಡಬಲ್ ಟ್ಯಾಪ್ ಪ್ಲೇ / ಪಾಸ್: ಓದುತ್ತಿರುವಾಗ ಸ್ಕ್ರೀನ್‌ನ ಯಾವುದೇ ಭಾಗದಲ್ಲಿ ಡಬಲ್ ಟ್ಯಾಪ್ ಮಾಡಿದರೆ ತಕ್ಷಣ ಪಾಸ್ ಅಥವಾ ಪ್ಲೇ ಆಗುತ್ತದೆ.\n\n2. ಸ್ವೈಪ್ ಮಾಡಿ ಪಾಸ್ &amp; ಓದುವುದು: ಆಡಿಯೋ ಪ್ಲೇ ಆಗುತ್ತಿರುವಾಗ ಸ್ವೈಪ್ ಅಥವಾ ಸ್ಕ್ರೋಲ್ ಮಾಡಿದರೆ ತಕ್ಷಣ ಪಾಸ್ ಆಗುತ್ತದೆ ಮತ್ತು ಮೇಲ್ಭಾಗದ ಟೆಕ್ಸ್ಟ್ TalkBack / Jieshuo ಮೂಲಕ ಓದಲು ಸಿಗುತ್ತದೆ.\n\n3. ಓದುವ ಲೇಔಟ್ (More Options → Settings): Paragraph (ಪ್ಯಾರಾಗ್ರಾಫ್), Line (ಲೈನ್), ಅಥವಾ Word (ಪದವಾರು) ಆಯ್ಕೆಮಾಡಿ. ಆಯ್ಕೆ ಮಾಡಿದ ತಕ್ಷಣ ಮೇಲ್ಭಾಗದ ಟೆಕ್ಸ್ಟ್ ಅದೇ ರೀತಿ ಬದಲಾಗುತ್ತದೆ ಮತ್ತು ಸ್ವಯಂ ಸೇವ್ ಆಗುತ್ತದೆ.\n\n4. ಪ್ಲೇಬ್ಯಾಕ್ ಕಂಟ್ರೋಲ್ಸ್: ಹಿಂದಿನ ಪುಟ, ರಿವೈಂಡ್ (-10s), ಪ್ಲೇ/ಪಾಸ್, ಫಾಸ್ಟ್ ಫಾರ್ವರ್ಡ್ (+10s), ಮುಂದಿನ ಪ್ಯಾರಾಗ್ರಾಫ್ ಮತ್ತು ಮುಂದಿನ ಪುಟ ಬಟನ್‌ಗಳನ್ನು ಬಳಸಿ.\n\n5. TXT &amp; Audio ಡೌನ್‌ಲೋಡ್: More Options ನಿಂದ ಟೆಕ್ಸ್ಟ್ (.txt) ಅಥವಾ ಆಡಿಯೋ ಫೈಲ್ ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ.\n\n6. ಬುಕ್‌ಮಾರ್ಕ್ (Bookmark): ಈ PDF ಮತ್ತು ಪುಟವನ್ನು ಮುಂದೆ ನೆನಪಿಟ್ಟುಕೊಳ್ಳಲು More Options ಒಳಗಿನ Bookmark ಟ್ಯಾಪ್ ಮಾಡಿ.\n\n7. ಭಾಷಾ ಅನುವಾದ: ಕನ್ನಡ, ಹಿಂದಿ ಅಥವಾ ನಿಮಗೆ ಬೇಕಾದ ಭಾಷೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿದರೆ, ಬೇರೆ ಭಾಷೆಯ PDF/ಇಮೇಜ್ ಕೂಡ ಅದೇ ಭಾಷೆಗೆ ಅನುವಾದವಾಗಿ ಓದಿ ಹೇಳುತ್ತದೆ.</string>
+    <string name="doc_translating">%1$s ಭಾಷೆಗೆ ಅನುವಾದವಾಗುತ್ತಿದೆ…</string>
 </resources>

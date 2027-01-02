@@ -57,7 +57,7 @@ class Live {
     private final String voice;
     private volatile String activeModel = "";
     private volatile boolean muted, flush, paused, audioThreadsStarted, gotAudio, serverTurnComplete, turnNotified;
-    private volatile long mutedAt, serverTurnDoneAt, lastAudioAt;
+    private volatile long mutedAt, serverTurnDoneAt, lastAudioAt, staleDropUntilMs;
     private volatile float playbackSpeed = 1.0f;
     volatile boolean micEnabled = true;
     private volatile boolean lowLatencyMode = false;
@@ -169,10 +169,16 @@ class Live {
         return true;
     }
 
-    /** Stops the current sentence and clears buffered PCM (used on page change / barge-in). */
+    /** Stops the current sentence and clears buffered PCM (used on page change / camera turn / barge-in). */
     void cut(boolean answerPending) {
         muted = answerPending;
-        if (answerPending) mutedAt = System.currentTimeMillis();
+        long now = System.currentTimeMillis();
+        if (answerPending) mutedAt = now;
+        if (lowLatencyMode) {
+            // Brief drop window kills trailing old-turn WebSocket audio chunks immediately after camera turn
+            staleDropUntilMs = now + 900L;
+            dropQueuedVideoFrames();
+        }
         synchronized (pcmLock) {
             history = new byte[0];
             historyWritePos = 0;
@@ -183,7 +189,6 @@ class Live {
         flush = true;
         playUntil = 0;
         if (lowLatencyMode) {
-            dropQueuedVideoFrames();
             AudioTrack t = activeTrack;
             if (t != null) {
                 try {
@@ -231,6 +236,7 @@ class Live {
     void sendImageAndPrompt(byte[] jpeg, String prompt) {
         if (!open) return;
         muted = false;
+        staleDropUntilMs = 0L;
         serverTurnComplete = false;
         turnNotified = false;
         if (lowLatencyMode) dropQueuedVideoFrames();
@@ -540,11 +546,12 @@ class Live {
         JSONArray parts = turn == null ? null : turn.optJSONArray("parts");
         for (int i = 0; parts != null && i < parts.length(); i++) {
             JSONObject audio = parts.getJSONObject(i).optJSONObject("inlineData");
-            if (audio != null && (!muted || System.currentTimeMillis() - mutedAt > 4000)) {
+            long nowMs = System.currentTimeMillis();
+            if (audio != null && (!muted || nowMs - mutedAt > 4000) && nowMs >= staleDropUntilMs) {
                 byte[] pcm = Base64.decode(audio.getString("data"), Base64.DEFAULT);
                 if (pcm != null && pcm.length > 0) {
                     gotAudio = true;
-                    lastAudioAt = System.currentTimeMillis();
+                    lastAudioAt = nowMs;
                     playUntil = Math.max(lastAudioAt, playUntil) + pcm.length / 48;
                     appendPcm(pcm);
                 }

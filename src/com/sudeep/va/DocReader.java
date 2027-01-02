@@ -121,10 +121,58 @@ class DocReader {
     private ScrollView readerScroll;
     private long lastParaRenderMs = 0L;
     private long ignoreScrollUntilMs = 0L;
+    private String pendingRenderText = "";
+    private Runnable pendingRenderRunnable;
+    private GestureDetector readerGestureDetector;
+    private View.OnTouchListener readerTouchForwarder;
+    private final Runnable childTapAction = new Runnable() {
+        public void run() {
+            if (isTouchExplorationOn()) {
+                if (playing) pauseReading();
+                else resumeReading();
+            }
+        }
+    };
     private ImageView previewImg;
     private Button playPauseBtn;
     private int paraIndex;
     private List<String> pageParagraphs = new ArrayList<String>();
+
+    private boolean isTouchExplorationOn() {
+        try {
+            android.view.accessibility.AccessibilityManager am =
+                    (android.view.accessibility.AccessibilityManager) a.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE);
+            return am != null && am.isTouchExplorationEnabled();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private String bookmarkId() {
+        if (sourcePdfUri != null) return "pdf:" + sourcePdfUri.toString();
+        return "doc:" + docTitle;
+    }
+
+    private String currentTextForDisplay() {
+        String cached = pageTextCache.get(pageIndex);
+        if (cached != null && cached.trim().length() > 0) return cached.trim();
+        StringBuilder sb = new StringBuilder();
+        if (liveTranscript.length() > 0) sb.append(liveTranscript);
+        if (rawPrefixBuf.length() > 0 && !isRefusalPrefix(rawPrefixBuf.toString())) sb.append(rawPrefixBuf);
+        return sb.toString().trim();
+    }
+
+    private static boolean isRefusalPrefix(String soFar) {
+        if (soFar == null) return false;
+        String lower = soFar.toLowerCase(Locale.US);
+        return soFar.contains("ಏನು ಕಾಣಿಸ್ತಾ ಇಲ್ಲ") || soFar.contains("ಏನೂ ಕಾಣಿಸುತ್ತಿಲ್ಲ")
+                || soFar.contains("ಏನು ಕಾಣಿಸುತ್ತಿಲ್ಲ") || soFar.contains("ಏನೂ ಕಾಣಿಸ್ತಾ ಇಲ್ಲ")
+                || soFar.contains("ಕಾಣಿಸುತ್ತಿಲ್ಲ") || soFar.contains("ಕಾಣಿಸ್ತಾ ಇಲ್ಲ")
+                || soFar.contains("ಖಾಲಿ ಪುಟ")
+                || lower.contains("nothing is visible") || lower.contains("cannot see anything")
+                || lower.contains("can't see anything") || lower.contains("blank page")
+                || lower.contains("empty page") || lower.contains("nothing visible");
+    }
 
     private String readingLang() {
         String saved = a.prefs.getString("doc_live_lang", "");
@@ -394,13 +442,24 @@ class DocReader {
         statusView.setPadding(0, Ui.dp(a, 2), 0, Ui.dp(a, 6));
         content.addView(statusView);
 
-        // Scrollable PDF page preview + paragraph-by-paragraph accessible text ABOVE bottom controls
+        // Scrollable paragraph/line/word accessible text (TOP) + PDF page preview below
         readerScroll = new ScrollView(a);
         readerScroll.setBackground(Ui.roundStroke(0xFF1A222B, 0x33FFFFFF, 1, 10, a));
-        readerScroll.setOnTouchListener(new View.OnTouchListener() {
+        readerGestureDetector = new GestureDetector(a, new GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onDoubleTap(MotionEvent e) {
+                if (playing) pauseReading();
+                else resumeReading();
+                return true;
+            }
+        });
+        readerTouchForwarder = new View.OnTouchListener() {
             float downX, downY;
             final int touchSlop = android.view.ViewConfiguration.get(a).getScaledTouchSlop();
             public boolean onTouch(View v, android.view.MotionEvent e) {
+                if (readerGestureDetector != null && readerGestureDetector.onTouchEvent(e)) {
+                    return true;
+                }
                 if (e.getAction() == android.view.MotionEvent.ACTION_DOWN) {
                     downX = e.getX();
                     downY = e.getY();
@@ -414,23 +473,26 @@ class DocReader {
                 }
                 return false;
             }
-        });
+        };
+        readerScroll.setOnTouchListener(readerTouchForwarder);
         LinearLayout inner = new LinearLayout(a);
         inner.setOrientation(LinearLayout.VERTICAL);
         inner.setPadding(Ui.dp(a, 10), Ui.dp(a, 10), Ui.dp(a, 10), Ui.dp(a, 10));
+        inner.setOnTouchListener(readerTouchForwarder);
 
-        // Paragraph-by-paragraph accessible display at the TOP of the reader screen
+        // Paragraph / Line / Word accessible display ALWAYS visible at the TOP of the reader screen
         paragraphContainer = new LinearLayout(a);
         paragraphContainer.setOrientation(LinearLayout.VERTICAL);
+        paragraphContainer.setOnTouchListener(readerTouchForwarder);
         inner.addView(paragraphContainer);
 
         bodyView = new TextView(a);
+        bodyView.setVisibility(View.GONE);
         bodyView.setTextColor(Color.WHITE);
         bodyView.setTextSize(16);
         bodyView.setTextIsSelectable(true);
         bodyView.setFocusable(true);
-        bodyView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-        bodyView.setContentDescription(Ui.t(a, "Document text. Pause reading to swipe line by line with screen reader.", "ಡಾಕ್ಯುಮೆಂಟ್ ಟೆಕ್ಸ್ಟ್. ಸ್ವೈಪ್ ಮಾಡಿ ಓದಲು ಪಾಸ್ ಮಾಡಿ."));
+        bodyView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         bodyView.setLineSpacing(Ui.dp(a, 4), 1.0f);
         inner.addView(bodyView);
 
@@ -440,6 +502,7 @@ class DocReader {
             previewImg.setMaxHeight(Ui.dp(a, 300));
             previewImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
             previewImg.setPadding(0, Ui.dp(a, 8), 0, 0);
+            previewImg.setOnTouchListener(readerTouchForwarder);
             inner.addView(previewImg);
         }
 
@@ -528,11 +591,19 @@ class DocReader {
         stopBtn.setContentDescription(Ui.t(a, "Stop reading immediately", "ತಕ್ಷಣ ಓದುವುದನ್ನು ನಿಲ್ಲಿಸಿ"));
         row2.addView(stopBtn, lp);
 
+        Button guideBtn = Ui.styledButton(a, "📖 " + Ui.localizedString(a, R.string.doc_guide_btn, Ui.appLanguage(a)), 0xFF00695C, Color.WHITE, new Runnable() {
+            public void run() { DocReaderHelper.showUserGuide(a); }
+        });
+        guideBtn.setTextSize(12);
+        guideBtn.setContentDescription(Ui.localizedString(a, R.string.doc_guide_btn_cd, Ui.appLanguage(a)));
+        row2.addView(guideBtn, lp);
+
         Button moreBtn = Ui.styledButton(a, "⋮ " + Ui.t(a, "More", "ಇನ್ನಷ್ಟು"), 0xFF4A148C, Color.WHITE, new Runnable() {
             public void run() { openMoreOptions(); }
         });
         moreBtn.setTextSize(12);
-        moreBtn.setContentDescription(Ui.t(a, "More Options: Save TXT, Save Audio, Language, Voice, Speed", "ಹೆಚ್ಚಿನ ಆಯ್ಕೆಗಳು: TXT ಸೇವ್, ಆಡಿಯೋ ಡೌನ್‌ಲೋಡ್, ಭಾಷೆ, ಧ್ವನಿ"));
+        moreBtn.setContentDescription(Ui.t(a, "More Options: Settings, Download Text, Download Audio, Bookmark, User Guide",
+                "ಹೆಚ್ಚಿನ ಆಯ್ಕೆಗಳು: ಸೆಟ್ಟಿಂಗ್ಸ್, TXT, ಆಡಿಯೋ, ಬುಕ್‌ಮಾರ್ಕ್, ಯೂಸರ್ ಗೈಡ್"));
         row2.addView(moreBtn, lp);
         content.addView(row2);
 
@@ -548,66 +619,46 @@ class DocReader {
 
     private void renderParagraphViews(String text, boolean force) {
         if (paragraphContainer == null) return;
+        final String safe = text == null ? "" : text;
         long now = System.currentTimeMillis();
-        if (!force && (now - lastParaRenderMs) < 350L) return;
+        if (!force && (now - lastParaRenderMs) < 150L) {
+            pendingRenderText = safe;
+            if (pendingRenderRunnable == null) {
+                long delay = Math.max(30L, 150L - (now - lastParaRenderMs));
+                pendingRenderRunnable = new Runnable() {
+                    public void run() {
+                        pendingRenderRunnable = null;
+                        if (!closed) {
+                            renderParagraphViews(pendingRenderText, true);
+                        }
+                    }
+                };
+                ui.postDelayed(pendingRenderRunnable, delay);
+            }
+            return;
+        }
+        if (pendingRenderRunnable != null) {
+            ui.removeCallbacks(pendingRenderRunnable);
+            pendingRenderRunnable = null;
+        }
+        pendingRenderText = safe;
         lastParaRenderMs = now;
 
-        String clean = text == null ? "" : text.trim();
+        String clean = safe.trim();
+        if (bodyView != null) {
+            bodyView.setText(clean);
+            bodyView.setVisibility(View.GONE);
+        }
+        paragraphContainer.setVisibility(View.VISIBLE);
         if (clean.length() == 0) {
             paragraphContainer.removeAllViews();
-            if (bodyView != null) {
-                bodyView.setVisibility(View.VISIBLE);
-                bodyView.setText("");
-            }
             return;
         }
-        List<String> paras = Ui.splitParagraphs(clean);
-        if (paras.size() <= 1) {
-            paragraphContainer.removeAllViews();
-            if (bodyView != null) {
-                bodyView.setVisibility(View.VISIBLE);
-                bodyView.setText(clean);
-            }
-            return;
-        }
-        pageParagraphs = paras;
-        if (bodyView != null) {
-            bodyView.setVisibility(View.GONE);
-            bodyView.setText(clean);
-        }
-        paragraphContainer.removeAllViews();
-        String fmt = Ui.localizedString(a, R.string.doc_para_cd, Ui.appLanguage(a));
-        int total = paras.size();
-        for (int i = 0; i < total; i++) {
-            final int pIdx = i;
-            final String pText = paras.get(i);
-            TextView pTv = new TextView(a);
-            pTv.setText(pText);
-            pTv.setTextColor(Color.WHITE);
-            pTv.setTextSize(16);
-            pTv.setLineSpacing(Ui.dp(a, 4), 1.0f);
-            pTv.setTextIsSelectable(true);
-            pTv.setFocusable(true);
-            pTv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-            pTv.setBackground(Ui.roundStroke(i == paraIndex ? 0xFF1F3654 : 0xFF152030, 0x334FC3F7, 1, 8, a));
-            int pad = Ui.dp(a, 10);
-            pTv.setPadding(pad, pad, pad, pad);
-            try {
-                pTv.setContentDescription(String.format(fmt, Integer.valueOf(i + 1), Integer.valueOf(total), pText));
-            } catch (Throwable ignored) {
-                pTv.setContentDescription(pText);
-            }
-            pTv.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) {
-                    paraIndex = pIdx;
-                    if (playing) pauseReading();
-                }
-            });
-            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            pp.bottomMargin = Ui.dp(a, 8);
-            paragraphContainer.addView(pTv, pp);
-        }
+        pageParagraphs = Ui.splitParagraphs(clean);
+        if (pageParagraphs.isEmpty()) pageParagraphs.add(clean);
+        String mode = DocReaderHelper.getReadingLayout(a);
+        DocReaderHelper.populateLayout(a, paragraphContainer, clean, mode, paraIndex,
+                readerTouchForwarder, childTapAction);
     }
 
     private void updatePlayPauseUi() {
@@ -620,9 +671,16 @@ class DocReader {
     }
 
     private void openMoreOptions() {
+        final String appLang = Ui.appLanguage(a);
+        boolean marked = DocReaderHelper.isBookmarked(a, bookmarkId());
+        String layoutName = DocReaderHelper.layoutLabel(a, DocReaderHelper.getReadingLayout(a));
         String[] items = {
-                "💾 " + Ui.t(a, "Save to TXT", "TXT ಫೈಲ್ ಸೇವ್ ಮಾಡಿ"),
-                "🔊 " + Ui.t(a, "Save Audio / Download", "ಆಡಿಯೋ ಸೇವ್ / ಡೌನ್‌ಲೋಡ್"),
+                "⚙ " + Ui.localizedString(a, R.string.doc_more_settings, appLang) + ": " + layoutName,
+                "💾 " + Ui.localizedString(a, R.string.doc_more_download_txt, appLang),
+                "🔊 " + Ui.localizedString(a, R.string.doc_more_download_audio, appLang),
+                (marked ? "★ " : "☆ ") + Ui.localizedString(a,
+                        marked ? R.string.doc_more_bookmarked : R.string.doc_more_bookmark, appLang),
+                "📖 " + Ui.localizedString(a, R.string.doc_more_user_guide, appLang),
                 "🌐 " + Ui.t(a, "Language: " + readingLangShort(), "ಭಾಷೆ: " + readingLangShort()),
                 "🗣 " + Ui.t(a, "Voice: " + activeVoice(), "ಧ್ವನಿ: " + activeVoice()),
                 "⚡ " + Ui.t(a, "Speed: " + SPEEDS[speedIdx] + "x", "ವೇಗ: " + SPEEDS[speedIdx] + "x"),
@@ -633,8 +691,14 @@ class DocReader {
                 .setItems(items, new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int which) {
                         if (which == 0) {
-                            saveDocumentTxtWithMusic();
+                            DocReaderHelper.showLayoutSettings(a, new Runnable() {
+                                public void run() {
+                                    renderParagraphViews(currentTextForDisplay(), true);
+                                }
+                            });
                         } else if (which == 1) {
+                            saveDocumentTxtWithMusic();
+                        } else if (which == 2) {
                             String exportTxt = getLoadedTextAll();
                             if (exportTxt.trim().length() == 0) {
                                 Ui.shortToast(a, Ui.t(a, "Nothing to download yet", "ಡೌನ್‌ಲೋಡ್ ಮಾಡಲು ಇನ್ನೂ ಮಾಹಿತಿ ಇಲ್ಲ"));
@@ -645,9 +709,13 @@ class DocReader {
                                 public void onSaved(String fileName) { UploadMusic.stop(); }
                                 public void onError(String message) { UploadMusic.stop(); }
                             });
-                        } else if (which == 2) {
-                            pickReadingLanguage();
                         } else if (which == 3) {
+                            DocReaderHelper.toggleBookmark(a, bookmarkId(), docTitle, pageIndex + 1);
+                        } else if (which == 4) {
+                            DocReaderHelper.showUserGuide(a);
+                        } else if (which == 5) {
+                            pickReadingLanguage();
+                        } else if (which == 6) {
                             Ui.pickVoiceDialog(a, new Runnable() {
                                 public void run() {
                                     closeLiveReader();
@@ -655,9 +723,9 @@ class DocReader {
                                     initLiveReader();
                                 }
                             });
-                        } else if (which == 4) {
+                        } else if (which == 7) {
                             cycleSpeed();
-                        } else if (which == 5) {
+                        } else if (which == 8) {
                             toggleLiveMic();
                         }
                     }
@@ -667,8 +735,7 @@ class DocReader {
     }
 
     private void nextParagraph() {
-        String txt = pageTextCache.get(pageIndex);
-        if (txt == null || txt.trim().length() == 0) txt = liveTranscript.toString().trim();
+        String txt = currentTextForDisplay();
         if (txt.length() == 0) {
             if (liveReady && liveReader != null && liveReader.open) {
                 liveReader.sendText("[NEXT PARAGRAPH] Skip to the next paragraph on this page and keep reading in " + readingLang() + ".");
@@ -683,7 +750,7 @@ class DocReader {
         if (paraIndex + 1 < pageParagraphs.size()) {
             paraIndex++;
             String p = pageParagraphs.get(paraIndex);
-            if (bodyView != null) bodyView.setText(p);
+            renderParagraphViews(txt, true);
             statusView.setText(Ui.t(a, "Paragraph " + (paraIndex + 1) + "/" + pageParagraphs.size(),
                     "ಪ್ಯಾರಾಗ್ರಾಫ್ " + (paraIndex + 1) + "/" + pageParagraphs.size()));
             if (liveReady && liveReader != null && liveReader.open) {
@@ -831,6 +898,11 @@ class DocReader {
             }
             public void turnDone() {
                 if (closed || !playing || liveReader == null || liveReader.isPaused()) return;
+                if (rawPrefixBuf.length() > 0 && !isRefusalPrefix(rawPrefixBuf.toString())) {
+                    liveTranscript.append(rawPrefixBuf);
+                }
+                rawPrefixBuf.setLength(0);
+                prefixChecked = true;
                 String tr = liveTranscript.toString().trim();
                 if (tr.length() > 0) {
                     pageTextCache.put(pageIndex, tr);
@@ -867,14 +939,7 @@ class DocReader {
                 if (!prefixChecked) {
                     rawPrefixBuf.append(text);
                     String soFar = rawPrefixBuf.toString();
-                    String lower = soFar.toLowerCase(Locale.US);
-                    if (soFar.contains("ಏನು ಕಾಣಿಸ್ತಾ ಇಲ್ಲ") || soFar.contains("ಏನೂ ಕಾಣಿಸುತ್ತಿಲ್ಲ")
-                            || soFar.contains("ಏನು ಕಾಣಿಸುತ್ತಿಲ್ಲ") || soFar.contains("ಏನೂ ಕಾಣಿಸ್ತಾ ಇಲ್ಲ")
-                            || soFar.contains("ಕಾಣಿಸುತ್ತಿಲ್ಲ") || soFar.contains("ಕಾಣಿಸ್ತಾ ಇಲ್ಲ")
-                            || soFar.contains("ಖಾಲಿ ಪುಟ")
-                            || lower.contains("nothing is visible") || lower.contains("cannot see anything")
-                            || lower.contains("can't see anything") || lower.contains("blank page")
-                            || lower.contains("empty page") || lower.contains("nothing visible")) {
+                    if (isRefusalPrefix(soFar)) {
                         // Drop accidental preamble sentence until punctuation or newline
                         int cut = -1;
                         for (int k = 0; k < soFar.length(); k++) {
@@ -900,6 +965,9 @@ class DocReader {
                         String full = liveTranscript.toString();
                         renderParagraphViews(full, true);
                         if (full.trim().length() > 0) pageTextCache.put(pageIndex, full.trim());
+                    } else if (soFar.trim().length() >= 10) {
+                        // Display clean initial text right away so the top reading area never stays stuck blank
+                        renderParagraphViews(soFar, false);
                     }
                     return;
                 }
@@ -1068,18 +1136,24 @@ class DocReader {
                         try {
                             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
                             if (closed || tok != activeToken) return;
-                            String txt = LocalTessOcr.recognizeBitmap(a, warmCopy, Ui.lang(a));
+                            String targetLang = readingLang();
+                            String ocrLang = "ORIGINAL".equalsIgnoreCase(targetLang) ? Ui.lang(a) : targetLang;
+                            String txt = LocalTessOcr.recognizeBitmap(a, warmCopy, ocrLang);
                             if (txt != null && txt.trim().length() >= 8 && !pageTextCache.containsKey(finalTarget)) {
                                 final String trimmed = txt.trim();
-                                pageTextCache.put(finalTarget, trimmed);
-                                ui.post(new Runnable() {
-                                    public void run() {
-                                        if (!closed && tok == activeToken && pageIndex == finalTarget
-                                                && liveTranscript.length() == 0) {
-                                            renderParagraphViews(trimmed, true);
+                                // Do NOT overwrite cache or top display with untranslated English OCR if user picked Kannada/Hindi/etc.!
+                                if ("ORIGINAL".equalsIgnoreCase(targetLang)
+                                        || DocReaderHelper.matchesTargetScript(trimmed, targetLang)) {
+                                    pageTextCache.put(finalTarget, trimmed);
+                                    ui.post(new Runnable() {
+                                        public void run() {
+                                            if (!closed && tok == activeToken && pageIndex == finalTarget
+                                                    && liveTranscript.length() == 0 && rawPrefixBuf.length() == 0) {
+                                                renderParagraphViews(trimmed, true);
+                                            }
                                         }
-                                    }
-                                });
+                                    });
+                                }
                             }
                         } catch (Throwable ignored) {
                         } finally {
@@ -1205,11 +1279,13 @@ class DocReader {
         }
         if (offlineVoice != null) offlineVoice.stop();
         AudioRouter.abandonFocus(a);
-        String cached = pageTextCache.get(pageIndex);
-        if ((cached == null || cached.trim().length() == 0) && liveTranscript.length() > 0) {
-            cached = liveTranscript.toString().trim();
+        if (rawPrefixBuf.length() > 0 && !isRefusalPrefix(rawPrefixBuf.toString())) {
+            liveTranscript.append(rawPrefixBuf);
+            rawPrefixBuf.setLength(0);
+            prefixChecked = true;
         }
-        if (cached != null && cached.trim().length() > 0) {
+        String cached = currentTextForDisplay();
+        if (cached.length() > 0) {
             renderParagraphViews(cached, true);
         }
         if (statusView != null) {
@@ -1373,13 +1449,13 @@ class DocReader {
         if (jpg == null || jpg.length == 0) return;
         final String mime = (pdf != null && currentPdfJpeg != null) ? "image/jpeg"
                 : (directMediaMime != null ? directMediaMime : "image/jpeg");
+        final String targetLang = readingLang();
         new Thread("TV_DocFallbackOcr") {
             public void run() {
                 String extracted = null;
                 String cloudErr = null;
                 try {
-                    String targetLang = readingLang();
-                    String langForOcr = "ORIGINAL".equals(targetLang) ? Ui.lang(a) : targetLang;
+                    String langForOcr = "ORIGINAL".equalsIgnoreCase(targetLang) ? Ui.lang(a) : targetLang;
                     String prompt = Ui.dualColumnVisionPrompt(langForOcr,
                             readingLangDirective() + " Extract ALL visible content from PDF page " + (idx + 1) + " of " + pageCount + " accurately.");
                     JSONArray parts = new JSONArray()
@@ -1394,10 +1470,39 @@ class DocReader {
                 if (extracted == null || extracted.trim().length() < 4) {
                     // Seamless local OCR backup when cloud fails or returns empty!
                     try {
-                        String local = LocalTessOcr.recognizeImage(a, jpg, Ui.lang(a));
+                        String localOcrLang = "ORIGINAL".equalsIgnoreCase(targetLang) ? Ui.lang(a) : targetLang;
+                        String local = LocalTessOcr.recognizeImage(a, jpg, localOcrLang);
                         if (local != null && local.trim().length() >= 4) {
                             extracted = local.trim();
                             cloudErr = null;
+                        }
+                    } catch (Throwable ignored) { }
+                }
+                // Mandatory translation pass if OCR returned text in a different language (e.g. English PDF when user chose Kannada/Hindi)
+                if (extracted != null && extracted.trim().length() >= 8
+                        && !"ORIGINAL".equalsIgnoreCase(targetLang)
+                        && !DocReaderHelper.matchesTargetScript(extracted, targetLang)
+                        && LicenseManager.hasProAccess(a)) {
+                    final String srcToTranslate = extracted.trim();
+                    ui.post(new Runnable() {
+                        public void run() {
+                            if (closed || tok != activeToken || statusView == null) return;
+                            try {
+                                statusView.setText(String.format(
+                                        Ui.localizedString(a, R.string.doc_translating, Ui.appLanguage(a)), targetLang));
+                            } catch (Throwable ignored) {
+                                statusView.setText(Ui.t(a, "Translating to " + targetLang + "...", targetLang + " ಭಾಷೆಗೆ ಅನುವಾದವಾಗುತ್ತಿದೆ..."));
+                            }
+                        }
+                    });
+                    try {
+                        String trPrompt = "Translate the following document text faithfully and completely into " + targetLang
+                                + ". Preserve headings, numbers, bullet points, and paragraph breaks. Output ONLY the translated text in "
+                                + targetLang + " script:\n\n" + srcToTranslate;
+                        JSONArray trParts = new JSONArray().put(new JSONObject().put("text", trPrompt));
+                        String translated = tools.generatePublic(trParts, false);
+                        if (translated != null && translated.trim().length() >= 4) {
+                            extracted = translated.trim();
                         }
                     } catch (Throwable ignored) { }
                 }
@@ -1425,7 +1530,7 @@ class DocReader {
                         }
                         if (statusView != null) statusView.setOnClickListener(null);
                         pageTextCache.put(idx, finalTxt);
-                        if (bodyView != null) bodyView.setText(finalTxt);
+                        renderParagraphViews(finalTxt, true);
                         fallbackChunks = splitChunks(finalTxt);
                         fallbackChunkIdx = 0;
                         playFallbackChunk();
@@ -1620,8 +1725,10 @@ class DocReader {
                                 if (bmp != null) {
                                     ByteArrayOutputStream baos = new ByteArrayOutputStream();
                                     bmp.compress(Bitmap.CompressFormat.JPEG, 88, baos);
-                                    String prompt = Ui.dualColumnVisionPrompt(Ui.lang(a),
-                                            "Extract ALL visible text from PDF page " + (i + 1) + " of " + pageCount + " accurately without skipping anything.");
+                                    String trLang = readingLang();
+                                    String promptLang = "ORIGINAL".equalsIgnoreCase(trLang) ? Ui.lang(a) : trLang;
+                                    String prompt = Ui.dualColumnVisionPrompt(promptLang,
+                                            readingLangDirective() + " Extract ALL visible text from PDF page " + (i + 1) + " of " + pageCount + " accurately without skipping anything.");
                                     JSONArray parts = new JSONArray()
                                             .put(new JSONObject().put("inline_data", new JSONObject()
                                                     .put("mime_type", "image/jpeg")
@@ -1854,6 +1961,10 @@ class DocReader {
         state = STATE_STOPPED;
         if (activeInstance == this) activeInstance = null;
         cancelWatchdog();
+        if (pendingRenderRunnable != null) {
+            ui.removeCallbacks(pendingRenderRunnable);
+            pendingRenderRunnable = null;
+        }
         try { pdfExecutor.shutdownNow(); } catch (Throwable ignored) { }
         stopFallbackPlayer();
         if (offlineVoice != null) {

@@ -2153,14 +2153,35 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         heading = toldHeading = 0;
         gyroAt = 0;
         try {
-            camera = Camera.open(0);
+            int camId = 0;
+            try {
+                int count = Camera.getNumberOfCameras();
+                Camera.CameraInfo info = new Camera.CameraInfo();
+                for (int ci = 0; ci < count; ci++) {
+                    Camera.getCameraInfo(ci, info);
+                    if (info.facing == Camera.CameraInfo.CAMERA_FACING_BACK) {
+                        camId = ci;
+                        break;
+                    }
+                }
+            } catch (Throwable ignored) { }
+            try {
+                camera = Camera.open(camId);
+            } catch (Throwable firstErr) {
+                camera = Camera.open();
+            }
+            if (camera == null) throw new IOException("No camera available");
             Camera.Parameters p = camera.getParameters();
             Camera.Size best = p.getPreviewSize();
             for (Camera.Size z : p.getSupportedPreviewSizes()) {
                 if (z.width >= 480 && z.width <= 960 && Math.abs(z.width - 720) < Math.abs(best.width - 720)) best = z;
             }
             p.setPreviewSize(best.width, best.height);
-            if (p.getSupportedFocusModes().contains("continuous-picture")) p.setFocusMode("continuous-picture");
+            try {
+                java.util.List<String> focusModes = p.getSupportedFocusModes();
+                if (focusModes != null && focusModes.contains("continuous-picture")) p.setFocusMode("continuous-picture");
+                else if (focusModes != null && focusModes.contains("auto")) p.setFocusMode("auto");
+            } catch (Throwable ignored) { }
             camera.setParameters(p);
         } catch (Exception e) { stopCamera(); say("Camera did not open: " + e.getMessage()); return; }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -2200,17 +2221,18 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         root.addView(controls, controlParams);
         setContentView(root);
         String rules = see
-                ? "You are the user's own human eyes. Speak " + lang() + ". "
-                + "Look ONLY at the live camera view RIGHT NOW. "
+                ? "You are the user's own human eyes in a fast real-time video call. Speak " + lang() + ". "
+                + "Look ONLY at the BRAND-NEW live camera view RIGHT NOW — completely forget previous views! "
                 + "ZERO INTRO: NEVER say 'In this image', 'I see', 'Looking at', 'This is', 'ಈ ಚಿತ್ರದಲ್ಲಿ', 'ನನಗೆ ಕಾಣಿಸುತ್ತಿದೆ', 'ಅನಾಲೈಸ್ ಮಾಡಲಾಗುತ್ತಿದೆ'. "
-                + "Start with the object name immediately in 1 to 2 clear, medium-length natural sentences (complete useful detail — DO NOT cut out important details like color, shape, readable text, label, position, or nearby objects). "
+                + "Start with the object name immediately in 1 to 2 clear, medium-length natural sentences with complete accurate details (color, shape, readable text, label, position, rough distance, nearby objects — do NOT cut useful details). "
                 + "For currency notes or coins, say the currency and value FIRST, then brief visual cue; if unclear, say unsure clearly. Never claim a note is genuine."
-                : "You are a blind friend's own human eyes walking right beside them. Speak " + lang() + ". "
-                + "LOOK ONLY at the brand-new live camera frame RIGHT NOW — completely forget earlier frames! "
+                : "You are a blind friend's own human eyes in a fast real-time video call walking right beside them. Speak " + lang() + ". "
+                + "LOOK ONLY at the BRAND-NEW live camera frame RIGHT NOW — completely forget earlier frames! "
                 + "ZERO INTRO: NEVER say 'In this image', 'I can see', 'Analyzing', 'Your surroundings are as follows', 'ಈ ಚಿತ್ರದಲ್ಲಿ', 'ನನಗೆ ಕಾಣಿಸುತ್ತಿದೆ', 'ಅನಾಲೈಸ್ ಮಾಡಲಾಗುತ್ತಿದೆ', or 'ನೀವು ಇರುವ ಪರಿಸರ ಹೀಗಿದೆ'. "
-                + "Start answering on the VERY FIRST WORD with clear, medium-length, complete walking details (1 to 2 crisp natural sentences, do NOT omit useful safety info!). "
-                + "Always mention road/floor condition, potholes or uneven ground, obstacles, stairs, kerbs, poles, walls, people, vehicles, AND clear left/right/ahead directions with rough meter distances when visible. "
-                + "Use a natural friend alert tone FIRST for any hazard (e.g. 'ನಿಲ್ಲು, ಮುಂದೆ ಗುಂಡಿ ಇದೆ, ಬಲಕ್ಕೆ ಸ್ವಲ್ಪ ಜಾಗ ಇದೆ.' / 'ಎಚ್ಚರ, ಎಡಕ್ಕೆ ಬೈಕ್ ಬರ್ತಿದೆ, ಪಕ್ಕಕ್ಕೆ ಸರಿ.'). "
+                + "Start answering on the VERY FIRST WORD with clear, medium-length, accurate walking details (1 to 2 crisp natural sentences, do NOT omit useful safety info!). "
+                + "Always give approximate METER DISTANCE whenever visible (e.g. '2 ಮೀಟರ್‌ನಲ್ಲಿ ತಡೆ ಇದೆ', '3 ಮೀಟರ್', '5 ಮೀಟರ್', '10 ಮೀಟರ್‌ನಲ್ಲಿ ವಾಹನ/ಜನರಿದ್ದಾರೆ') AND clear SAFE DIRECTION (e.g. 'ಬಲಗಡೆ ಜಾಗ ಇದೆ, ಬಲಗಡೆ ಹೋಗಬಹುದು', 'ಎಡಗಡೆ ಖಾಲಿ ಇದೆ'). "
+                + "Report road/floor condition, potholes, uneven ground, stairs, kerbs, poles, walls, obstacles, people, and vehicles accurately. "
+                + "Use a natural friend alert tone FIRST for any hazard (e.g. 'ನಿಲ್ಲು, ಮುಂದೆ 2 ಮೀಟರ್‌ನಲ್ಲಿ ಗುಂಡಿ ಇದೆ, ಬಲಗಡೆ ಜಾಗ ಇದೆ.' / 'ಎಚ್ಚರ, 5 ಮೀಟರ್‌ನಲ್ಲಿ ಎಡದಿಂದ ಬೈಕ್ ಬರ್ತಿದೆ.'). "
                 + "Do not invent distances. NEVER say a road with traffic is safe to cross.";
         lastWalkFrameAt = 0;
         lastTapTriggerAt = 0;
@@ -2335,7 +2357,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
             waiting = false;
         }
         camera.setOneShotPreviewCallback(new Camera.PreviewCallback() { public void onPreviewFrame(byte[] data, Camera c) { frame(data, c); } });
-        ui.postDelayed(this, 160);
+        ui.postDelayed(this, 120);
     } };
 
     private static int[] grid(byte[] y, int w, int h) {
@@ -2367,24 +2389,24 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         long now = System.currentTimeMillis();
         if (change >= (seeing ? 12 : 10)) moved = now;
 
-        // Without gyro, interrupt immediately on a major scene change (> 30)
-        if (!hasGyro && change > 30 && !turnPending) {
+        // Without gyro, interrupt immediately on a major scene change (> 28)
+        if (!hasGyro && change > 28 && !turnPending) {
             cut();
             turnPending = true;
             turnedAt = now;
         }
 
-        // Fast zero-queue live frame push every 450ms (Live.sendFrame drops any older queued frame)
-        if (!waiting && now - lastWalkFrameAt > 450) {
+        // Fast video-call live frame push every 380ms (Live.sendFrame drops any older queued frame)
+        if (!waiting && now - lastWalkFrameAt > 380) {
             lastWalkFrameAt = now;
             streamLiveFrameAsync(data, size);
         }
 
-        boolean fresh = difference(g, told) > 16;
-        boolean free = walk.quiet() && (!waiting || now - asked > 4500);
+        boolean fresh = difference(g, told) > 15;
+        boolean free = walk.quiet() && (!waiting || now - asked > 4000);
 
         if (turnPending) {
-            if (now - turnedAt < 20) return; // near-zero wait on Left/Right/Front turn
+            if (now - turnedAt < 15) return; // instant switch on Left/Right/Front turn
             turnPending = false;
             deepDone = false;
             requestLiveDescription(data, size, true, g, true);
@@ -2396,7 +2418,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         if (!deepDone || (seeing && fresh && change < 10)) {
             deepDone = true;
             requestLiveDescription(data, size, true, g, false);
-        } else if (!seeing && (now - asked > 1800) && fresh) {
+        } else if (!seeing && (now - asked > 1500) && fresh) {
             requestLiveDescription(data, size, false, g, false);
         }
     }
@@ -2454,16 +2476,17 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         asked = System.currentTimeMillis();
         String prompt;
         if (seeing) {
-            prompt = "NEW FRAME. Speak " + lang() + ". ZERO intro words. Identify the object/currency FIRST, then give medium clear details (color, shape, text, position, nearby items) in 1-2 natural sentences — do not omit useful info.";
+            prompt = (wasTurn ? "STOP previous view. " : "")
+                    + "NEW FRAME. Speak " + lang() + ". ZERO intro words. Identify the object/currency FIRST, then give medium clear accurate details (color, shape, text, position, rough distance, nearby items) in 1-2 natural sentences — do not omit useful info.";
         } else if (wasTurn && ("left".equals(side) || "right".equals(side))) {
-            prompt = "NEW FRAME (" + side.toUpperCase(java.util.Locale.US) + "). Speak " + lang()
-                    + ". ZERO intro. Give medium clear walking detail (1-2 sentences): road/floor, obstacles, people, vehicles, direction & rough distance. Natural alert tone first for any hazard.";
+            prompt = "STOP previous view. NEW FRAME (" + side.toUpperCase(java.util.Locale.US) + "). Speak " + lang()
+                    + ". ZERO intro. Give medium clear walking detail (1-2 sentences): obstacles, people, vehicles, approximate meter distance (e.g. 2m/3m/5m/10m) & safe direction to walk. Alert naturally first for any hazard.";
         } else if (full) {
             prompt = "NEW FRAME. Speak " + lang()
-                    + ". ZERO intro. Give medium clear walking guidance (1-2 crisp sentences, full safety detail): road condition, potholes, obstacles, stairs, people, vehicles, left/right/ahead direction & rough meter distance. Natural alert tone for hazards.";
+                    + ". ZERO intro. Give medium clear walking guidance (1-2 crisp sentences, full safety detail): road condition, potholes, obstacles, stairs, people, vehicles, approximate meter distance (2m/3m/5m/10m) & safe left/right/straight direction. Natural alert tone first for hazards.";
         } else {
             prompt = "UPDATE. Speak " + lang()
-                    + ". ZERO intro. Describe clearly what changed ahead/left/right (medium detail with direction & rough distance); alert naturally for any hazard.";
+                    + ". ZERO intro. Describe clearly what changed ahead/left/right with approximate meter distance & safe direction; alert naturally for any hazard.";
         }
         final Live session = walk;
         final long captureSequence = ++walkCaptureSequence;
@@ -2480,6 +2503,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
         try {
             exec.execute(new Runnable() {
                 public void run() {
+                    if (walk != session || !session.open || captureSequence != walkCaptureSequence) return;
                     Bitmap bitmap = null;
                     Bitmap rotated = null;
                     try {
@@ -2488,6 +2512,7 @@ public class Main extends Activity implements Live.Listener, SensorEventListener
                                 .compressToJpeg(new Rect(0, 0, width, height), quality, raw)) {
                             throw new IOException("Could not encode camera frame");
                         }
+                        if (walk != session || !session.open || captureSequence != walkCaptureSequence) return;
                         byte[] jpeg = raw.toByteArray();
                         bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
                         if (bitmap == null) throw new IOException("Could not decode camera frame");

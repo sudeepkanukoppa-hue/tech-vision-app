@@ -63,4 +63,25 @@
     <string name="update_available_message">A new update is available on Play Store. Please update.</string>
     <string name="update_now_btn">Update Now</string>
     <string name="update_later_btn">Later</string>
+
+    <!-- Document Reader Settings, Layout Modes, Bookmark & User Guide -->
+    <string name="doc_more_settings">Settings (Text Reading Layout)</string>
+    <string name="doc_more_download_txt">Download Text (.txt)</string>
+    <string name="doc_more_download_audio">Download Audio</string>
+    <string name="doc_more_bookmark">Bookmark</string>
+    <string name="doc_more_bookmarked">Bookmarked ✓ (Tap to remove)</string>
+    <string name="doc_more_user_guide">User Guide</string>
+    <string name="doc_layout_title">Text Reading Layout</string>
+    <string name="doc_layout_paragraph">Paragraph</string>
+    <string name="doc_layout_line">Line</string>
+    <string name="doc_layout_word">Word</string>
+    <string name="doc_layout_saved">Reading layout set to: %1$s</string>
+    <string name="doc_line_cd">Line %1$d of %2$d. %3$s</string>
+    <string name="doc_bookmark_saved">Bookmark saved for this document (Page %1$d)</string>
+    <string name="doc_bookmark_removed">Bookmark removed</string>
+    <string name="doc_guide_btn">Guide</string>
+    <string name="doc_guide_btn_cd">Open Document Reader User Guide</string>
+    <string name="doc_guide_title">Document Reader User Guide</string>
+    <string name="doc_guide_body">1. Double Tap Play / Pause: Double tap anywhere on the reading area to quickly pause or resume reading.\n\n2. Swipe to Pause &amp; Read: Swiping or scrolling while audio plays pauses immediately so you can read the top text area with TalkBack or Jieshuo.\n\n3. Reading Layout (More Options → Settings): Choose Paragraph, Line, or Word mode. Swipe to read paragraph by paragraph, line by line, or word by word. Your choice is saved automatically.\n\n4. Playback Controls: Use Previous Page, Rewind (-10s), Play/Pause, Fast Forward (+10s), Next Paragraph, and Next Page buttons.\n\n5. Download Text &amp; Audio: Open More Options to save the document as a .txt file or download spoken audio.\n\n6. Bookmark: Open More Options and tap Bookmark to mark this document and page for later.\n\n7. Language Translation: Select your preferred language (for example, Kannada or Hindi). Even English PDFs/images are translated and read in your chosen language.</string>
+    <string name="doc_translating">Translating to %1$s…</string>
 </resources>
